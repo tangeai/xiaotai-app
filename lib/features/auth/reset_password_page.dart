@@ -36,6 +36,7 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
   }
 
   Future<void> _sendCode() async {
+    if (_isVerifyingCode) return;
     final validationError = AuthValidators.email(_emailController.text);
     if (validationError != null) {
       AppSnackbar.showError(context, validationError);

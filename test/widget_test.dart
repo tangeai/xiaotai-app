@@ -12,6 +12,7 @@ import 'package:thingconnect/features/agents/agent_models.dart';
 import 'package:thingconnect/features/agents/agent_repository.dart';
 import 'package:thingconnect/features/auth/auth_models.dart';
 import 'package:thingconnect/features/auth/auth_repository.dart';
+import 'package:thingconnect/features/auth/captcha_gateway.dart';
 import 'package:thingconnect/features/contacts/contact_models.dart';
 import 'package:thingconnect/features/contacts/contact_repository.dart';
 import 'package:thingconnect/features/devices/bind_device_page.dart';
@@ -28,6 +29,20 @@ final _config = AppConfig(
   apiBaseUri: Uri.parse('https://example.com'),
   httpLogEnabled: false,
 );
+
+class _RetryCaptcha implements CaptchaGateway {
+  int calls = 0;
+  static const proof = CaptchaToken(captchaId: 'web', validate: 'ticket');
+
+  @override
+  Future<CaptchaToken?> verify(
+    BuildContext context, {
+    required String captchaId,
+  }) async {
+    expect(captchaId, proof.captchaId);
+    return ++calls == 1 ? null : proof;
+  }
+}
 
 Override _captchaConfigOverride() {
   return captchaConfigProvider.overrideWith(
@@ -260,6 +275,65 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, '登录'));
     await tester.pumpAndSettle();
 
+    expect(find.text('我的设备'), findsOneWidget);
+    expect(find.text('还没有设备'), findsOneWidget);
+  });
+
+  testWidgets('cancelled captcha blocks login until a successful retry', (
+    tester,
+  ) async {
+    final repository = MockAuthRepository();
+    final gateway = _RetryCaptcha();
+    final deviceRepository = _deviceRepositoryWith(<DeviceSummary>[]);
+    when(
+      () => repository.signIn(
+        email: 'user@example.com',
+        password: 'password',
+        captchaToken: _RetryCaptcha.proof,
+      ),
+    ).thenAnswer(
+      (_) async => const SessionCredentials(token: 'jwt', userId: 'user-1'),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: <Override>[
+          appConfigProvider.overrideWithValue(_config),
+          sessionStoreProvider.overrideWithValue(InMemorySessionStore()),
+          authRepositoryProvider.overrideWithValue(repository),
+          deviceRepositoryProvider.overrideWithValue(deviceRepository),
+          captchaConfigProvider.overrideWith(
+            (ref) async => const CaptchaConfig(captchaId: 'web'),
+          ),
+          captchaGatewayProvider.overrideWithValue(gateway),
+        ],
+        child: const ThingConnectApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.widgetWithText(TextFormField, '邮箱'),
+      'user@example.com',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, '密码'),
+      'password',
+    );
+    await tester.tap(find.widgetWithText(FilledButton, '登录'));
+    await tester.pumpAndSettle();
+
+    verifyZeroInteractions(repository);
+    await tester.tap(find.widgetWithText(FilledButton, '登录'));
+    await tester.pumpAndSettle();
+    expect(gateway.calls, 2);
+    verify(
+      () => repository.signIn(
+        email: 'user@example.com',
+        password: 'password',
+        captchaToken: _RetryCaptcha.proof,
+      ),
+    ).called(1);
     expect(find.text('我的设备'), findsOneWidget);
     expect(find.text('还没有设备'), findsOneWidget);
   });

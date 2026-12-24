@@ -9,6 +9,35 @@ import 'package:thingconnect/features/auth/auth_repository.dart';
 import '../../helpers/stub_http_client_adapter.dart';
 
 void main() {
+  test('uses Web ID and respects explicit disablement', () {
+    final config = {
+      'enabled': true,
+      'provider': 'yidun',
+      'public_config': {'captcha_id': 'web', 'mini_program_captcha_id': 'mini'},
+      'captcha_id': 'legacy',
+    };
+    expect(CaptchaConfig.fromJson(config).captchaId, 'web');
+    expect(
+      CaptchaConfig.fromJson({...config, 'enabled': false}).isEnabled,
+      isFalse,
+    );
+    expect(CaptchaConfig.fromJson({'captcha_id': ''}).isEnabled, isFalse);
+  });
+
+  test('invalid enabled configuration never disables verification', () {
+    for (final config in [
+      {'enabled': true, 'captcha_id': '  '},
+      {
+        'enabled': true,
+        'public_config': {'mini_program_captcha_id': 'mini'},
+      },
+      {'enabled': true, 'provider': 'other', 'captcha_id': 'other'},
+      {'enabled': 'false', 'captcha_id': ''},
+    ]) {
+      expect(() => CaptchaConfig.fromJson(config), throwsFormatException);
+    }
+  });
+
   test('loads captcha config and decodes login credentials', () async {
     final requests = <RequestOptions>[];
     final dio = Dio(BaseOptions(baseUrl: 'https://example.com'))
@@ -88,9 +117,13 @@ void main() {
     'uses separate endpoints for registration and password reset codes',
     () async {
       final paths = <String>[];
+      final proofs = <Object?>[];
       final dio = Dio(BaseOptions(baseUrl: 'https://example.com'))
         ..httpClientAdapter = StubHttpClientAdapter((options) {
           paths.add(options.path);
+          final body = options.data as Map;
+          expect(body['captcha_id'], 'web');
+          proofs.add(body['validate']);
           return (
             statusCode: 200,
             body: <String, Object?>{'code': 200, 'msg': 'ok', 'data': null},
@@ -98,8 +131,18 @@ void main() {
         });
       final repository = ApiAuthRepository(ApiClient(dio));
 
-      await repository.sendRegistrationCode(email: 'user@example.com');
-      await repository.sendPasswordResetCode(email: 'user@example.com');
+      await repository.sendRegistrationCode(
+        email: 'user@example.com',
+        captchaToken: const CaptchaToken(
+          captchaId: 'web',
+          validate: 'register',
+        ),
+      );
+      await repository.sendPasswordResetCode(
+        email: 'user@example.com',
+        captchaToken: const CaptchaToken(captchaId: 'web', validate: 'reset'),
+      );
+      expect(proofs, ['register', 'reset']);
 
       expect(paths, <String>[
         '/v1/user/send-code',

@@ -35,6 +35,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   }
 
   Future<void> _submit() async {
+    if (_isVerifying) return;
     if (!_agreedToLegal) {
       AppSnackbar.showError(context, '请先同意隐私政策和用户服务协议');
       return;

@@ -45,132 +45,130 @@ class _CaptchaDialog extends StatefulWidget {
 }
 
 class _CaptchaDialogState extends State<_CaptchaDialog> {
-  late final WebViewController _controller;
+  WebViewController? _controller;
+  Timer? _timer;
+  var _attempt = 0;
+  var _finished = false;
   var _isLoading = true;
-  var _isReady = false;
-  var _pagePrepared = false;
   String? _errorMessage;
 
   @override
   void initState() {
     super.initState();
-    _controller = WebViewController()
-      ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setBackgroundColor(AppColors.surface)
-      ..addJavaScriptChannel(
+    unawaited(_start());
+  }
+
+  bool _active(int attempt) => mounted && !_finished && attempt == _attempt;
+
+  Future<void> _start() async {
+    final attempt = ++_attempt;
+    _timer = Timer(const Duration(seconds: 20), () => _fail(attempt));
+    try {
+      final controller = WebViewController();
+      await controller.setJavaScriptMode(JavaScriptMode.unrestricted);
+      await controller.addJavaScriptChannel(
         'CaptchaBridge',
-        onMessageReceived: _handleBridgeMessage,
-      )
-      ..setNavigationDelegate(
+        onMessageReceived: (message) => _receive(attempt, message.message),
+      );
+      final origin = widget.baseUri.resolve('/').toString();
+      await controller.setNavigationDelegate(
         NavigationDelegate(
-          onProgress: (progress) {
-            if (mounted && progress == 100) {
-              setState(() => _isLoading = false);
-            }
-          },
-          onPageFinished: (_) {
-            if (!_pagePrepared) {
-              _pagePrepared = true;
-              unawaited(_prepareCaptchaPage());
-            }
-          },
+          onNavigationRequest: (request) =>
+              !request.isMainFrame ||
+                  request.url == origin ||
+                  request.url == 'about:blank'
+              ? NavigationDecision.navigate
+              : NavigationDecision.prevent,
         ),
       );
-    unawaited(_loadCaptcha());
-  }
-
-  Future<void> _loadCaptcha() async {
-    try {
-      await _controller.clearLocalStorage();
-      await _controller.loadRequest(widget.baseUri.resolve('/login'));
-    } on Object {
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-          _errorMessage = '人机验证加载失败，请检查网络后重试';
-        });
-      }
-    }
-  }
-
-  Future<void> _prepareCaptchaPage() async {
-    try {
-      await _controller.runJavaScript(_captchaBootstrapScript);
-    } on Object {
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-          _errorMessage = '人机验证初始化失败，请重试';
-        });
-      }
-    }
-  }
-
-  void _handleBridgeMessage(JavaScriptMessage message) {
-    try {
-      final decoded = jsonDecode(message.message);
-      if (decoded is! Map) {
-        return;
-      }
-      final type = decoded['type']?.toString();
-      if (type == 'ready') {
-        if (mounted) {
-          setState(() {
-            _isLoading = false;
-            _isReady = true;
-            _errorMessage = null;
-          });
-        }
-        return;
-      }
-      if (type == 'error') {
-        if (mounted) {
-          setState(() {
-            _isLoading = false;
-            _isReady = false;
-            _errorMessage = decoded['message']?.toString() ?? '人机验证失败，请重试';
-          });
-        }
-        return;
-      }
-      if (type != 'success' || !mounted) {
-        return;
-      }
-      final validate = decoded['validate']?.toString() ?? '';
-      if (validate.isEmpty) {
-        setState(() => _errorMessage = '人机验证结果无效，请重试');
-        return;
-      }
-      Navigator.of(context).pop(
-        CaptchaToken(
-          captchaId: widget.captchaId,
-          validate: validate,
-          user: decoded['user']?.toString() ?? '',
-        ),
+      if (!_active(attempt)) return;
+      setState(() => _controller = controller);
+      final id = jsonEncode(widget.captchaId).replaceAll('<', r'\u003c');
+      await controller.loadHtmlString(
+        _captchaHtml.replaceFirst('__WEB_ID__', id),
+        baseUrl: origin,
       );
     } on Object {
-      if (mounted) {
-        setState(() => _errorMessage = '人机验证结果解析失败，请重试');
-      }
+      _fail(attempt);
     }
   }
 
-  Future<void> _retry() async {
+  void _receive(int attempt, String message) {
+    if (!_active(attempt)) return;
+    try {
+      final data = jsonDecode(message);
+      if (data is! Map) {
+        _fail(attempt);
+        return;
+      }
+      switch (data['type']) {
+        case 'ready':
+          if (!_isLoading) return;
+          _timer?.cancel();
+          _timer = Timer(const Duration(minutes: 2), () => _fail(attempt));
+          setState(() => _isLoading = false);
+        case 'success':
+          final value = data['validate'];
+          if (value is! String || value.trim().isEmpty) {
+            _fail(attempt);
+            return;
+          }
+          _finish(CaptchaToken(captchaId: widget.captchaId, validate: value));
+        case 'close':
+          _finish();
+        default:
+          _fail(attempt);
+      }
+    } on FormatException {
+      _fail(attempt);
+    }
+  }
+
+  void _stop() {
+    ++_attempt;
+    _timer?.cancel();
+    final controller = _controller;
+    _controller = null;
+    if (controller != null) unawaited(_destroy(controller));
+  }
+
+  Future<void> _destroy(WebViewController controller) async {
+    try {
+      await controller.runJavaScript('window.disposeCaptcha?.();');
+    } on Object {
+      // The platform view may already have been removed.
+    }
+  }
+
+  void _fail(int attempt) {
+    if (!_active(attempt)) return;
+    _stop();
+    setState(() {
+      _isLoading = false;
+      _errorMessage = '安全验证失败或超时，请重试';
+    });
+  }
+
+  void _finish([CaptchaToken? token]) {
+    if (_finished || ModalRoute.of(context)?.isCurrent != true) return;
+    _finished = true;
+    _stop();
+    Navigator.of(context).pop(token);
+  }
+
+  void _retry() {
+    if (_finished || _errorMessage == null) return;
     setState(() {
       _isLoading = true;
-      _isReady = false;
       _errorMessage = null;
     });
-    try {
-      await _controller.runJavaScript('window.startCaptcha();');
-    } on Object {
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-          _errorMessage = '人机验证加载失败，请检查网络后重试';
-        });
-      }
-    }
+    unawaited(_start());
+  }
+
+  @override
+  void dispose() {
+    _stop();
+    super.dispose();
   }
 
   @override
@@ -198,7 +196,7 @@ class _CaptchaDialogState extends State<_CaptchaDialog> {
                   ),
                   IconButton(
                     tooltip: '关闭',
-                    onPressed: () => Navigator.of(context).pop(),
+                    onPressed: () => _finish(),
                     icon: const Icon(Icons.close_rounded),
                   ),
                   const SizedBox(width: 4),
@@ -209,42 +207,13 @@ class _CaptchaDialogState extends State<_CaptchaDialog> {
             Expanded(
               child: Stack(
                 children: <Widget>[
-                  WebViewWidget(controller: _controller),
+                  if (_controller case final controller?)
+                    WebViewWidget(
+                      key: ObjectKey(controller),
+                      controller: controller,
+                    ),
                   if (_isLoading)
-                    const Align(
-                      alignment: Alignment.topCenter,
-                      child: LinearProgressIndicator(minHeight: 2),
-                    ),
-                  if (_isReady && _errorMessage == null)
-                    Align(
-                      alignment: Alignment.topCenter,
-                      child: Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpacing.md,
-                        ),
-                        color: AppColors.primarySoft,
-                        child: Row(
-                          children: <Widget>[
-                            Expanded(
-                              child: Text(
-                                '请按页面提示完成验证',
-                                textAlign: TextAlign.center,
-                                style: Theme.of(context).textTheme.bodySmall
-                                    ?.copyWith(
-                                      color: AppColors.primary,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                              ),
-                            ),
-                            TextButton(
-                              onPressed: _retry,
-                              child: const Text('重新验证'),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
+                    const Center(child: CircularProgressIndicator()),
                   if (_errorMessage case final message?)
                     ColoredBox(
                       color: AppColors.surface,
@@ -289,78 +258,68 @@ class _CaptchaDialogState extends State<_CaptchaDialog> {
   }
 }
 
-const _captchaBootstrapScript = r'''
-(function() {
-  document.documentElement.style.background = '#ffffff';
-  document.body.style.background = '#ffffff';
-  const header = document.querySelector('header');
-  const main = document.querySelector('main');
-  if (header) header.style.display = 'none';
-  if (main) main.style.display = 'none';
-
-  window.thingConnectCaptchaPost = function(payload) {
-    CaptchaBridge.postMessage(JSON.stringify(payload));
-  };
-
-  _submitLoginWithToken = function(token) {
-    thingConnectCaptchaPost({
-      type: 'success',
-      validate: token && token.validate ? token.validate : '',
-      user: token && token.user ? token.user : ''
-    });
-  };
-
-  window.startCaptcha = async function() {
-    try {
-      if (captchaInitPromise && !(await captchaInitPromise)) {
-        thingConnectCaptchaPost({
-          type: 'error',
-          message: '安全验证配置加载失败'
-        });
-        return;
-      }
-      if (!CAPTCHA_ID) {
-        thingConnectCaptchaPost({
-          type: 'error',
-          message: '安全验证配置无效'
-        });
-        return;
-      }
-      const instance = await waitForCaptcha(
-        () => loginCaptchaIns,
-        setupLoginCaptcha
-      );
-      thingConnectCaptchaPost({type: 'ready'});
-      instance.refresh();
-      instance.verify();
-      window.setTimeout(function() {
-        const visibleCaptcha = Array.from(
-          document.querySelectorAll('[class*="yidun"]')
-        ).some(function(element) {
-          const rect = element.getBoundingClientRect();
-          const style = window.getComputedStyle(element);
-          return rect.width > 100 &&
-            rect.height > 40 &&
-            style.display !== 'none' &&
-            style.visibility !== 'hidden';
-        });
-        if (!visibleCaptcha) {
-          thingConnectCaptchaPost({
-            type: 'error',
-            message: '安全验证内容未显示，请重新加载'
-          });
-        }
-      }, 2500);
-    } catch (_) {
-      thingConnectCaptchaPost({
-        type: 'error',
-        message: '安全验证初始化失败'
-      });
+// The SDK can verify silently. Only callbacks determine the outcome.
+const _captchaHtml = r'''
+<!doctype html>
+<html><head>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+</head><body>
+<div id="captcha-mount"></div>
+<script>
+(function () {
+  let instance;
+  let done = false;
+  function post(type, validate) {
+    CaptchaBridge.postMessage(JSON.stringify({type, validate}));
+  }
+  function dispose() {
+    done = true;
+    const current = instance;
+    instance = null;
+    if (current && current.destroy) {
+      Promise.resolve().then(() => current.destroy()).catch(() => {});
     }
+  }
+  window.disposeCaptcha = dispose;
+  function finish(type, value) {
+    if (done) return;
+    dispose();
+    post(type, value);
+  }
+  const fail = () => finish('error');
+  const script = document.createElement('script');
+  script.src = 'https://cstaticdun.126.net/load.min.js';
+  script.onerror = fail;
+  script.onload = function () {
+    if (done) return;
+    try {
+      window.initNECaptcha({
+        captchaId: __WEB_ID__,
+        element: '#captcha-mount',
+        mode: 'popup',
+        apiVersion: 2,
+        width: Math.min(320, innerWidth - 24) + 'px',
+        lang: 'zh-CN',
+        onClose: () => finish('close'),
+        onVerify: (error, data) => {
+          const value = data && data.validate;
+          if (error || typeof value !== 'string' || !value.trim()) return fail();
+          finish('success', value);
+        }
+      }, function (sdk) {
+        if (done) { sdk.destroy?.(); return; }
+        if (instance) return;
+        instance = sdk;
+        try {
+          post('ready');
+          sdk.verify();
+        } catch (_) { fail(); }
+      }, fail);
+    } catch (_) { fail(); }
   };
-
-  window.startCaptcha();
+  document.head.appendChild(script);
 })();
+</script></body></html>
 ''';
 
 final captchaGatewayProvider = Provider<CaptchaGateway>((ref) {

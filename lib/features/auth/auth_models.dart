@@ -9,7 +9,23 @@ class CaptchaConfig {
     if (json is! Map) {
       throw const FormatException('Captcha config must be an object');
     }
-    return CaptchaConfig(captchaId: json['captcha_id']?.toString() ?? '');
+    final enabled = json['enabled'];
+    if (enabled == false) return const CaptchaConfig(captchaId: '');
+    final provider = json['provider'];
+    if ((enabled != null && enabled is! bool) ||
+        (provider != null && provider != 'yidun')) {
+      throw const FormatException('Unsupported captcha configuration');
+    }
+    final config = json['public_config'];
+    final webId = config is Map ? config['captcha_id'] : null;
+    final id = webId is String && webId.trim().isNotEmpty
+        ? webId
+        : json['captcha_id'];
+    // Legacy responses used an empty top-level ID to disable verification.
+    if (id is! String || (id.trim().isEmpty && enabled != null)) {
+      throw const FormatException('Missing Web captcha ID');
+    }
+    return CaptchaConfig(captchaId: id.trim());
   }
 }
 
