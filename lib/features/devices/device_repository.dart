@@ -143,3 +143,21 @@ abstract final class DeviceErrorMessages {
 final deviceRepositoryProvider = Provider<DeviceRepository>((ref) {
   return ApiDeviceRepository(ref.watch(apiClientProvider));
 });
+
+extension DeviceDirectory on DeviceRepository {
+  // Only fetch received shares if the target is missing from the owner list.
+  Future<List<DeviceSummary>> includingReceived(String target) async {
+    final owned = await getDevices();
+    if (target.isEmpty ||
+        owned.any((d) => d.deviceId == target && d.status == 1)) {
+      return owned;
+    }
+    final api = services;
+    if (api == null) return owned;
+    final received = await api.shared();
+    return [
+      ...owned.where((d) => d.deviceId != target),
+      ...received.where((d) => d.deviceId == target && d.status == 1),
+    ];
+  }
+}

@@ -39,6 +39,45 @@ void main() {
     );
   }
 
+  test(
+    'guest cannot request, approve, delete or modify VoIP contacts',
+    () async {
+      final device = DeviceSummary.fromJson({
+        'device_id': 'DEMO',
+        'device_name': '示例',
+        'status': 1,
+        'share_id': 'share',
+      });
+      when(
+        () => deviceRepository.getDevices(),
+      ).thenAnswer((_) async => [device]);
+      when(
+        () => contactRepository.getContacts('DEMO'),
+      ).thenAnswer((_) async => []);
+      final c = ContactController(
+        contactRepository: contactRepository,
+        deviceRepository: deviceRepository,
+        initialDeviceId: 'DEMO',
+      );
+      addTearDown(c.dispose);
+      await Future<void>.delayed(Duration.zero);
+      expect(c.state.guest, isTrue);
+      expect(await c.requestContact('other'), isNull);
+      expect(
+        await c.respondToRequest(
+          pendingContactFixture(),
+          ContactResponseAction.accept,
+        ),
+        isFalse,
+      );
+      expect(await c.deleteContact(contactFixture()), isFalse);
+      expect(
+        await c.updateRemark(contactFixture(type: ContactType.voip), '测试'),
+        isFalse,
+      );
+      verifyNever(() => contactRepository.getPendingContacts());
+    },
+  );
   test('pending failure does not hide successfully loaded contacts', () async {
     when(
       () => deviceRepository.getDevices(),

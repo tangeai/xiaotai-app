@@ -66,8 +66,9 @@ String? mainlandPhone(String input) {
 
 extension AccountIdentity on AuthAccount {
   String get masked {
-    if (phone && value.length >= 11)
+    if (phone && value.length >= 11) {
       return '${value.substring(0, value.length - 8)}****${value.substring(value.length - 4)}';
+    }
     final at = value.indexOf('@');
     return at > 0 ? '${value[0]}***${value.substring(at)}' : '***';
   }

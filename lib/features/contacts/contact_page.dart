@@ -42,17 +42,18 @@ class _ContactPageState extends ConsumerState<ContactPage> {
     return Scaffold(
       appBar: AppBar(
         actions: <Widget>[
-          OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(
-              minimumSize: const Size(0, 40),
-              padding: const EdgeInsets.symmetric(horizontal: 12),
+          if (!state.guest)
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(0, 40),
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+              ),
+              onPressed: state.owner && !state.isMutating
+                  ? () => _showAddContactSheet(controller)
+                  : null,
+              icon: const Icon(Icons.person_add_alt_1_outlined, size: 18),
+              label: const Text('添加'),
             ),
-            onPressed: state.hasDevices && !state.isMutating
-                ? () => _showAddContactSheet(controller)
-                : null,
-            icon: const Icon(Icons.person_add_alt_1_outlined, size: 18),
-            label: const Text('添加'),
-          ),
           IconButton(
             tooltip: '刷新联系人',
             onPressed: state.isRefreshing ? null : controller.refresh,
@@ -103,7 +104,7 @@ class _ContactPageState extends ConsumerState<ContactPage> {
                     ),
                   ),
                   ..._contactSlivers(state, controller),
-                  ..._pendingSlivers(state, controller),
+                  if (state.owner) ..._pendingSlivers(state, controller),
                   const SliverToBoxAdapter(child: SizedBox(height: 48)),
                 ],
               ),
@@ -267,9 +268,11 @@ class _ContactPageState extends ConsumerState<ContactPage> {
               return _ContactCard(
                 contact: contact,
                 isBusy: state.mutationKey == 'contact:${contact.id}',
-                enabled: !state.isMutating,
+                enabled:
+                    !state.isMutating &&
+                    (state.owner || state.guest && !contact.isVoip),
                 onEdit: () => _editRemark(controller, contact),
-                onDelete: contact.canDelete
+                onDelete: state.owner && contact.canDelete
                     ? () => _deleteContact(controller, contact)
                     : null,
               );
