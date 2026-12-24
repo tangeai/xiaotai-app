@@ -35,6 +35,17 @@ class AgentEditorPane extends ConsumerStatefulWidget {
 class _AgentEditorPaneState extends ConsumerState<AgentEditorPane>
     with WidgetsBindingObserver {
   int _tab = 0;
+  bool _speech = false;
+  @override
+  void didUpdateWidget(AgentEditorPane oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.deviceId != widget.deviceId ||
+        oldWidget.roleId != widget.roleId) {
+      _tab = 0;
+      _speech = false;
+    }
+  }
+
   var _allowPop = false;
   final _nameController = TextEditingController();
   final _descriptionController = TextEditingController();
@@ -383,188 +394,216 @@ class _AgentEditorPaneState extends ConsumerState<AgentEditorPane>
                     ),
                   ),
                   const SizedBox(height: AppSpacing.md),
-                  AgentFormSection(
-                    title: '语音设置',
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: <Widget>[
-                        Wrap(
-                          spacing: AppSpacing.xs,
-                          children:
-                              const <(String, String)>[
-                                    ('', '全部'),
-                                    ('zh', '中文'),
-                                    ('en', '英文'),
-                                    ('ja', '日文'),
-                                    ('ko', '韩文'),
-                                  ]
-                                  .map((entry) {
-                                    return ChoiceChip(
-                                      label: Text(entry.$2),
-                                      selected:
-                                          (editorState?.voiceLanguage ?? '') ==
-                                          entry.$1,
-                                      onSelected: !canChangeVoice
-                                          ? null
-                                          : (_) => unawaited(
-                                              editorController?.loadVoices(
-                                                language: entry.$1,
+                  Card(
+                    child: ExpansionTile(
+                      key: ValueKey(_editorKey),
+                      title: const Text('语音设置'),
+                      initiallyExpanded: _speech,
+                      onExpansionChanged: (open) {
+                        _speech = open;
+                        if (!open) {
+                          unawaited(editorController?.stopVoicePreview());
+                        }
+                      },
+                      childrenPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                      ),
+                      children: [
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: <Widget>[
+                            Wrap(
+                              spacing: AppSpacing.xs,
+                              children:
+                                  const <(String, String)>[
+                                        ('', '全部'),
+                                        ('zh', '中文'),
+                                        ('en', '英文'),
+                                        ('ja', '日文'),
+                                        ('ko', '韩文'),
+                                      ]
+                                      .map((entry) {
+                                        return ChoiceChip(
+                                          label: Text(entry.$2),
+                                          selected:
+                                              (editorState?.voiceLanguage ??
+                                                  '') ==
+                                              entry.$1,
+                                          onSelected: !canChangeVoice
+                                              ? null
+                                              : (_) => unawaited(
+                                                  editorController?.loadVoices(
+                                                    language: entry.$1,
+                                                  ),
+                                                ),
+                                        );
+                                      })
+                                      .toList(growable: false),
+                            ),
+                            const SizedBox(height: AppSpacing.sm),
+                            if (editorState?.isLoadingVoices ?? false)
+                              const LinearProgressIndicator()
+                            else if (editorState?.voicesError
+                                case final message?)
+                              AppInlineNotice(
+                                message: message,
+                                tone: AppStatusTone.warning,
+                              )
+                            else
+                              Builder(
+                                builder: (context) {
+                                  final choices = <String, AgentVoice>{
+                                    for (final v
+                                        in editorState?.voices ??
+                                            <AgentVoice>[])
+                                      if (const [
+                                        '',
+                                        'seed-tts-2.0',
+                                        'cosyvoice-v3',
+                                        'cosyvoice-v3-flash',
+                                      ].contains(v.model))
+                                        '${v.model}/${v.id}': v,
+                                  };
+                                  final value = draft.voiceId.isEmpty
+                                      ? ''
+                                      : '${draft.voiceModel}/${draft.voiceId}';
+                                  if (value.isNotEmpty) {
+                                    choices.putIfAbsent(
+                                      value,
+                                      () =>
+                                          choices.values
+                                              .where(
+                                                (v) =>
+                                                    v.id == draft.voiceId &&
+                                                    draft.voiceModel.isEmpty,
+                                              )
+                                              .firstOrNull ??
+                                          AgentVoice(
+                                            id: draft.voiceId,
+                                            name: draft.voiceId,
+                                            languages: [],
+                                            sampleUrl: null,
+                                            model: draft.voiceModel,
+                                          ),
+                                    );
+                                  }
+                                  final selected = choices[value];
+                                  return Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: <Widget>[
+                                      Expanded(
+                                        child: DropdownButtonFormField<String>(
+                                          isExpanded: true,
+                                          key: ValueKey<String>(
+                                            'voice-${draft.voiceModel}-${draft.voiceId}-${editorState?.voiceLanguage}',
+                                          ),
+                                          initialValue: value,
+                                          style: AgentFormTextStyles.input(
+                                            context,
+                                          ),
+                                          decoration: const InputDecoration(
+                                            labelText: '音色',
+                                          ),
+                                          items: <DropdownMenuItem<String>>[
+                                            const DropdownMenuItem(
+                                              value: '',
+                                              child: Text('未选择'),
+                                            ),
+                                            ...choices.entries.map(
+                                              (voice) => DropdownMenuItem(
+                                                value: voice.key,
+                                                child: Text(voice.value.name),
                                               ),
                                             ),
-                                    );
-                                  })
-                                  .toList(growable: false),
-                        ),
-                        const SizedBox(height: AppSpacing.sm),
-                        if (editorState?.isLoadingVoices ?? false)
-                          const LinearProgressIndicator()
-                        else if (editorState?.voicesError case final message?)
-                          AppInlineNotice(
-                            message: message,
-                            tone: AppStatusTone.warning,
-                          )
-                        else
-                          Builder(
-                            builder: (context) {
-                              final choices = <String, AgentVoice>{
-                                for (final v
-                                    in editorState?.voices ?? <AgentVoice>[])
-                                  if (const [
-                                    '',
-                                    'seed-tts-2.0',
-                                    'cosyvoice-v3',
-                                    'cosyvoice-v3-flash',
-                                  ].contains(v.model))
-                                    '${v.model}/${v.id}': v,
-                              };
-                              final value = draft.voiceId.isEmpty
-                                  ? ''
-                                  : '${draft.voiceModel}/${draft.voiceId}';
-                              if (value.isNotEmpty) {
-                                choices.putIfAbsent(
-                                  value,
-                                  () =>
-                                      choices.values
-                                          .where(
-                                            (v) =>
-                                                v.id == draft.voiceId &&
-                                                draft.voiceModel.isEmpty,
-                                          )
-                                          .firstOrNull ??
-                                      AgentVoice(
-                                        id: draft.voiceId,
-                                        name: draft.voiceId,
-                                        languages: [],
-                                        sampleUrl: null,
-                                        model: draft.voiceModel,
-                                      ),
-                                );
-                              }
-                              final selected = choices[value];
-                              return Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: <Widget>[
-                                  Expanded(
-                                    child: DropdownButtonFormField<String>(
-                                      isExpanded: true,
-                                      key: ValueKey<String>(
-                                        'voice-${draft.voiceModel}-${draft.voiceId}-${editorState?.voiceLanguage}',
-                                      ),
-                                      initialValue: value,
-                                      style: AgentFormTextStyles.input(context),
-                                      decoration: const InputDecoration(
-                                        labelText: '音色',
-                                      ),
-                                      items: <DropdownMenuItem<String>>[
-                                        const DropdownMenuItem(
-                                          value: '',
-                                          child: Text('未选择'),
+                                          ],
+                                          onChanged: !canChangeVoice
+                                              ? null
+                                              : (value) {
+                                                  unawaited(
+                                                    editorController
+                                                        ?.stopVoicePreview(),
+                                                  );
+                                                  final voice = choices[value];
+                                                  final model =
+                                                      voice?.model ?? '';
+                                                  final reset =
+                                                      model != draft.voiceModel;
+                                                  final normal =
+                                                      model == 'seed-tts-2.0'
+                                                      ? 0.0
+                                                      : 1.0;
+                                                  _updateDraft(
+                                                    editorController,
+                                                    (current) =>
+                                                        current.copyWith(
+                                                          voiceId:
+                                                              voice?.id ?? '',
+                                                          voiceModel: model,
+                                                          rate: reset
+                                                              ? normal
+                                                              : null,
+                                                          pitch: reset
+                                                              ? normal
+                                                              : null,
+                                                        ),
+                                                  );
+                                                },
                                         ),
-                                        ...choices.entries.map(
-                                          (voice) => DropdownMenuItem(
-                                            value: voice.key,
-                                            child: Text(voice.value.name),
-                                          ),
-                                        ),
-                                      ],
-                                      onChanged: !canChangeVoice
-                                          ? null
-                                          : (value) {
-                                              unawaited(
-                                                editorController
-                                                    ?.stopVoicePreview(),
-                                              );
-                                              final voice = choices[value];
-                                              final model = voice?.model ?? '';
-                                              final reset =
-                                                  model != draft.voiceModel;
-                                              final normal =
-                                                  model == 'seed-tts-2.0'
-                                                  ? 0.0
-                                                  : 1.0;
-                                              _updateDraft(
-                                                editorController,
-                                                (current) => current.copyWith(
-                                                  voiceId: voice?.id ?? '',
-                                                  voiceModel: model,
-                                                  rate: reset ? normal : null,
-                                                  pitch: reset ? normal : null,
-                                                ),
-                                              );
-                                            },
-                                    ),
-                                  ),
-                                  const SizedBox(width: AppSpacing.xs),
-                                  IconButton.filledTonal(
-                                    key: const Key('voice-preview-action'),
-                                    tooltip: selected?.hasHttpsSample == true
-                                        ? '试听音色'
-                                        : '暂无 HTTPS 试听',
-                                    onPressed:
-                                        readOnlyRole == null &&
+                                      ),
+                                      const SizedBox(width: AppSpacing.xs),
+                                      IconButton.filledTonal(
+                                        key: const Key('voice-preview-action'),
+                                        tooltip:
                                             selected?.hasHttpsSample == true
-                                        ? () => editorController?.previewVoice(
-                                            selected!,
-                                          )
-                                        : null,
-                                    icon: Icon(
-                                      editorState?.isPreviewing == true
-                                          ? Icons.stop_rounded
-                                          : Icons.play_arrow_rounded,
-                                    ),
-                                  ),
-                                ],
-                              );
-                            },
-                          ),
-                        if (editorState?.previewError
-                            case final message?) ...<Widget>[
-                          const SizedBox(height: AppSpacing.xs),
-                          AppInlineNotice(
-                            message: message,
-                            tone: AppStatusTone.warning,
-                          ),
-                        ],
-                        const SizedBox(height: AppSpacing.md),
-                        AgentValueSlider(
-                          seed: draft.voiceModel == 'seed-tts-2.0',
-                          label: '语速',
-                          value: draft.rate,
-                          enabled: canChangeVoice,
-                          onChanged: (value) => _updateDraft(
-                            editorController,
-                            (current) => current.copyWith(rate: value),
-                          ),
-                        ),
-                        AgentValueSlider(
-                          seed: draft.voiceModel == 'seed-tts-2.0',
-                          label: '音调',
-                          value: draft.pitch,
-                          enabled: canChangeVoice,
-                          onChanged: (value) => _updateDraft(
-                            editorController,
-                            (current) => current.copyWith(pitch: value),
-                          ),
+                                            ? '试听音色'
+                                            : '暂无 HTTPS 试听',
+                                        onPressed:
+                                            readOnlyRole == null &&
+                                                selected?.hasHttpsSample == true
+                                            ? () => editorController
+                                                  ?.previewVoice(selected!)
+                                            : null,
+                                        icon: Icon(
+                                          editorState?.isPreviewing == true
+                                              ? Icons.stop_rounded
+                                              : Icons.play_arrow_rounded,
+                                        ),
+                                      ),
+                                    ],
+                                  );
+                                },
+                              ),
+                            if (editorState?.previewError
+                                case final message?) ...<Widget>[
+                              const SizedBox(height: AppSpacing.xs),
+                              AppInlineNotice(
+                                message: message,
+                                tone: AppStatusTone.warning,
+                              ),
+                            ],
+                            const SizedBox(height: AppSpacing.md),
+                            AgentValueSlider(
+                              seed: draft.voiceModel == 'seed-tts-2.0',
+                              label: '语速',
+                              value: draft.rate,
+                              enabled: canChangeVoice,
+                              onChanged: (value) => _updateDraft(
+                                editorController,
+                                (current) => current.copyWith(rate: value),
+                              ),
+                            ),
+                            AgentValueSlider(
+                              seed: draft.voiceModel == 'seed-tts-2.0',
+                              label: '音调',
+                              value: draft.pitch,
+                              enabled: canChangeVoice,
+                              onChanged: (value) => _updateDraft(
+                                editorController,
+                                (current) => current.copyWith(pitch: value),
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
@@ -1180,8 +1219,7 @@ class _Resources extends StatelessWidget {
     child: ExpansionTile(
       title: Text(label),
       subtitle: Text('已选 $count'),
-      initiallyExpanded: true,
-      maintainState: true,
+      initiallyExpanded: false,
       childrenPadding: const EdgeInsets.symmetric(horizontal: 14),
       children: children,
     ),

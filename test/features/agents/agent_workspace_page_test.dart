@@ -27,6 +27,16 @@ import '../../helpers/device_fixtures.dart';
 import '../../helpers/in_memory_session_store.dart';
 import '../../helpers/mocks.dart';
 
+Future<void> expandResources(WidgetTester tester) async {
+  expect(find.byKey(const Key('agent-manage-knowledge-action')), findsNothing);
+  for (final label in ['知识库', 'MCP 工具', '设备插件']) {
+    final tile = find.widgetWithText(ExpansionTile, label);
+    await tester.ensureVisible(tile);
+    await tester.tap(find.descendant(of: tile, matching: find.text(label)));
+    await tester.pumpAndSettle();
+  }
+}
+
 void main() {
   setUpAll(() {
     registerFallbackValue(_roleInput('fallback'));
@@ -174,6 +184,10 @@ void main() {
         .read(appRouterProvider)
         .go(AppRoutes.agentEditPath('TIRZ00000001', 'default-role'));
     await tester.pumpAndSettle();
+    expect(find.text('voice-default'), findsNothing);
+    await tester.ensureVisible(find.text('语音设置'));
+    await tester.tap(find.text('语音设置'));
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('voice-default'));
 
     expect(find.text('voice-default'), findsOneWidget);
@@ -273,6 +287,7 @@ void main() {
     await tester.ensureVisible(find.text('扩展能力'));
     await tester.tap(find.text('扩展能力'));
     await tester.pumpAndSettle();
+    await expandResources(tester);
     await tester.ensureVisible(
       find.byKey(const Key('agent-manage-knowledge-action')),
     );
@@ -337,6 +352,7 @@ void main() {
       await tester.ensureVisible(find.text('扩展能力'));
       await tester.tap(find.text('扩展能力'));
       await tester.pumpAndSettle();
+      await expandResources(tester);
       await tester.ensureVisible(
         find.byKey(const Key('agent-manage-knowledge-action')),
       );
@@ -403,6 +419,7 @@ void main() {
       await tester.ensureVisible(find.text('扩展能力'));
       await tester.tap(find.text('扩展能力'));
       await tester.pumpAndSettle();
+      await expandResources(tester);
       expect(find.text('missing-mcp（已失效，可移除）'), findsOneWidget);
       expect(find.text('设备插件'), findsOneWidget);
       expect(find.text('查看设备插件'), findsNothing);
@@ -481,6 +498,7 @@ void main() {
     await tester.ensureVisible(find.text('扩展能力'));
     await tester.tap(find.text('扩展能力'));
     await tester.pumpAndSettle();
+    await expandResources(tester);
     expect(find.text('knowledge-kept（目录未确认，已保留）'), findsOneWidget);
     expect(find.text('mcp-kept（目录未确认，已保留）'), findsOneWidget);
     expect(find.text('设备插件'), findsOneWidget);
@@ -554,6 +572,7 @@ void main() {
     await tester.ensureVisible(find.text('扩展能力'));
     await tester.tap(find.text('扩展能力'));
     await tester.pumpAndSettle();
+    await expandResources(tester);
     expect(find.text('knowledge-stale（已失效，可清除）'), findsOneWidget);
     expect(find.text('mcp-stale（已失效，可移除）'), findsOneWidget);
     expect(find.text('plugin-stale（已失效，可移除）'), findsOneWidget);
@@ -661,6 +680,7 @@ void main() {
     await tester.ensureVisible(find.text('扩展能力'));
     await tester.tap(find.text('扩展能力'));
     await tester.pumpAndSettle();
+    await expandResources(tester);
     final oldKnowledgeChange = tester
         .widget<DropdownButtonFormField<String>>(
           find.byKey(const Key('knowledge-null')),
@@ -736,6 +756,7 @@ void main() {
     await tester.ensureVisible(find.text('扩展能力'));
     await tester.tap(find.text('扩展能力'));
     await tester.pumpAndSettle();
+    await expandResources(tester);
     await tester.ensureVisible(
       find.byKey(const Key('agent-resource-mcp-left')),
     );
@@ -1026,6 +1047,10 @@ void main() {
         .go(AppRoutes.agentEditPath('TIRZ00000001', 'role-existing'));
     await tester.pumpAndSettle();
 
+    expect(find.byKey(const Key('voice-preview-action')), findsNothing);
+    await tester.ensureVisible(find.text('语音设置'));
+    await tester.tap(find.text('语音设置'));
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.byKey(const Key('voice-preview-action')));
     await tester.tap(find.byKey(const Key('voice-preview-action')));
     await tester.pump();
@@ -1084,12 +1109,17 @@ void main() {
         .go(AppRoutes.agentEditPath('TIRZ00000001', 'role-existing'));
     await tester.pumpAndSettle();
 
+    expect(find.byKey(const Key('voice-preview-action')), findsNothing);
+    await tester.ensureVisible(find.text('语音设置'));
+    await tester.tap(find.text('语音设置'));
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.byKey(const Key('voice-preview-action')));
     await tester.tap(find.byKey(const Key('voice-preview-action')));
     await tester.pump();
     await tester.ensureVisible(find.text('扩展能力'));
     await tester.tap(find.text('扩展能力'));
     await tester.pumpAndSettle();
+    await expandResources(tester);
     await tester.ensureVisible(
       find.byKey(const Key('agent-manage-knowledge-action')),
     );

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:thingconnect/core/network/api_client.dart';
@@ -26,6 +28,33 @@ class _PluginEditorState extends ConsumerState<PluginEditor> {
       Json.of(p.rawFields),
   ];
   bool busy = false;
+  bool confirming = false;
+  late final String baseline;
+  String get snapshot =>
+      jsonEncode([name, description, action, inputs, outputs]);
+  @override
+  void initState() {
+    super.initState();
+    baseline = snapshot;
+  }
+
+  Future<void> confirmDiscard() async {
+    if (busy || confirming || snapshot == baseline) return;
+    confirming = true;
+    try {
+      final discard = await showAppConfirmDialog(
+        context,
+        title: '修改尚未保存',
+        message: '确定放弃本次设备插件修改吗？',
+        confirmLabel: '放弃修改',
+        destructive: true,
+      );
+      if (discard && mounted && !busy) Navigator.pop(context);
+    } finally {
+      confirming = false;
+    }
+  }
+
   String? error;
   Future<void> save({bool remove = false}) async {
     if (busy) return;
@@ -113,7 +142,7 @@ class _PluginEditorState extends ConsumerState<PluginEditor> {
   }) => TextFormField(
     initialValue: initial,
     enabled: !busy,
-    onChanged: changed,
+    onChanged: (value) => setState(() => changed(value)),
     maxLines: multiline ? 3 : 1,
     decoration: InputDecoration(labelText: label),
   );
@@ -187,8 +216,11 @@ class _PluginEditorState extends ConsumerState<PluginEditor> {
     ],
   );
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !busy,
+  Widget build(BuildContext context) => PopScope<bool>(
+    canPop: !busy && snapshot == baseline,
+    onPopInvokedWithResult: (popped, _) async {
+      if (!popped) await confirmDiscard();
+    },
     child: Scaffold(
       appBar: AppBar(title: Text(widget.detail == null ? '新建设备插件' : '编辑设备插件')),
       body: SingleChildScrollView(

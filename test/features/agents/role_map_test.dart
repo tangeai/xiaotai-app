@@ -204,11 +204,29 @@ void main() {
     await tester.tap(find.text('添加参数').first);
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField).at(3), 'mode');
+    await tester.pump();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('修改尚未保存'), findsOneWidget);
+    await tap('取消');
+    expect(find.text('mode'), findsOneWidget);
     await tap('保存设备插件');
     expect(requests.last.path, '/v1/ai/plugins');
     expect((requests.last.data as Map)['input_params'].single, {
       'name': 'mode',
       'type': 'string',
     });
+    await tap('插件');
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('修改尚未保存'), findsNothing);
+    await tap('插件');
+    await tester.tap(find.text('添加参数').first);
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tap('放弃修改');
+    expect(find.text('插件'), findsOneWidget);
+    expect(requests.where((r) => r.method == 'POST'), hasLength(1));
   });
 }
