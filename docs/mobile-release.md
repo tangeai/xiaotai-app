@@ -40,7 +40,7 @@ Android 版使用新包名，需独立安装并重新登录，可与旧版并存
 
 ## 自动分发 Android 至蒲公英
 
-Android `chat.xiaotai.app` 按新应用分发，与旧包 `com.tangeai.thingconnect` 可并存，无法覆盖安装或自动继承登录状态。禁止复用旧短链 `xiaotaichat` 和旧 App Key。新应用须先由管理员独立建立并核实包名、首版签名、安装策略、App Key 和短链，再经代码评审填写 `.github/pgyer.py` 的 SHORT 与 APP_KEY_SHA256（App Key 原文无换行的 SHA-256 小写十六进制）。目前两项留空，上传在请求前即阻断。仅更新环境密钥无法开启上传。不会创建 GitHub Release、提交商店或向蒲公英发送 AAB、iOS、调试包或未签名包。
+Android `chat.xiaotai.app` 按新应用分发，与旧包 `com.tangeai.thingconnect` 可并存，无法覆盖安装或自动继承登录状态。禁止复用旧短链 `xiaotaichat` 和旧 App Key。[新应用下载页](https://www.pgyer.com/xiaotaichat-android) 首版为 `1.0.0+4`，采用公开安装。`.github/pgyer.py` 固定短链和 App Key 的 SHA-256 摘要（原文无换行，小写十六进制）。不会创建 GitHub Release、提交商店或向蒲公英发送 AAB、iOS、调试包或未签名包。
 
 - 推送已合入 main 且匹配 pubspec.yaml 的受保护标签 `vX.Y.Z` 或 `vX.Y.Z+N` 时，自动申请签名并分发。构建号 N 必须大于蒲公英当前 Android 构建号。
 - 手动运行 Mobile packages 时选择 main 或上述标签，同时勾选 `sign` 和 `publish_pgyer` 才分发。只勾选 sign 仅打包。可在 `release_notes` 填写公开更新说明，留空或从标签触发时使用应用名、平台和版本号。
@@ -57,6 +57,10 @@ Android `chat.xiaotai.app` 按新应用分发，与旧包 `com.tangeai.thingconn
 | 正式 APK 分发至蒲公英 | 勾选 | 勾选 | 勾选 |
 
 分发前请核对现网 APK 与正式证书是否一致。蒲公英应用详情未提供可比对的证书指纹，同包名升级前仍需独立确认现网签名。若 Android 签名材料缺失，分发步骤找不到当次正式归档即失败，不会改用测试包。
+
+### 从旧包迁移
+
+在 `pgyer-production` 中将 `PGYER_APP_KEY` 换成新应用的 App Key，确认 `PGYER_API_KEY` 可访问新应用、`ANDROID_CERT_SHA256` 与首版正式签名一致。将 `PGYER_INSTALL_TYPE` 设为 `1`，移除 `PGYER_INSTALL_PASSWORD`。不要重发 `+4`。下次正式分发后核对运行摘要和新下载页的版本，并在已安装首版的设备上验证覆盖升级。
 
 ### 首次启用
 

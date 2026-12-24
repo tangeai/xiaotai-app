@@ -29,24 +29,30 @@ class Transport(unittest.TestCase):
             self.assertEqual(request.call_count, 2)
 
 
+class AndroidTarget(unittest.TestCase):
+    def test_pins(self):
+        self.assertEqual(p.APP, "chat.xiaotai.app")
+        self.assertEqual(p.SHORT, "xiaotaichat-android")
+        self.assertRegex(p.APP_KEY_SHA256, r"^[0-9a-f]{64}$")
+
+
 class Distribution(unittest.TestCase):
     def setUp(self):
         env = patch.dict(os.environ, PGYER_APP_KEY="fixture", PGYER_INSTALL_PASSWORD="fixture")
         env.start()
         self.addCleanup(env.stop)
-        patch.object(p, "SHORT", "newApp").start()
         patch.object(p, "APP_KEY_SHA256", p.hashlib.sha256(b"fixture").hexdigest()).start()
         self.old = dict(buildKey="old", buildType=2, buildIdentifier=p.APP,
-                        buildVersion="1.0.0", buildVersionNo="3", buildShortcutUrl=p.SHORT)
-        self.new = dict(self.old, buildKey="new", buildVersionNo="4")
+                        buildVersion="1.0.0", buildVersionNo="4", buildShortcutUrl=p.SHORT)
+        self.new = dict(self.old, buildKey="new", buildVersionNo="5")
         self.upload = patch.object(p, "upload").start()
         self.api = patch.object(p, "api").start()
         self.addCleanup(patch.stopall)
 
-    def send(self, *responses):
+    def send(self, *responses, number=5, mode="2"):
         self.api.side_effect = [{"code": r} if isinstance(r, int) else {"code": 0, "data": r}
                                 for r in responses]
-        p.publish(Path("fixture"), ("1.0.0", 4), "2", "notes")
+        p.publish(Path("fixture"), ("1.0.0", number), mode, "notes")
 
     @patch("pgyer.time.sleep")
     def test_success(self, sleep):
@@ -57,9 +63,23 @@ class Distribution(unittest.TestCase):
         self.assertEqual(args, dict(buildType="android", buildUpdateDescription="notes",
                                     buildInstallType="2", buildPassword="fixture"))
 
+    def test_public_upgrade(self):
+        current = dict(self.old, buildInstallType=1)
+        updated = dict(self.new, buildInstallType=1)
+        for number in (3, 4):
+            with self.assertRaises(p.Stop):
+                self.send(current, current, number=number, mode="1")
+        self.upload.assert_not_called()
+        self.api.reset_mock()
+        self.send(current, current, {"key": "k"}, updated, updated, updated, mode="1")
+        self.upload.assert_called_once()
+        args = self.api.call_args_list[2].kwargs
+        self.assertEqual(args["buildInstallType"], "1")
+        self.assertNotIn("buildPassword", args)
+
     def test_wrong_app_or_repeat(self):
         for diff in [dict(buildKey="other"), dict(buildType=1), dict(buildIdentifier="other"),
-                     dict(buildShortcutUrl="other"), dict(buildInstallType=3)]:
+                     dict(buildShortcutUrl="xiaotaichat"), dict(buildInstallType=3)]:
             with self.assertRaises(p.Stop):
                 self.send(self.old, dict(self.old, **diff))
         with self.assertRaises(p.Stop):

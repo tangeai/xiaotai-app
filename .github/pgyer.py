@@ -12,9 +12,8 @@ import urllib.parse
 import urllib.request
 
 APP = "chat.xiaotai.app"
-# Leave both pins unset until the new Android target is independently verified.
-SHORT = ""
-APP_KEY_SHA256 = ""
+SHORT = "xiaotaichat-android"
+APP_KEY_SHA256 = "4ce2f5abaff5c1ae6841f642466f4acb0ca364d4061884c144dded6fbcee3f41"
 API = "https://www.pgyer.com/apiv2/app/"
 
 
