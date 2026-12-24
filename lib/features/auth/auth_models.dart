@@ -59,6 +59,13 @@ AuthAccount authAccount({required bool phone, required String input}) {
   );
 }
 
+// Classification is independent of the keyboard. A numeric local part may
+// become an email address as the user continues typing.
+AuthAccount enteredAccount(String input) => authAccount(
+  phone: RegExp(r'^[+\d][\d\s()+.-]*$').hasMatch(input.trim()),
+  input: input,
+);
+
 String? mainlandPhone(String input) {
   final match = RegExp(r'^(?:\+86)?(1[3-9][0-9]{9})$').firstMatch(input.trim());
   return match == null ? null : '+86${match[1]}';

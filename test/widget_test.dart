@@ -203,6 +203,41 @@ void main() {
     });
   }
 
+  testWidgets('English registration accepts email only and never calls SMS', (
+    tester,
+  ) async {
+    tester.platformDispatcher.localeTestValue = const Locale('en', 'US');
+    addTearDown(tester.platformDispatcher.clearLocaleTestValue);
+    final repository = MockAuthRepository();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appConfigProvider.overrideWithValue(_config),
+          sessionStoreProvider.overrideWithValue(InMemorySessionStore()),
+          authRepositoryProvider.overrideWithValue(repository),
+          _captchaConfigOverride(),
+        ],
+        child: const ThingConnectApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('注册'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextFormField, '邮箱'),
+      '+8613800138000',
+    );
+    await tester.tap(find.text('我已阅读并同意'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, '发送验证码'));
+    await tester.pumpAndSettle();
+    expect(find.text('请使用邮箱注册'), findsOneWidget);
+    verifyNever(
+      () => repository.sendRegistrationCode(
+        account: (phone: true, value: '+8613800138000'),
+      ),
+    );
+  });
   testWidgets('phone registration binds codes, retries and signs in', (
     tester,
   ) async {
@@ -271,17 +306,30 @@ void main() {
     await tap('注册');
     await tester.tap(find.text('我已阅读并同意'));
     await tester.pumpAndSettle();
-    await tap('用手机号');
-    await enter('大陆手机号', '13800138000');
+
+    await enter('账号', '13800138000');
     await tap('发送验证码');
     expect(gateway.calls, 1);
     await tap('发送验证码');
     expect(gateway.calls, 2);
     await enter('验证码', '123456');
-    await tap('用邮箱');
+    await tap('更换账号');
     expect(find.text('123456'), findsNothing);
-    await tap('用手机号');
-    await enter('大陆手机号', '+8613800138000');
+
+    await enter('账号', '13800138000');
+    final accountFinder = find.widgetWithText(TextFormField, '账号');
+    final editable = find.descendant(
+      of: accountFinder,
+      matching: find.byType(EditableText),
+    );
+    final original = tester.state<EditableTextState>(editable);
+    expect(original.widget.focusNode.hasFocus, isTrue);
+    await enter('账号', '13800138000@example.org');
+    expect(tester.state<EditableTextState>(editable), same(original));
+    expect(original.widget.focusNode.hasFocus, isTrue);
+    expect(find.textContaining('后重试'), findsNothing);
+    expect(find.widgetWithText(TextFormField, '验证码'), findsNothing);
+    await enter('账号', '+8613800138000');
     expect(find.textContaining('后重试'), findsOneWidget);
     await enter('验证码', '000001');
     await tap('验证并继续');
@@ -388,9 +436,9 @@ void main() {
           await tap(recovery ? '忘记密码？' : '注册');
           if (!recovery) await tester.tap(find.text('我已阅读并同意'));
           await tester.pumpAndSettle();
-          if (phone) await tap('用手机号');
+
           await enter(
-            phone ? '大陆手机号' : '邮箱',
+            '账号',
             initial
                 ? (phone ? '13800138000' : 'User@Example.org')
                 : account.value,
@@ -508,10 +556,11 @@ void main() {
     expect(find.text('连接设备，随时相伴'), findsOneWidget);
     expect(find.text('小钛'), findsOneWidget);
     expect(find.byKey(const Key('auth-brand')), findsOneWidget);
-    expect(find.text('邮箱'), findsOneWidget);
+    expect(find.text('用手机号'), findsNothing);
+    expect(find.text('账号'), findsOneWidget);
     expect(find.text('密码'), findsOneWidget);
 
-    final emailField = find.widgetWithText(TextFormField, '邮箱');
+    final emailField = find.widgetWithText(TextFormField, '账号');
     await tester.tap(emailField);
     await tester.pump();
     expect(tester.state<FormFieldState<String>>(emailField).errorText, isNull);
@@ -604,49 +653,55 @@ void main() {
     expect(find.text('我的设备'), findsOneWidget);
   });
 
-  testWidgets('submits login and routes to devices', (tester) async {
-    final repository = MockAuthRepository();
-    final deviceRepository = _deviceRepositoryWith(<DeviceSummary>[]);
-    when(
-      () => repository.signIn(
-        account: (phone: false, value: 'user@example.com'),
-        password: 'password',
-        captchaToken: null,
-      ),
-    ).thenAnswer(
-      (_) async => const SessionCredentials(token: 'jwt', userId: 'user-1'),
-    );
+  for (final input in [
+    'user@example.com',
+    '13800138000@example.org',
+    '13800138000',
+    '+8613800138000',
+  ]) {
+    testWidgets('single field signs in with $input', (tester) async {
+      final repository = MockAuthRepository();
+      final deviceRepository = _deviceRepositoryWith(<DeviceSummary>[]);
+      when(
+        () => repository.signIn(
+          account: input.contains('@')
+              ? (phone: false, value: input)
+              : (phone: true, value: '+8613800138000'),
+          password: 'password',
+          captchaToken: null,
+        ),
+      ).thenAnswer(
+        (_) async => const SessionCredentials(token: 'jwt', userId: 'user-1'),
+      );
 
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: <Override>[
-          appConfigProvider.overrideWithValue(_config),
-          sessionStoreProvider.overrideWithValue(InMemorySessionStore()),
-          authRepositoryProvider.overrideWithValue(repository),
-          deviceRepositoryProvider.overrideWithValue(deviceRepository),
-          _captchaConfigOverride(),
-        ],
-        child: const ThingConnectApp(),
-      ),
-    );
-    await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: <Override>[
+            appConfigProvider.overrideWithValue(_config),
+            sessionStoreProvider.overrideWithValue(InMemorySessionStore()),
+            authRepositoryProvider.overrideWithValue(repository),
+            deviceRepositoryProvider.overrideWithValue(deviceRepository),
+            _captchaConfigOverride(),
+          ],
+          child: const ThingConnectApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
 
-    await tester.enterText(
-      find.widgetWithText(TextFormField, '邮箱'),
-      'user@example.com',
-    );
-    await tester.enterText(
-      find.widgetWithText(TextFormField, '密码'),
-      'password',
-    );
-    await tester.tap(find.text('我已阅读并同意'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, '登录'));
-    await tester.pumpAndSettle();
+      await tester.enterText(find.widgetWithText(TextFormField, '账号'), input);
+      await tester.enterText(
+        find.widgetWithText(TextFormField, '密码'),
+        'password',
+      );
+      await tester.tap(find.text('我已阅读并同意'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, '登录'));
+      await tester.pumpAndSettle();
 
-    expect(find.text('我的设备'), findsOneWidget);
-    expect(find.text('添加第一台设备，开始使用小钛'), findsOneWidget);
-  });
+      expect(find.text('我的设备'), findsOneWidget);
+      expect(find.text('添加第一台设备，开始使用小钛'), findsOneWidget);
+    });
+  }
 
   testWidgets('cancelled captcha blocks login until a successful retry', (
     tester,
@@ -682,7 +737,7 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.enterText(
-      find.widgetWithText(TextFormField, '邮箱'),
+      find.widgetWithText(TextFormField, '账号'),
       'user@example.com',
     );
     await tester.enterText(

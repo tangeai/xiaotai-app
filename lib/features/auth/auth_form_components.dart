@@ -49,44 +49,36 @@ class AccountField extends StatelessWidget {
   const AccountField({
     super.key,
     required this.controller,
-    required this.phone,
     required this.busy,
-    required this.onSwitch,
-    this.onEdit,
+    required this.onEdit,
     this.registration = false,
+    this.emailOnly = false,
+    this.recovery = false,
   });
   final TextEditingController controller;
-  final bool phone, busy, registration;
-  final VoidCallback? onSwitch;
-  final VoidCallback? onEdit;
-
+  final bool busy, registration, emailOnly, recovery;
+  final VoidCallback onEdit;
   @override
-  Widget build(BuildContext context) {
-    return TextFormField(
-      key: ValueKey(phone),
-      controller: controller,
-      readOnly: busy,
-      onChanged: (_) => onEdit?.call(),
-      keyboardType: phone ? TextInputType.phone : TextInputType.emailAddress,
-      textInputAction: TextInputAction.next,
-      autofillHints: [
-        registration ? AutofillHints.newUsername : AutofillHints.username,
-      ],
-      decoration: InputDecoration(
-        labelText: phone ? '大陆手机号' : '邮箱',
-        hintText: phone ? '11 位号码或 +86' : '请输入邮箱地址',
-        prefixIcon: Icon(
-          phone ? Icons.phone_android : Icons.mail_outline_rounded,
-        ),
-        suffixIcon: onSwitch == null
-            ? null
-            : TextButton(
-                onPressed: busy ? null : onSwitch,
-                child: Text(phone ? '用邮箱' : '用手机号'),
-              ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => TextFormField(
+    controller: controller,
+    readOnly: busy,
+    onChanged: (_) => onEdit(),
+    autocorrect: false,
+    enableSuggestions: false,
+    keyboardType: TextInputType.emailAddress,
+    textInputAction: TextInputAction.next,
+    autofillHints: [
+      registration ? AutofillHints.newUsername : AutofillHints.username,
+    ],
+    decoration: InputDecoration(
+      labelText: emailOnly ? '邮箱' : '账号',
+      hintText: emailOnly
+          ? '请输入邮箱地址'
+          : recovery
+          ? '请输入邮箱或手机号'
+          : '邮箱或手机号',
+    ),
+  );
 }
 
 class AuthPasswordField extends StatefulWidget {

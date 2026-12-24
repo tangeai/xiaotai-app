@@ -499,10 +499,7 @@ class _Profile extends ConsumerWidget {
               _profileLink(
                 '修改密码',
                 account.hasValue
-                    ? () => context.push<void>(
-                        AppRoutes.changePassword,
-                        extra: account.requireValue.phone,
-                      )
+                    ? () => context.push<void>(AppRoutes.changePassword)
                     : null,
               ),
               for (final link in const [

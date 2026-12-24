@@ -144,10 +144,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: AppRoutes.changePassword,
-        builder: (context, state) => ResetPasswordPage(
-          fromProfile: true,
-          initialPhone: state.extra == true,
-        ),
+        builder: (context, state) => const ResetPasswordPage(fromProfile: true),
       ),
       GoRoute(
         path: '/notifications',

@@ -196,7 +196,7 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.enterText(
-      find.widgetWithText(TextFormField, '邮箱'),
+      find.widgetWithText(TextFormField, '账号'),
       'user@example.com',
     );
     await tester.enterText(

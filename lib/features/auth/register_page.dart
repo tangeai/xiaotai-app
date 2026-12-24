@@ -28,8 +28,14 @@ class _RegisterPageState extends ConsumerState<RegisterPage>
 
   @override
   void didChangeLocales(List<Locale>? locales) {
-    if (_english && _phone) {
-      _switch();
+    if (_english &&
+        _account.phone &&
+        (_sentHere ||
+            _grant != null ||
+            _checking ||
+            _isVerifyingCode ||
+            _codes.blocked)) {
+      _changeAccount();
     } else {
       setState(() {});
     }
@@ -44,10 +50,9 @@ class _RegisterPageState extends ConsumerState<RegisterPage>
   var _isVerifyingCode = false;
   var _agreedToLegal = false;
 
-  bool _phone = false;
-  AuthAccount get _account =>
-      authAccount(phone: _phone, input: _accountController.text);
+  AuthAccount get _account => enteredAccount(_accountController.text);
 
+  bool _sentHere = false;
   String? _grant;
   String? _verificationError;
   bool _checking = false;
@@ -57,19 +62,16 @@ class _RegisterPageState extends ConsumerState<RegisterPage>
   void _edited() {
     ref.invalidate(registrationControllerProvider);
     _codeController.clear();
-    _codes.select(_account);
+    _codes.select(
+      _english && _account.phone
+          ? authAccount(phone: false, input: _accountController.text)
+          : _account,
+    );
+    _sentHere = false;
     setState(() {
       _grant = null;
       _verificationError = null;
     });
-  }
-
-  void _switch() {
-    setState(() => _phone = !_phone);
-    _accountController.clear();
-    _passwordController.clear();
-    _confirmPasswordController.clear();
-    _edited();
   }
 
   VerificationCodeController get _codes => ref.read(
@@ -91,6 +93,10 @@ class _RegisterPageState extends ConsumerState<RegisterPage>
     if (_isVerifyingCode || _codes.blocked) return;
     if (!_agreedToLegal) {
       AppSnackbar.showError(context, '请先阅读并同意用户协议和隐私政策');
+      return;
+    }
+    if (_english && _account.phone) {
+      AppSnackbar.showError(context, '请使用邮箱注册');
       return;
     }
     final validationError = AuthValidators.account(_account);
@@ -135,7 +141,13 @@ class _RegisterPageState extends ConsumerState<RegisterPage>
           ).notifier,
         )
         .send(account: _account, captchaToken: captchaToken);
-    if (mounted && sent) _codeController.clear();
+    if (mounted &&
+        sent &&
+        submitted == _account &&
+        !(_account.phone && _english)) {
+      _codeController.clear();
+      setState(() => _sentHere = true);
+    }
   }
 
   Future<void> _submit() async {
@@ -145,7 +157,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage>
     }
     if (_checking ||
         ref.read(registrationControllerProvider).isLoading ||
-        (_phone && _english)) {
+        (_account.phone && _english)) {
       return;
     }
     final grant = _grant;
@@ -175,7 +187,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage>
         if (mounted &&
             submitted == _account &&
             _agreedToLegal &&
-            !(_phone && _english)) {
+            !(_account.phone && _english)) {
           setState(() => _grant = token);
           _codeController.clear();
         }
@@ -184,7 +196,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage>
           setState(
             () => _verificationError = AuthErrorMessages.from(
               error,
-              phone: _phone,
+              phone: _account.phone,
             ),
           );
         }
@@ -245,7 +257,12 @@ class _RegisterPageState extends ConsumerState<RegisterPage>
     final captchaConfig = ref.watch(captchaConfigProvider);
     final isCodeBusy = codeState.isSending || _isVerifyingCode;
     final isBusy = action.isLoading || isCodeBusy || _checking;
-    final codeStage = _grant == null && _codes.wasSentTo(_account);
+    // A previous send can restore its cooldown while the account is
+    // still being typed. Keep the field mounted until an explicit send.
+    final codeStage =
+        _grant == null &&
+        !(_english && _account.phone) &&
+        _codes.wasSentTo(_account);
     final accountStage = _grant == null && !codeStage;
     final errorMessage =
         _verificationError ?? action.errorMessage ?? codeState.errorMessage;
@@ -281,7 +298,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage>
                 const SizedBox(height: AppSpacing.lg),
               ],
               if (_grant == null) ...[
-                if (codeStage)
+                if (codeStage && _sentHere)
                   Wrap(
                     alignment: WrapAlignment.spaceBetween,
                     crossAxisAlignment: WrapCrossAlignment.center,
@@ -291,20 +308,14 @@ class _RegisterPageState extends ConsumerState<RegisterPage>
                         onPressed: isBusy ? null : _changeAccount,
                         child: const Text('更换账号'),
                       ),
-                      if (!_english)
-                        TextButton(
-                          onPressed: isBusy ? null : _switch,
-                          child: Text(_phone ? '用邮箱' : '用手机号'),
-                        ),
                     ],
                   )
                 else
                   AccountField(
                     controller: _accountController,
-                    phone: _phone,
                     busy: isBusy,
                     onEdit: _edited,
-                    onSwitch: _english ? null : _switch,
+                    emailOnly: _english,
                     registration: true,
                   ),
                 const SizedBox(height: AppSpacing.md),
@@ -347,12 +358,10 @@ class _RegisterPageState extends ConsumerState<RegisterPage>
               if (errorMessage case final message?) ...<Widget>[
                 const SizedBox(height: AppSpacing.md),
                 AuthInlineMessage(message: message),
-              ] else if (_grant == null &&
-                  codeState.isCoolingDown &&
-                  _codes.wasSentTo(_account)) ...<Widget>[
+              ] else if (codeStage && codeState.isCoolingDown) ...<Widget>[
                 const SizedBox(height: AppSpacing.md),
                 AuthInlineMessage(
-                  message: _phone ? '验证码请求已受理，请留意短信' : '验证码已发送，请查收邮件',
+                  message: _account.phone ? '验证码请求已受理，请留意短信' : '验证码已发送，请查收邮件',
                   isSuccess: true,
                 ),
               ],

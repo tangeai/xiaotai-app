@@ -93,7 +93,7 @@ void main() {
     final brandText = tester.widget<Text>(find.text('小钛'));
     final pageTitle = tester.widget<Text>(find.text('连接设备，随时相伴'));
     expect(brandText.style?.fontSize, greaterThan(pageTitle.style!.fontSize!));
-    expect(find.widgetWithText(TextFormField, '邮箱'), findsOneWidget);
+    expect(find.widgetWithText(TextFormField, '账号'), findsOneWidget);
     expect(find.widgetWithText(TextFormField, '密码'), findsOneWidget);
     expect(find.widgetWithText(FilledButton, '登录'), findsOneWidget);
     expect(tester.takeException(), isNull);

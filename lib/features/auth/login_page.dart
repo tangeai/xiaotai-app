@@ -29,20 +29,10 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   var _isVerifying = false;
   var _agreedToLegal = false;
 
-  bool _phone = false;
-  AuthAccount get _account =>
-      authAccount(phone: _phone, input: _accountController.text);
+  AuthAccount get _account => enteredAccount(_accountController.text);
 
   void _edited() {
     ref.invalidate(loginControllerProvider);
-  }
-
-  void _switch() {
-    setState(() => _phone = !_phone);
-    _accountController.clear();
-    _passwordController.clear();
-
-    _edited();
   }
 
   @override
@@ -143,10 +133,8 @@ class _LoginPageState extends ConsumerState<LoginPage> {
               ],
               AccountField(
                 controller: _accountController,
-                phone: _phone,
                 busy: isBusy,
                 onEdit: _edited,
-                onSwitch: _switch,
               ),
               const SizedBox(height: AppSpacing.md),
               AuthPasswordField(
