@@ -1,12 +1,12 @@
 import 'dart:async';
 import 'dart:ui' as ui;
-import 'package:file_picker/file_picker.dart';
-import 'package:thingconnect/core/network/api_failure.dart';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qr/qr.dart';
 import 'package:thingconnect/app/app_config.dart';
+import 'package:thingconnect/core/network/api_failure.dart';
 import 'package:thingconnect/core/ui/app_confirm_dialog.dart';
 import 'package:thingconnect/features/devices/device_controllers.dart';
 import 'package:thingconnect/features/devices/device_id_scanner_page.dart';
@@ -42,8 +42,9 @@ Future<void> scanShare(
     context,
     MaterialPageRoute(builder: (_) => ClaimPage(token: token)),
   );
-  if (context.mounted && claimed == true)
+  if (context.mounted && claimed == true) {
     await ref.read(deviceListControllerProvider.notifier).load();
+  }
 }
 
 class ClaimPage extends ConsumerStatefulWidget {
@@ -198,17 +199,19 @@ class _ShareState extends ConsumerState<SharePage> {
       final bytes = await bitmap
           .toByteData(format: ui.ImageByteFormat.png)
           .whenComplete(bitmap.dispose);
-      if (!mounted || image != current || expiresAt!.isBefore(DateTime.now()))
+      if (!mounted || image != current || expiresAt!.isBefore(DateTime.now())) {
         return;
+      }
       await FilePicker.platform.saveFile(
         fileName: 'device-share.png',
         bytes: bytes!.buffer.asUint8List(),
       );
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(const SnackBar(content: Text('保存失败，请检查文件权限后重试')));
+      }
     } finally {
       if (mounted) setState(() => saving = false);
     }

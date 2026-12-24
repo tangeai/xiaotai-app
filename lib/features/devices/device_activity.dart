@@ -688,8 +688,8 @@ class _TranscriptState extends ConsumerState<_Transcript> {
 }
 
 String readable(Object? value) => switch (value) {
-  List items => items.map(readable).join('\n'),
-  Map fields =>
+  final List items => items.map(readable).join('\n'),
+  final Map fields =>
     fields.entries
         .where(
           (e) =>

@@ -795,7 +795,7 @@ class _AgentEditorPaneState extends ConsumerState<AgentEditorPane>
                         key: const Key('agent-plugin-selector'),
                         emptyLabel: catalog.isLoadingPlugins
                             ? '加载中…'
-                            : catalog.pluginsError ?? '暂无可用 设备插件',
+                            : catalog.pluginsError ?? '暂无可用设备插件',
                         options: {
                           for (final tool in catalog.plugins ?? const [])
                             tool.id: tool.name,
@@ -843,7 +843,7 @@ class _AgentEditorPaneState extends ConsumerState<AgentEditorPane>
                                 }
                               : null,
                           icon: const Icon(Icons.extension_outlined),
-                          label: const Text('管理 设备插件'),
+                          label: const Text('管理设备插件'),
                         ),
                       ),
                     ],

@@ -188,8 +188,9 @@ class _ImportState extends ConsumerState<RoleImport> {
       };
       final api = ref.read(apiClientProvider);
       Json decode(Object? value) => value == null && save ? {} : object(value);
-      if (save && widget.source != null)
+      if (save && widget.source != null) {
         ref.read(copyPendingProvider.notifier).state = true;
+      }
       final result = save && widget.id != null
           ? (await api.put(
               path,
@@ -214,8 +215,9 @@ class _ImportState extends ConsumerState<RoleImport> {
           error = '未能确认导入结果，请返回角色列表核对';
           return;
         }
-        if (widget.source != null)
+        if (widget.source != null) {
           ref.read(copyPendingProvider.notifier).state = false;
+        }
         Navigator.pop(context, id);
         return;
       }

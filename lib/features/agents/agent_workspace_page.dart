@@ -434,8 +434,9 @@ class _RoleFilesState extends ConsumerState<_RoleFiles> {
             message: '请先刷新列表核对上次创建结果。若云端仍在处理，继续创建可能生成另一份副本。',
             confirmLabel: '已核对',
           ) ||
-          !mounted)
+          !mounted) {
         return;
+      }
       ref.read(copyPendingProvider.notifier).state = false;
     }
     if (!copy &&

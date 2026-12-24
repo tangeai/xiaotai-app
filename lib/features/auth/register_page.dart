@@ -213,6 +213,13 @@ class _RegisterPageState extends ConsumerState<RegisterPage>
     }
   }
 
+  void _changeAccount() {
+    _accountController.clear();
+    _passwordController.clear();
+    _confirmPasswordController.clear();
+    _edited();
+  }
+
   void _backToCode() {
     _passwordController.clear();
     _confirmPasswordController.clear();
@@ -274,14 +281,32 @@ class _RegisterPageState extends ConsumerState<RegisterPage>
                 const SizedBox(height: AppSpacing.lg),
               ],
               if (_grant == null) ...[
-                AccountField(
-                  controller: _accountController,
-                  phone: _phone,
-                  busy: isBusy,
-                  onEdit: _edited,
-                  onSwitch: _english ? null : _switch,
-                  registration: true,
-                ),
+                if (codeStage)
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(_account.masked),
+                      TextButton(
+                        onPressed: isBusy ? null : _changeAccount,
+                        child: const Text('更换账号'),
+                      ),
+                      if (!_english)
+                        TextButton(
+                          onPressed: isBusy ? null : _switch,
+                          child: Text(_phone ? '用邮箱' : '用手机号'),
+                        ),
+                    ],
+                  )
+                else
+                  AccountField(
+                    controller: _accountController,
+                    phone: _phone,
+                    busy: isBusy,
+                    onEdit: _edited,
+                    onSwitch: _english ? null : _switch,
+                    registration: true,
+                  ),
                 const SizedBox(height: AppSpacing.md),
                 if (codeStage)
                   VerificationCodeField(
@@ -299,8 +324,8 @@ class _RegisterPageState extends ConsumerState<RegisterPage>
                 const SizedBox(height: AppSpacing.md),
               ] else ...[
                 TextButton(
-                  onPressed: isBusy ? null : _backToCode,
-                  child: Text('更换账号 · ${_account.value}'),
+                  onPressed: isBusy ? null : _changeAccount,
+                  child: Text('更换账号 · ${_account.masked}'),
                 ),
                 AuthPasswordField(
                   controller: _passwordController,

@@ -309,7 +309,7 @@ void main() {
         await enter('验证码', '111111');
         if (!reset) {
           await tap('验证并继续');
-          expect(find.text('更换账号 · ${account.value}'), findsOneWidget);
+          expect(find.text('更换账号 · ${account.masked}'), findsOneWidget);
           return;
         }
         await enter('新密码', 'abcdef');
