@@ -203,4 +203,39 @@ void main() {
       expect(find.text('导出 PDF'), findsNothing);
     },
   );
+  testWidgets(
+    'viewing and exporting source images require distinct permissions',
+    (tester) async {
+      Widget page(bool download) => ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: RecognitionMedia(
+              path: '/record',
+              detail: {
+                'capabilities': {
+                  'view_media_enabled': !download,
+                  'download_media_enabled': download,
+                },
+                'media': [
+                  {
+                    'role': 'source',
+                    'media_type': 'image',
+                    'media_id': 1,
+                    'available': true,
+                  },
+                ],
+                'task': {'pipeline': 'image_batch_llm'},
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpWidget(page(false));
+      expect(find.text('查看原图 1'), findsOneWidget);
+      expect(find.text('导出原图 1'), findsNothing);
+      await tester.pumpWidget(page(true));
+      expect(find.text('查看原图 1'), findsNothing);
+      expect(find.text('导出原图 1'), findsOneWidget);
+    },
+  );
 }

@@ -777,7 +777,20 @@ void main() {
     expect(contactsAction.right, closeTo(moreButton.right, 1));
     expect(agentSummary.right, closeTo(recognition.left, 0.01));
     expect(recognition.right, closeTo(contactsAction.left, 0.01));
-    expect(liveAction.bottom, lessThan(agentSummary.top));
+    expect(liveAction.height, 44);
+    expect(agentSummary.height, 44);
+    expect(agentSummary.top - liveAction.bottom, closeTo(11.4, 0.1));
+    expect(
+      tester
+          .getSize(
+            find
+                .ancestor(of: find.text('我的'), matching: find.byType(InkWell))
+                .first,
+          )
+          .height,
+      49,
+    );
+
     await tester.tap(find.byTooltip('更多设备操作'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('设备信息'));

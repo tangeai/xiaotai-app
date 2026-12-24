@@ -141,6 +141,12 @@ void main() {
       ),
     );
 
+    final links = tester.getRect(
+      find.byKey(const Key('device-actions-section')),
+    );
+    final live = tester.getRect(find.byKey(const Key('device-live-action')));
+    expect(links.top - live.bottom, closeTo(1 + 3 * 1.15, .1));
+    expect(links.height, 44);
     await tester.tap(find.byTooltip('更多设备操作'));
     await tester.pumpAndSettle();
     expect(find.text('退出分享'), findsOneWidget);

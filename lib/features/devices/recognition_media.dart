@@ -127,7 +127,7 @@ class _MediaState extends ConsumerState<RecognitionMedia>
     }
   }
 
-  Future<void> export([Json? item]) async {
+  Future<void> transfer({Json? item, bool preview = false}) async {
     if (busy) return;
     setState(() {
       busy = true;
@@ -135,6 +135,7 @@ class _MediaState extends ConsumerState<RecognitionMedia>
     });
     exporting = true;
     final pdf = item == null;
+    final image = item?['media_type'] == 'image';
     // Signed storage URLs must never pass through the account interceptor.
     final remote = Dio(
       BaseOptions(
@@ -146,7 +147,7 @@ class _MediaState extends ConsumerState<RecognitionMedia>
       final dio = pdf ? ref.read(dioProvider) : remote;
       final url = pdf
           ? '${widget.path}/export?format=pdf'
-          : (await signed(item, 'attachment')).toString();
+          : (await signed(item, preview ? 'inline' : 'attachment')).toString();
       if (!mounted) return;
       final result = await dio.get<ResponseBody>(
         url,
@@ -160,7 +161,7 @@ class _MediaState extends ConsumerState<RecognitionMedia>
       final type = result.headers.value('content-type') ?? '';
       if (pdf
           ? !type.startsWith('application/pdf')
-          : !(type.startsWith('audio/') ||
+          : !(type.startsWith(image ? 'image/' : 'audio/') ||
                 type.startsWith('application/octet-stream'))) {
         throw const FormatException();
       }
@@ -168,14 +169,56 @@ class _MediaState extends ConsumerState<RecognitionMedia>
       await for (final chunk in body.stream) {
         if (!mounted) return;
         if (bytes.length + chunk.length > 64 * 1024 * 1024) {
-          error = '文件超过 64 MB，暂不支持在 App 内导出';
+          error = '文件超过 64 MB，暂不支持在 App 内打开';
           return;
         }
         bytes.add(chunk);
       }
       if (!mounted || bytes.isEmpty) throw const FormatException();
+      if (preview) {
+        final data = bytes.takeBytes();
+        await showDialog<void>(
+          context: context,
+          builder: (context) => Dialog.fullscreen(
+            backgroundColor: Colors.black,
+            child: SafeArea(
+              child: Column(
+                children: [
+                  const Align(
+                    alignment: Alignment.centerRight,
+                    child: CloseButton(color: Colors.white),
+                  ),
+                  Expanded(
+                    child: InteractiveViewer(
+                      maxScale: 6,
+                      child: Center(
+                        child: Image.memory(
+                          data,
+                          cacheWidth: 2048,
+                          errorBuilder: (_, _, _) => const Text(
+                            '原图加载失败，请重试',
+                            style: TextStyle(color: Colors.white),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        return;
+      }
       final ext = pdf
           ? 'pdf'
+          : image
+          ? switch (type.split(';').first) {
+              'image/png' => 'png',
+              'image/webp' => 'webp',
+              'image/gif' => 'gif',
+              _ => 'jpg',
+            }
           : switch (item['container']) {
               'mp3' => 'mp3',
               'wav' => 'wav',
@@ -185,12 +228,13 @@ class _MediaState extends ConsumerState<RecognitionMedia>
               _ => 'audio',
             };
       final saved = await FilePicker.platform.saveFile(
-        fileName: 'meeting-${DateTime.now().millisecondsSinceEpoch}.$ext',
+        fileName:
+            '${image ? 'image' : 'meeting'}-${DateTime.now().millisecondsSinceEpoch}.$ext',
         bytes: bytes.takeBytes(),
       );
       if (mounted && saved != null) error = '已导出';
     } catch (_) {
-      error = '导出失败，请检查权限、文件有效期和存储空间';
+      error = preview ? '查看失败，请检查图片权限和有效期' : '导出失败，请检查权限、文件有效期和存储空间';
     } finally {
       exporting = false;
       remote.close(force: true);
@@ -211,11 +255,36 @@ class _MediaState extends ConsumerState<RecognitionMedia>
         task['pipeline'] == 'audio_asr_llm' &&
         caps['export_pdf_enabled'] == true &&
         (first?['asr'] as Map?)?['status'] == 'succeeded';
+    final images = media
+        .where((m) => m['role'] == 'source' && m['media_type'] == 'image')
+        .toList();
     final now = DateTime.now();
     return Column(
       children: [
         if (source != null && !mediaAvailable(source, now))
           const Text('原声已过期或不可用'),
+        if (images.isNotEmpty && caps['view_media_enabled'] != true)
+          const Text('当前不可查看原图'),
+        for (final (index, image) in images.indexed)
+          if (!mediaAvailable(image, now))
+            Text('原图 ${index + 1} 已过期或不可用')
+          else
+            Wrap(
+              children: [
+                if (caps['view_media_enabled'] == true)
+                  TextButton(
+                    onPressed: busy
+                        ? null
+                        : () => transfer(item: image, preview: true),
+                    child: Text('查看原图 ${index + 1}'),
+                  ),
+                if (caps['download_media_enabled'] == true)
+                  TextButton(
+                    onPressed: busy ? null : () => transfer(item: image),
+                    child: Text('导出原图 ${index + 1}'),
+                  ),
+              ],
+            ),
         Wrap(
           children: [
             for (final m in media)
@@ -234,14 +303,14 @@ class _MediaState extends ConsumerState<RecognitionMedia>
                 ),
             if (pdf)
               TextButton(
-                onPressed: busy ? null : export,
+                onPressed: busy ? null : transfer,
                 child: const Text('导出 PDF'),
               ),
             if (source != null &&
                 mediaAvailable(source, now) &&
                 caps['download_audio_enabled'] == true)
               TextButton(
-                onPressed: busy ? null : () => export(source),
+                onPressed: busy ? null : () => transfer(item: source),
                 child: const Text('导出原声'),
               ),
           ],
