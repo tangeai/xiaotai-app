@@ -30,7 +30,13 @@ Uri signedMediaUri(Json data) {
 }
 
 class RecognitionMedia extends ConsumerStatefulWidget {
-  const RecognitionMedia({required this.path, required this.detail, super.key});
+  const RecognitionMedia({
+    required this.path,
+    required this.detail,
+    this.transcript,
+    super.key,
+  });
+  final Widget Function(void Function(int)? seek)? transcript;
   final String path;
   final Json detail;
   @override
@@ -93,7 +99,7 @@ class _MediaState extends ConsumerState<RecognitionMedia>
     return signedMediaUri(data);
   }
 
-  Future<void> toggle(Json item) async {
+  Future<void> toggle(Json item, {int? startMs}) async {
     if (busy) return;
     final id = item['media_id'] as int;
     final generation = ++epoch;
@@ -103,7 +109,7 @@ class _MediaState extends ConsumerState<RecognitionMedia>
     });
     try {
       final audio = player ??= AudioPlayer();
-      if (playing == id && audio.playing) {
+      if (startMs == null && playing == id && audio.playing) {
         await audio.pause();
         return;
       }
@@ -120,8 +126,10 @@ class _MediaState extends ConsumerState<RecognitionMedia>
         await audio.seek(Duration.zero);
       }
       if (!mounted || generation != epoch) return;
+      if (startMs != null) await audio.seek(Duration(milliseconds: startMs));
+      if (!mounted || generation != epoch) return;
       setState(() => busy = false);
-      await audio.play();
+      if (!audio.playing) await audio.play();
       if (mounted &&
           generation == epoch &&
           audio.processingState == ProcessingState.completed) {
@@ -379,6 +387,18 @@ class _MediaState extends ConsumerState<RecognitionMedia>
           ),
         if (busy) const LinearProgressIndicator(),
         if (error != null) Text(error!),
+        if (widget.transcript != null)
+          widget.transcript!(
+            !busy &&
+                    source != null &&
+                    caps['playback_enabled'] == true &&
+                    mediaAvailable(source, now)
+                ? (ms) {
+                    if (mediaAvailable(source, DateTime.now()))
+                      unawaited(toggle(source, startMs: ms));
+                  }
+                : null,
+          ),
       ],
     );
   }

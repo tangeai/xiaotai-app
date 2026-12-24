@@ -78,14 +78,20 @@ class _ActivityState extends ConsumerState<ActivityPage> {
     unawaited(load());
   }
 
-  Future<void> load({bool next = false}) async {
+  Future<void> load({bool next = false, int? target}) async {
     if (busy) return;
     setState(() {
       busy = true;
       error = null;
     });
     try {
-      final number = next ? page + 1 : 1;
+      final number =
+          target ??
+          (next
+              ? page + 1
+              : widget.history
+              ? page
+              : 1);
       final result = widget.history
           ? await api.read(
               api.historyPath(widget.device!),
@@ -114,7 +120,7 @@ class _ActivityState extends ConsumerState<ActivityPage> {
               },
             );
       final batch = rows(result['items'] ?? []);
-      if (!next) items.clear();
+      if (!next || widget.history) items.clear();
       items.addAll(batch);
       page = number;
       cursor = result['next_cursor'] as int?;
@@ -164,6 +170,17 @@ class _ActivityState extends ConsumerState<ActivityPage> {
                   RecognitionMedia(
                     path: '$recordsPath/${segment(entry['public_id'])}',
                     detail: result,
+                    transcript:
+                        switch (content.firstOrNull?['asr']) {
+                          {'status': 'succeeded'} => true,
+                          _ => false,
+                        }
+                        ? (seek) => _Transcript(
+                            seek: seek,
+                            path:
+                                '$recordsPath/${segment(entry['public_id'])}/segments',
+                          )
+                        : null,
                   ),
                 if (content.isEmpty) const Text('暂无内容'),
                 for (final item in content) ...[
@@ -186,6 +203,7 @@ class _ActivityState extends ConsumerState<ActivityPage> {
                     })
                       _ResultText(
                         label: '复制总结',
+                        content: _Brief(schema, data),
                         value: summaryText(schema, data),
                       ),
                     if (item['result'] case final Map value)
@@ -207,46 +225,39 @@ class _ActivityState extends ConsumerState<ActivityPage> {
                       ),
                   ],
                 ],
-                if (content.firstOrNull?['asr'] case {'status': 'succeeded'})
-                  _Transcript(
-                    path:
-                        '$recordsPath/${segment(entry['public_id'])}/segments',
+                if (widget.history)
+                  TextButton(
+                    onPressed: () async {
+                      if (await showAppConfirmDialog(
+                            context,
+                            title: '删除会话',
+                            confirmLabel: '删除',
+                            message: '删除后无法恢复，确定删除这条记录？',
+                            destructive: true,
+                          ) &&
+                          context.mounted) {
+                        Navigator.pop(context, true);
+                      }
+                    },
+                    child: const Text('删除会话'),
                   ),
                 if (widget.history)
                   TextButton(
-                    onPressed: () => Navigator.pop(context, true),
-                    child: const Text('删除会话'),
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('返回列表'),
                   ),
               ],
             ),
           ),
         ),
       );
-      if (deleted == true &&
-          mounted &&
-          await showAppConfirmDialog(
-            context,
-            title: '删除会话',
-            confirmLabel: '删除',
-            message: '删除后无法恢复，确定删除这条记录？',
-            destructive: true,
-          ) &&
-          mounted) {
+      if (deleted == true && mounted) {
         setState(() => busy = true);
         await api.deleteConversation(widget.device!, entry);
+        if (!mounted) return;
         items.remove(entry);
-        // A deletion shifts all subsequent page offsets.
-        if (mounted) {
-          page = 1;
-          more = false;
-          items.clear();
-          final updated = await api.read(
-            api.historyPath(widget.device!),
-            query: {'page': 1, 'page_size': 10},
-          );
-          items.addAll(rows(updated['items'] ?? []));
-          more = updated['has_more'] == true;
-        }
+        busy = false;
+        await load(target: items.isEmpty && page > 1 ? page - 1 : page);
       }
     } catch (e) {
       error = operationFailure(e);
@@ -418,14 +429,28 @@ class _ActivityState extends ConsumerState<ActivityPage> {
                     ? '${row['started_at'] ?? '时间未知'}'
                     : '${row['device_id']} · ${status(row['status'])}',
               ),
-              subtitle: widget.history
-                  ? null
-                  : Text('${row['created_at'] ?? ''}'),
+              subtitle: widget.history ? null : _RecordPreview(row),
               trailing: const Icon(Icons.chevron_right),
             ),
           ),
         if (busy)
           const LinearProgressIndicator()
+        else if (widget.history && (more || page > 1))
+          Wrap(
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              TextButton(
+                onPressed: page > 1 ? () => load(target: page - 1) : null,
+                child: const Text('上一页'),
+              ),
+              Text('第 $page 页'),
+              TextButton(
+                onPressed: more ? () => load(next: true) : null,
+                child: const Text('下一页'),
+              ),
+            ],
+          )
         else if (more)
           TextButton(
             onPressed: () => load(next: true),
@@ -434,6 +459,60 @@ class _ActivityState extends ConsumerState<ActivityPage> {
       ],
     ),
   );
+}
+
+class _RecordPreview extends StatelessWidget {
+  const _RecordPreview(this.row);
+  final Json row;
+  @override
+  Widget build(BuildContext context) {
+    final results = rows(row['results'] ?? []);
+    final summaries = [
+      for (final r in results)
+        if (r['result'] case {'summary': final String summary})
+          if (summary.trim().isNotEmpty) summary.trim(),
+    ];
+    final alarm = results.any(
+      (r) => switch (r['result']) {
+        {'alarm': true} || {'alarm': {'active': true}} => true,
+        _ => false,
+      },
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 8,
+          children: [
+            Text(switch (row['pipeline']) {
+              'image_batch_llm' => 'AI 识图 · ${row['media_count'] ?? 1} 张图片',
+              'audio_asr_llm' => 'AI 会议纪要',
+              _ => '环境声音检测',
+            }, style: TextStyle(color: Theme.of(context).colorScheme.primary)),
+            if (alarm)
+              Text(
+                '异常告警',
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+          ],
+        ),
+        Text(
+          summaries.isEmpty
+              ? results.map((r) => r['name'] ?? r['scheme_id'] ?? '').join('、')
+              : summaries.join('；').replaceAll('**', ''),
+          maxLines: 3,
+          overflow: TextOverflow.ellipsis,
+        ),
+        Text(
+          [
+            if (row['duration_ms'] case final int ms)
+              Duration(milliseconds: ms).toString().split('.').first,
+            row['created_at'] ?? '',
+          ].join(' · '),
+        ),
+      ],
+    );
+  }
 }
 
 class RecognitionPage extends ConsumerStatefulWidget {
@@ -501,6 +580,28 @@ class _RecognitionState extends ConsumerState<RecognitionPage> {
         !guest ||
         item['owner_only'] != true &&
             (item['pipeline'] ?? 'audio_direct') == 'audio_direct';
+    const groups = {
+      'audio_direct': '环境声音检测',
+      'audio_asr_llm': 'AI 会议纪要',
+      'image_batch_llm': 'AI 识图',
+    };
+    String pipelineOf(Json item) =>
+        (item['pipeline'] ??
+                catalog
+                    .where((e) => e['scheme_id'] == item['scheme_id'])
+                    .firstOrNull?['pipeline'] ??
+                'audio_direct')
+            as String;
+    final slots = [
+      for (final pair in selected.indexed)
+        if (pipelineOf(pair.$2) == 'audio_direct' &&
+            allowed(pair.$2) &&
+            catalog
+                .where(allowed)
+                .any((e) => e['scheme_id'] == pair.$2['scheme_id']))
+          pair.$1,
+    ];
+    final capabilities = object(config?['capabilities'] ?? {})['pipelines'];
     return Scaffold(
       appBar: AppBar(
         title: const Text('AI 识别'),
@@ -514,6 +615,17 @@ class _RecognitionState extends ConsumerState<RecognitionPage> {
           ),
         ],
       ),
+      bottomNavigationBar: config != null && catalog.where(allowed).isNotEmpty
+          ? SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                child: FilledButton(
+                  onPressed: locked ? null : () => update(save: true),
+                  child: const Text('保存设置'),
+                ),
+              ),
+            )
+          : null,
       body: ListView(
         padding: const EdgeInsets.all(14),
         children: [
@@ -532,74 +644,93 @@ class _RecognitionState extends ConsumerState<RecognitionPage> {
             ),
             if (!guest) ReminderSettings(device: widget.id),
             const Text('按勾选顺序识别，最多 8 项。全部取消并保存可关闭识别。'),
-            if (selected.length > 1 && selected.every(allowed) && !guest)
-              ExpansionTile(
-                title: const Text('排序'),
-                children: [
-                  for (final pair in selected.indexed)
-                    ListTile(
-                      title: Text(
-                        '${pair.$1 + 1}. ${pair.$2['name'] ?? pair.$2['scheme_id']}',
+            for (final group in groups.entries)
+              if (catalog.where(allowed).any((e) => pipelineOf(e) == group.key))
+                Card(
+                  child: Column(
+                    children: [
+                      ListTile(
+                        title: Text(group.value),
+                        trailing: Text(
+                          '已开 ${selected.where((e) => pipelineOf(e) == group.key && allowed(e)).length}',
+                        ),
                       ),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          for (final delta in [-1, 1])
-                            IconButton(
-                              tooltip: delta < 0 ? '上移一位' : '下移一位',
-                              icon: Icon(
-                                delta < 0
-                                    ? Icons.arrow_upward
-                                    : Icons.arrow_downward,
-                              ),
-                              onPressed:
-                                  locked ||
-                                      pair.$1 + delta < 0 ||
-                                      pair.$1 + delta >= selected.length
-                                  ? null
-                                  : () => setState(
-                                      () => selected.insert(
-                                        pair.$1 + delta,
-                                        selected.removeAt(pair.$1),
+                      if (group.key != 'audio_direct' &&
+                          !(capabilities is List &&
+                              capabilities.contains(group.key)))
+                        Text('当前设备固件暂未声明${group.value}能力，完成能力协商后即可使用。'),
+                      if (slots.length > 1 && group.key == 'audio_direct')
+                        ExpansionTile(
+                          title: const Text('排序'),
+                          children: [
+                            for (final pair
+                                in slots.map((i) => selected[i]).indexed)
+                              ListTile(
+                                title: Text(
+                                  '${pair.$1 + 1}. ${pair.$2['name'] ?? pair.$2['scheme_id']}',
+                                ),
+                                trailing: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    for (final delta in [-1, 1])
+                                      IconButton(
+                                        tooltip: delta < 0 ? '上移一位' : '下移一位',
+                                        icon: Icon(
+                                          delta < 0
+                                              ? Icons.arrow_upward
+                                              : Icons.arrow_downward,
+                                        ),
+                                        onPressed:
+                                            locked ||
+                                                pair.$1 + delta < 0 ||
+                                                pair.$1 + delta >= slots.length
+                                            ? null
+                                            : () => setState(() {
+                                                final a = slots[pair.$1],
+                                                    b = slots[pair.$1 + delta];
+                                                final previous = selected[a];
+                                                selected[a] = selected[b];
+                                                selected[b] = previous;
+                                              }),
                                       ),
-                                    ),
-                            ),
-                        ],
-                      ),
-                    ),
-                ],
-              ),
-            for (final item in catalog.where(allowed))
-              Builder(
-                builder: (context) {
-                  final i = selected.indexWhere(
-                    (x) => x['scheme_id'] == item['scheme_id'],
-                  );
-                  return CheckboxListTile(
-                    value: i >= 0,
-                    title: Text('${i < 0 ? '' : '${i + 1}. '}${item['name']}'),
-                    subtitle: item['description'] == null
-                        ? null
-                        : Text('${item['description']}'),
-                    onChanged: locked || i < 0 && selected.length >= 8
-                        ? null
-                        : (value) => setState(() {
-                            if (i < 0) {
-                              selected.add(item);
-                            } else {
-                              selected.removeAt(i);
-                            }
-                          }),
-                  );
-                },
-              ),
-            if (catalog.where(allowed).isEmpty)
-              const Text('暂无可用识别类型')
-            else
-              FilledButton(
-                onPressed: locked ? null : () => update(save: true),
-                child: const Text('保存设置'),
-              ),
+                                  ],
+                                ),
+                              ),
+                          ],
+                        ),
+                      for (final item
+                          in catalog
+                              .where(allowed)
+                              .where((e) => pipelineOf(e) == group.key))
+                        Builder(
+                          builder: (context) {
+                            final i = selected.indexWhere(
+                              (x) => x['scheme_id'] == item['scheme_id'],
+                            );
+                            return SwitchListTile(
+                              value: i >= 0,
+                              title: Text(
+                                '${i < 0 ? '' : '${i + 1}. '}${item['name']}',
+                              ),
+                              subtitle: item['description'] == null
+                                  ? null
+                                  : Text('${item['description']}'),
+                              onChanged: locked || i < 0 && selected.length >= 8
+                                  ? null
+                                  : (value) => setState(() {
+                                      if (i < 0) {
+                                        selected.add(item);
+                                      } else {
+                                        selected.removeAt(i);
+                                      }
+                                    }),
+                            );
+                          },
+                        ),
+                    ],
+                  ),
+                ),
+            if (catalog.where(allowed).isEmpty) const Text('暂无可用识别类型'),
           ],
         ],
       ),
@@ -608,7 +739,8 @@ class _RecognitionState extends ConsumerState<RecognitionPage> {
 }
 
 class _Transcript extends ConsumerStatefulWidget {
-  const _Transcript({required this.path});
+  const _Transcript({required this.path, required this.seek});
+  final void Function(int)? seek;
   final String path;
   @override
   ConsumerState<_Transcript> createState() => _TranscriptState();
@@ -666,6 +798,16 @@ class _TranscriptState extends ConsumerState<_Transcript> {
         ),
       for (final entry in items)
         ListTile(
+          trailing:
+              widget.seek != null &&
+                  entry['start_ms'] is int &&
+                  (entry['start_ms'] as int) >= 0
+              ? IconButton(
+                  tooltip: '从此处播放',
+                  onPressed: () => widget.seek!(entry['start_ms'] as int),
+                  icon: const Icon(Icons.play_circle_outline),
+                )
+              : null,
           title: SelectableText('${entry['content'] ?? ''}'),
           subtitle: Text(
             [
@@ -701,6 +843,7 @@ String readable(Object? value) => switch (value) {
   _ => value.toString().replaceAll('**', ''),
 };
 String summaryText(Map schema, Map data) {
+  if (schema['mode'] == 'rich_doc') return readable(data);
   if (schema['fields'] case final List fields) {
     return [
       schema['title'] ?? '会议纪要',
@@ -711,8 +854,114 @@ String summaryText(Map schema, Map data) {
   return readable(data);
 }
 
+class _Brief extends StatelessWidget {
+  const _Brief(this.schema, this.data);
+  final Map schema, data;
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context).textTheme;
+    Widget line(Object? value, [TextStyle? style]) {
+      final text = value?.toString() ?? '—';
+      final spans = <TextSpan>[];
+      text.splitMapJoin(
+        RegExp(r'\*\*([^*]+)\*\*'),
+        onMatch: (m) {
+          spans.add(
+            TextSpan(
+              text: m[1],
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+          );
+          return '';
+        },
+        onNonMatch: (str) {
+          spans.add(TextSpan(text: str));
+          return '';
+        },
+      );
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: SelectableText.rich(TextSpan(children: spans), style: style),
+      );
+    }
+
+    Widget block(Object? value) => switch (value) {
+      final List list => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final item in list)
+            item is String ? line('• $item') : block(item),
+        ],
+      ),
+      final Map map => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final entry in map.entries)
+            if (!const [
+              'type',
+              'mode',
+              'style',
+              'color',
+              'icon',
+            ].contains(entry.key))
+              if (const ['title', 'label', 'heading'].contains(entry.key))
+                line(entry.value, theme.titleSmall)
+              else
+                block(entry.value),
+        ],
+      ),
+      _ => line(value),
+    };
+    Widget card(Map value) => Card(
+      child: Padding(padding: const EdgeInsets.all(12), child: block(value)),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (schema['mode'] == 'rich_doc') ...[
+          line(
+            data['eyebrow'] ?? schema['title'] ?? 'AI 深度纪要',
+            theme.labelLarge,
+          ),
+          if (data['title'] != null) line(data['title'], theme.headlineSmall),
+          if (data['subtitle'] != null) line(data['subtitle']),
+          if (data['overview'] case final Map overview) card(overview),
+          if (data['parts'] case final List parts)
+            for (final part in parts.whereType<Map>().indexed) ...[
+              line(part.$2['label'] ?? 'PART ${part.$1 + 1}', theme.labelLarge),
+              line(part.$2['title'], theme.titleLarge),
+              if (part.$2['subtitle'] != null) line(part.$2['subtitle']),
+              if (part.$2['cards'] case final List cards)
+                for (final c in cards.whereType<Map>()) card(c),
+            ],
+        ] else if (schema['fields'] case final List fields) ...[
+          line(schema['title'] ?? '会议纪要', theme.titleLarge),
+          for (final f in fields.whereType<Map>()) ...[
+            if (f['display'] == 'headline')
+              line(data[f['key']], theme.headlineSmall)
+            else ...[
+              if (f['display'] != 'lead') line(f['label'], theme.titleMedium),
+              if ((f['columns'], data[f['key']]) case (
+                final List columns,
+                final List records,
+              ))
+                for (final row in records.whereType<Map>())
+                  for (final col in columns.whereType<Map>())
+                    line("${col['label']} · ${row[col['key']] ?? '—'}")
+              else
+                block(data[f['key']]),
+            ],
+          ],
+        ] else
+          block(data),
+      ],
+    );
+  }
+}
+
 class _ResultText extends StatelessWidget {
-  const _ResultText({required this.label, required this.value});
+  const _ResultText({required this.label, required this.value, this.content});
+  final Widget? content;
   final String label, value;
   @override
   Widget build(BuildContext context) => value.isEmpty
@@ -720,7 +969,7 @@ class _ResultText extends StatelessWidget {
       : Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            SelectableText(value),
+            content ?? SelectableText(value),
             TextButton(
               onPressed: () async {
                 await Clipboard.setData(ClipboardData(text: value));

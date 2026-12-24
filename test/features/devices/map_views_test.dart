@@ -33,11 +33,14 @@ void main() {
             ],
             'invites' => {'token': 'A' * 43, 'expires_at': expiry},
             'conversations' => {
+              'has_more': o.queryParameters['page'] == 1,
               'items': [
                 {
                   'id': 'conversation',
                   'reference': 'demo',
-                  'started_at': '12 月 24 日',
+                  'started_at': o.queryParameters['page'] == 1
+                      ? '12 月 24 日'
+                      : '12 月 23 日',
                 },
               ],
             },
@@ -52,6 +55,11 @@ void main() {
                   'public_id': 'record',
                   'device_id': 'DEMO',
                   'status': 'succeeded',
+                  'results': [
+                    {
+                      'result': {'summary': '**摘要**'},
+                    },
+                  ],
                 },
               ],
             },
@@ -60,6 +68,26 @@ void main() {
                 'results': [
                   {
                     'name': '声音检测',
+                    'summary_stage': {
+                      'status': 'succeeded',
+                      'output_schema': {'mode': 'rich_doc', 'fields': []},
+                      'structured_result': {
+                        'title': '工作例会',
+                        'parts': [
+                          {
+                            'title': '项目进度',
+                            'cards': [
+                              {
+                                'title': '计划',
+                                'blocks': [
+                                  {'type': 'paragraph', 'text': '核对**进度**'},
+                                ],
+                              },
+                            ],
+                          },
+                        ],
+                      },
+                    },
                     'result': {'summary': '示例摘要', 'alarm': true},
                     'asr': {'status': 'succeeded'},
                   },
@@ -71,7 +99,19 @@ void main() {
                 {'content': '示例发言', 'start_ms': 2000, 'speaker_id': 1},
               ],
             },
-            'types' => schemes,
+            'types' => [
+              ...schemes,
+              {
+                'scheme_id': 'meeting',
+                'name': '会议',
+                'pipeline': 'audio_asr_llm',
+              },
+              {
+                'scheme_id': 'picture',
+                'name': '图片',
+                'pipeline': 'image_batch_llm',
+              },
+            ],
             'alarm' => {'interval_seconds': 300},
             'alert' => {'device_id': 'DEMO', 'label_text': '识别标签'},
             _ => {
@@ -129,9 +169,14 @@ void main() {
       await open(const SharePage(deviceId: 'DEMO', manage: false));
       expect(find.textContaining('有效至'), findsOneWidget);
       await open(const ActivityPage.conversations('DEMO'));
+      await tap('下一页');
+      expect(find.text('12 月 24 日'), findsNothing);
+      await tap('上一页');
       await tap('12 月 24 日');
       await tap('删除会话');
       await tap('取消');
+      expect(find.text('示例提问'), findsOneWidget);
+      await tap('返回列表');
       expect(requests.where((r) => r.method == 'DELETE'), isEmpty);
       await open(const RecognitionPage('DEMO', shared: false));
       await tap('排序');
@@ -160,7 +205,10 @@ void main() {
       await tap('清空筛选');
       await tap('收起');
       await tap('声音检测');
+      expect(find.text('摘要'), findsOneWidget);
       await tap('DEMO · 已完成');
+      expect(find.text('项目进度'), findsOneWidget);
+      expect(find.byTooltip('从此处播放'), findsNothing);
       await tap('转写原文');
       expect(find.text('示例发言'), findsOneWidget);
       expect(
