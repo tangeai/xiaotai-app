@@ -61,6 +61,7 @@ class _ShareState extends ConsumerState<SharePage> {
   List<Json> entries = [];
   QrImage? image;
   Timer? expiry;
+  DateTime? expiresAt;
   String? error;
   bool busy = false;
   @override
@@ -108,6 +109,7 @@ class _ShareState extends ConsumerState<SharePage> {
         final until = DateTime.fromMillisecondsSinceEpoch(
           (data['expires_at'] as int) * 1000,
         );
+        expiresAt = until;
         expiry = Timer(until.difference(DateTime.now()), () {
           if (mounted) {
             setState(() {
@@ -142,30 +144,47 @@ class _ShareState extends ConsumerState<SharePage> {
           ),
         ] else if (widget.manage) ...[
           if (entries.isEmpty) const Center(child: Text('暂无邀请或分享')),
-          for (final row in entries)
-            ListTile(
-              tileColor: Colors.white,
-              title: Text(claimed(row) ? '已分享' : '待领取'),
-              subtitle: Text(
-                claimed(row)
-                    ? (row['recipient_email'] as String? ?? '已领取')
-                    : '截止 ${DateTime.fromMillisecondsSinceEpoch((row['expires_at'] as int) * 1000)}',
+          for (final taken in [true, false])
+            if (entries.any((r) => claimed(r) == taken)) ...[
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: Text(
+                  taken ? '已分享给' : '待领取的邀请',
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
               ),
-              trailing: TextButton(
-                onPressed: () async {
-                  final action = claimed(row) ? '撤销分享' : '取消邀请';
-                  final yes = await showAppConfirmDialog(
-                    context,
-                    title: action,
-                    message: claimed(row) ? '对方将无法继续访问该设备。' : '二维码将立即失效。',
-                    confirmLabel: action,
-                  );
-                  if (mounted && yes) await load(revoke: row);
-                },
-                child: Text(claimed(row) ? '撤销分享' : '取消邀请'),
-              ),
-            ),
+              for (final row in entries.where((r) => claimed(r) == taken))
+                ListTile(
+                  tileColor: Colors.white,
+                  title: Text(claimed(row) ? '已分享' : '待领取'),
+                  subtitle: Text(
+                    claimed(row)
+                        ? (row['recipient_email'] as String? ?? '已领取')
+                        : '截止 ${DateTime.fromMillisecondsSinceEpoch((row['expires_at'] as int) * 1000)}',
+                  ),
+                  trailing: TextButton(
+                    onPressed: () async {
+                      final action = claimed(row) ? '撤销访问' : '取消邀请';
+                      final yes = await showAppConfirmDialog(
+                        context,
+                        title: action,
+                        message: claimed(row)
+                            ? '撤销后，该访客将无法继续使用这台设备。'
+                            : '取消后，这张二维码将失效。',
+                        confirmLabel: action,
+                      );
+                      if (mounted && yes) await load(revoke: row);
+                    },
+                    child: Text(claimed(row) ? '撤销访问' : '取消邀请'),
+                  ),
+                ),
+            ],
         ] else if (image != null) ...[
+          Center(child: Text('有效至 ${expiresAt.toString().split(".").first}')),
+          const SizedBox(height: 8),
           const Text(
             '请对方使用小钛「扫一扫」接收设备。仅向可信任的人展示此码。',
             textAlign: TextAlign.center,

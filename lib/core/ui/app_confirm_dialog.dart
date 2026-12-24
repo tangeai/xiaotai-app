@@ -4,6 +4,7 @@ Future<bool> showAppConfirmDialog(
   BuildContext context, {
   required String title,
   required String message,
+  String cancelLabel = '取消',
   String confirmLabel = '确认',
   bool destructive = false,
 }) async {
@@ -19,7 +20,7 @@ Future<bool> showAppConfirmDialog(
           height: 44,
           child: OutlinedButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
+            child: Text(cancelLabel),
           ),
         ),
         SizedBox(

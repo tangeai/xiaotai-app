@@ -359,7 +359,7 @@ class _DeviceListState extends ConsumerState<DeviceListPage> {
       context,
       title: device.shared ? '退出分享' : '解绑设备',
       message: device.shared
-          ? '退出后，此设备将从你的列表移除。'
+          ? '退出后需要新的分享二维码才能重新访问设备。'
           : '设备将从当前账号移除，联系人和相关配置也会被清理。之后需要重新绑定才能使用。',
       confirmLabel: device.shared ? '退出' : '解绑',
       destructive: true,
@@ -368,6 +368,10 @@ class _DeviceListState extends ConsumerState<DeviceListPage> {
       return;
     }
     final controller = ref.read(deviceListControllerProvider.notifier);
+    if (device.shared && (device.shareId ?? '').isEmpty) {
+      AppSnackbar.showError(context, '分享信息缺失，请刷新列表后重试');
+      return;
+    }
     if (device.shareId case final id?) {
       try {
         await ref.read(deviceServicesProvider).removeShare(id, received: true);
@@ -700,6 +704,22 @@ class _RenameDeviceDialogState extends State<_RenameDeviceDialog> {
     super.dispose();
   }
 
+  bool get _dirty => _nameController.text != widget.device.deviceName;
+  Future<void> _cancel() async {
+    if (_isSaving) return;
+    if (_dirty &&
+        !await showAppConfirmDialog(
+          context,
+          title: '放弃修改？',
+          message: '关闭后将丢失未保存的修改。',
+          cancelLabel: '继续编辑',
+          confirmLabel: '放弃修改',
+          destructive: true,
+        ))
+      return;
+    if (mounted) Navigator.pop(context);
+  }
+
   Future<void> _save() async {
     if (_isSaving) return;
     final name = _nameController.text.trim();
@@ -730,7 +750,10 @@ class _RenameDeviceDialogState extends State<_RenameDeviceDialog> {
   Widget build(BuildContext context) {
     final count = _characterCount;
     return PopScope(
-      canPop: !_isSaving,
+      canPop: !_isSaving && !_dirty,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) _cancel();
+      },
       child: SafeArea(
         child: SingleChildScrollView(
           padding: EdgeInsets.fromLTRB(
@@ -803,9 +826,7 @@ class _RenameDeviceDialogState extends State<_RenameDeviceDialog> {
                     width: 112,
                     height: 44,
                     child: OutlinedButton(
-                      onPressed: _isSaving
-                          ? null
-                          : () => Navigator.of(context).pop(),
+                      onPressed: _isSaving ? null : _cancel,
                       child: const Text('取消'),
                     ),
                   ),

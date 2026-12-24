@@ -17,6 +17,8 @@ class ContactPage extends ConsumerStatefulWidget {
 }
 
 class _ContactPageState extends ConsumerState<ContactPage> {
+  String _query = '';
+  String _source = '全部';
   late final TextEditingController _targetController;
 
   @override
@@ -100,8 +102,8 @@ class _ContactPageState extends ConsumerState<ContactPage> {
                       ),
                     ),
                   ),
-                  ..._pendingSlivers(state, controller),
                   ..._contactSlivers(state, controller),
+                  ..._pendingSlivers(state, controller),
                   const SliverToBoxAdapter(child: SizedBox(height: 48)),
                 ],
               ),
@@ -180,7 +182,16 @@ class _ContactPageState extends ConsumerState<ContactPage> {
     ContactState state,
     ContactController controller,
   ) {
-    final contacts = state.contacts;
+    final contacts = state.contacts?.where((c) {
+      final match = switch (_source) {
+        '我的设备' => c.isAuto,
+        '手动添加' => c.isManual,
+        '微信授权' => c.isVoip,
+        _ => true,
+      };
+      return match &&
+          '${c.remark} ${c.deviceId}'.toLowerCase().contains(_query);
+    }).toList();
     return <Widget>[
       SliverPadding(
         padding: const EdgeInsets.fromLTRB(16, 28, 16, 10),
@@ -195,6 +206,36 @@ class _ContactPageState extends ConsumerState<ContactPage> {
           ),
         ),
       ),
+      if (state.contacts?.isNotEmpty ?? false)
+        SliverPadding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          sliver: SliverToBoxAdapter(
+            child: Column(
+              children: [
+                TextField(
+                  decoration: const InputDecoration(
+                    prefixIcon: Icon(Icons.search),
+                    hintText: '搜索名称或设备 ID',
+                  ),
+                  onChanged: (s) =>
+                      setState(() => _query = s.trim().toLowerCase()),
+                ),
+                Wrap(
+                  spacing: 6,
+                  children: [
+                    for (final name in ['全部', '我的设备', '手动添加', '微信授权'])
+                      ChoiceChip(
+                        showCheckmark: false,
+                        label: Text(name),
+                        selected: _source == name,
+                        onSelected: (_) => setState(() => _source = name),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
       if (contacts == null && state.isLoadingContacts)
         const SliverToBoxAdapter(child: _SectionLoading())
       else if (state.contactsError case final message?)
@@ -208,10 +249,10 @@ class _ContactPageState extends ConsumerState<ContactPage> {
           ),
         )
       else if (contacts?.isEmpty ?? true)
-        const SliverToBoxAdapter(
+        SliverToBoxAdapter(
           child: _SectionEmpty(
             icon: Icons.people_outline_rounded,
-            message: '还没有联系人',
+            message: (state.contacts?.isEmpty ?? true) ? '还没有联系人' : '没有匹配的联系人',
           ),
         )
       else

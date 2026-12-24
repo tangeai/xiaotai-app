@@ -540,10 +540,10 @@ class _GroupTalkPageState extends ConsumerState<GroupTalkPage> {
     }
     final confirmed = await showAppConfirmDialog(
       context,
-      title: '退出多人对讲房间',
+      title: '退出房间',
       message:
           '设备“${device?.displayName ?? widget.deviceId}”将退出房间 ${snapshot.roomCode ?? '待更新'}。退出后可再次通过房间号加入。',
-      confirmLabel: '确认退出',
+      confirmLabel: '退出房间',
       destructive: true,
     );
     if (confirmed && mounted) {

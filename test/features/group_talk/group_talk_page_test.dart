@@ -404,9 +404,15 @@ void main() {
     await tester.tap(find.byKey(const Key('group-talk-leave-action')));
     await tester.pumpAndSettle();
 
-    expect(find.text('退出多人对讲房间'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('退出房间'),
+      ),
+      findsNWidgets(2),
+    );
     expect(find.textContaining('654321'), findsWidgets);
-    await tester.tap(find.text('确认退出'));
+    await tester.tap(find.widgetWithText(FilledButton, '退出房间').last);
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('group-talk-create-action')), findsOneWidget);

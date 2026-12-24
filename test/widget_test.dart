@@ -662,6 +662,13 @@ void main() {
         expect(find.text('设备名称最多 13 个字符'), findsNothing);
         await tester.tap(find.text('取消'));
         await tester.pumpAndSettle();
+        await tester.tap(find.text('继续编辑'));
+        await tester.pumpAndSettle();
+        expect(find.text('1234567890123'), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('放弃修改'));
+        await tester.pumpAndSettle();
         expect(find.text('实时查看'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
@@ -804,17 +811,17 @@ void main() {
     await tester.tap(find.text('添加设备'));
     await tester.pumpAndSettle();
     expect(find.text('添加设备'), findsWidgets);
-    expect(find.text('验证码绑定'), findsOneWidget);
+    expect(find.text('使用绑定码'), findsOneWidget);
     await tester.tap(find.text('设备 ID 绑定'));
     await tester.pump();
     expect(find.widgetWithText(TextField, '设备 ID'), findsOneWidget);
     expect(find.byTooltip('扫描设备 ID'), findsOneWidget);
-    await tester.tap(find.text('验证码绑定'));
+    await tester.tap(find.text('使用绑定码'));
     await tester.pump();
-    expect(find.widgetWithText(TextField, '6 位数字验证码'), findsOneWidget);
+    expect(find.widgetWithText(TextField, '设备绑定码（6 位数字）'), findsOneWidget);
 
     await tester.enterText(
-      find.widgetWithText(TextField, '6 位数字验证码'),
+      find.widgetWithText(TextField, '设备绑定码（6 位数字）'),
       '123456',
     );
     await tester.pump();

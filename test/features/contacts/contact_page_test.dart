@@ -107,6 +107,16 @@ void main() {
     expect(onlineStatus.center.dy, closeTo(idRow.center.dy, 1));
     expect(onlineStatus.right, closeTo(idRow.right, 1));
 
+    await tester.tap(find.text('我的设备'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('contact-menu-11')), findsNothing);
+    await tester.tap(find.text('全部'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '门铃');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('contact-menu-12')), findsNothing);
+    await tester.enterText(find.byType(TextField), '');
+    await tester.pumpAndSettle();
     await tester.tap(find.text('添加'));
     await tester.pumpAndSettle();
     expect(find.text('添加联系人'), findsOneWidget);
