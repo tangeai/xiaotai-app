@@ -31,6 +31,7 @@ jobs:
               sys.exit("Remove tracked credentials, local configuration or mobile packages.")
           '
       - run: bash -n .github/package.sh && bash -n .github/install-pods.sh
+      - run: python3 -B .github/test_pgyer.py
       - run: node --test test/features/auth/captcha_bridge.test.cjs
 
   quality:
