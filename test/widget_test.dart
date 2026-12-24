@@ -170,9 +170,9 @@ void main() {
     await tap('注册');
     await tap('用手机号');
     await enter('大陆手机号', '13800138000');
-    await tap('获取验证码');
+    await tap('发送验证码');
     expect(gateway.calls, 1);
-    await tap('获取验证码');
+    await tap('发送验证码');
     expect(gateway.calls, 2);
     await enter('验证码', '123456');
     await tap('用邮箱');
@@ -181,13 +181,13 @@ void main() {
     await enter('大陆手机号', '+8613800138000');
     expect(find.textContaining('后重试'), findsOneWidget);
     await enter('验证码', '000001');
-    await tap('下一步');
+    await tap('验证并继续');
     expect(find.text('验证码错误或已过期'), findsOneWidget);
     await enter('验证码', '000002');
-    await tap('下一步');
+    await tap('验证并继续');
     await enter('密码', 'password');
     await enter('确认密码', 'password');
-    await tester.tap(find.widgetWithText(FilledButton, '创建账号'));
+    await tester.tap(find.widgetWithText(FilledButton, '注册并登录'));
     await tester.pumpAndSettle();
     expect(find.text('我的设备'), findsOneWidget);
   });
@@ -293,18 +293,18 @@ void main() {
         }
 
         await open(reset, initial: true);
-        await tap('获取验证码');
+        await tap(reset ? '获取验证码' : '发送验证码');
         expect(find.text('60s 后重试'), findsOneWidget);
         await tap(reset ? '返回登录' : '登录');
         await open(!reset);
-        expect(find.text('获取验证码'), findsOneWidget);
+        expect(find.text(!reset ? '获取验证码' : '发送验证码'), findsOneWidget);
         await tap(!reset ? '返回登录' : '登录');
         now = now.add(const Duration(seconds: 10));
         await open(reset);
         expect(find.text('50s 后重试'), findsOneWidget);
         await enter('验证码', '111111');
         if (!reset) {
-          await tap('下一步');
+          await tap('验证并继续');
           expect(find.text('更换账号 · ${account.value}'), findsOneWidget);
           return;
         }
@@ -436,10 +436,8 @@ void main() {
     await tester.tap(find.text('注册'));
     await tester.pumpAndSettle();
     expect(find.text('注册'), findsOneWidget);
-    expect(find.text('下一步'), findsOneWidget);
-    expect(find.text('验证码'), findsOneWidget);
-    expect(find.text('获取验证码'), findsOneWidget);
-
+    expect(find.text('发送验证码'), findsOneWidget);
+    expect(find.text('验证码'), findsNothing);
     await tester.tap(find.text('登录'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('忘记密码'));
@@ -737,52 +735,12 @@ void main() {
       isA<OutlinedButton>(),
     );
     expect(find.byKey(const Key('device-live-icon')), findsOneWidget);
-    expect(find.byKey(const Key('device-contacts-icon')), findsOneWidget);
-    expect(find.byKey(const Key('device-agent-summary')), findsOneWidget);
-    expect(find.byKey(const Key('device-group-talk-summary')), findsOneWidget);
-    expect(find.text('当前：哲学家'), findsOneWidget);
-    expect(find.text('当前未加入房间'), findsOneWidget);
-    final actionsSection = tester.widget<Container>(
-      find.byKey(const Key('device-actions-section')),
-    );
-    expect(
-      (actionsSection.decoration! as BoxDecoration).color,
-      AppColors.surface,
-    );
-    expect(
-      tester
-          .widget<OutlinedButton>(find.byKey(const Key('device-live-action')))
-          .style
-          ?.textStyle
-          ?.resolve(<WidgetState>{})
-          ?.fontSize,
-      13,
-    );
-    expect(
-      tester
-          .widget<OutlinedButton>(find.byKey(const Key('device-live-action')))
-          .style
-          ?.backgroundColor
-          ?.resolve(<WidgetState>{}),
-      const Color(0xffebf5ef),
-    );
-    expect(
-      tester
-          .widget<OutlinedButton>(
-            find.byKey(const Key('device-contacts-action')),
-          )
-          .style
-          ?.textStyle
-          ?.resolve(<WidgetState>{})
-          ?.fontSize,
-      13,
-    );
+    expect(find.text('角色：哲学家'), findsOneWidget);
     expect(find.text('（1 台）'), findsOneWidget);
-    expect(find.text('AI 角色'), findsOneWidget);
-    expect(find.byKey(const Key('device-agent-action')), findsNothing);
     expect(find.text('多人对讲'), findsOneWidget);
-    expect(find.byKey(const Key('device-group-talk-action')), findsNothing);
-
+    expect(find.byTooltip('扫一扫'), findsOneWidget);
+    expect(find.text('AI 角色'), findsOneWidget);
+    expect(find.text('AI 识别'), findsOneWidget);
     final headerActions = tester.getRect(
       find.byKey(const Key('device-header-actions')),
     );
@@ -802,8 +760,8 @@ void main() {
     final agentSummary = tester.getRect(
       find.byKey(const Key('device-agent-summary')),
     );
-    final groupTalkSummary = tester.getRect(
-      find.byKey(const Key('device-group-talk-summary')),
+    final recognition = tester.getRect(
+      find.byKey(const Key('device-recognition-action')),
     );
     final liveAction = tester.getRect(
       find.byKey(const Key('device-live-action')),
@@ -812,19 +770,21 @@ void main() {
       find.byKey(const Key('device-contacts-action')),
     );
     final deviceVisual = tester.getRect(find.byKey(const Key('device-visual')));
-    expect(deviceVisual.width, 44);
+    expect(deviceVisual.width, closeTo(44 * 390 / 375, 0.1));
     expect(deviceVisual.contains(onlineStatus.center), isTrue);
     expect(nameRow.bottom, lessThan(idRow.top));
     expect(moreButton.height, greaterThanOrEqualTo(44));
-    expect(moreButton.right, closeTo(groupTalkSummary.right, 1));
-    expect(liveAction.left, closeTo(agentSummary.left, 1));
-    expect(contactsAction.right, closeTo(groupTalkSummary.right, 1));
+    expect(contactsAction.right, closeTo(moreButton.right, 1));
+    expect(agentSummary.right, closeTo(recognition.left, 0.01));
+    expect(recognition.right, closeTo(contactsAction.left, 0.01));
     expect(liveAction.bottom, lessThan(agentSummary.top));
     await tester.tap(find.byTooltip('更多设备操作'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('设备信息'));
     await tester.pumpAndSettle();
     expect(find.text('设备能力'), findsOneWidget);
+    await tester.ensureVisible(find.text('关闭'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('关闭'));
     await tester.pumpAndSettle();
 
@@ -929,6 +889,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    await tester.tap(find.byTooltip('更多设备操作'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('device-group-talk-summary')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('group-talk-page')), findsOneWidget);

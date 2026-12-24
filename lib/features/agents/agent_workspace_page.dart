@@ -283,6 +283,22 @@ class _AgentRoleList extends StatelessWidget {
                 ).textTheme.bodySmall?.copyWith(color: AppColors.subtle),
               ),
               const SizedBox(height: AppSpacing.md),
+              if (state.effectiveRoleId != null &&
+                  roles.any((r) => r.id == state.effectiveRoleId))
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    icon: const Icon(Icons.check_circle_outline, size: 16),
+                    onPressed: navigationEnabled
+                        ? () => onSelectRole(state.effectiveRoleId!)
+                        : null,
+                    label: Text(
+                      '当前使用的角色 · ${roles.firstWhere((r) => r.id == state.effectiveRoleId).name}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
               Text(
                 '我的角色（${filtered.length}）',
                 style: const TextStyle(

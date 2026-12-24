@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:thingconnect/app/app_theme.dart';
 import 'package:thingconnect/features/agents/agent_models.dart';
 import 'package:thingconnect/features/devices/device_card.dart';
+import 'package:thingconnect/features/devices/device_models.dart';
 import 'package:thingconnect/features/group_talk/group_talk_models.dart';
 
 import '../../helpers/device_fixtures.dart';
@@ -54,14 +55,8 @@ void main() {
       ),
     );
 
-    expect(find.text('当前：哲学家'), findsOneWidget);
-    expect(find.text('123456'), findsOneWidget);
-    expect(find.byKey(const Key('device-agent-summary')), findsOneWidget);
-    expect(find.byKey(const Key('device-group-talk-summary')), findsOneWidget);
-    expect(
-      find.byKey(const Key('device-group-talk-relationship-dot')),
-      findsOneWidget,
-    );
+    expect(find.text('角色：哲学家'), findsOneWidget);
+    expect(find.text('AI 识别'), findsOneWidget);
     expect(find.byKey(const Key('device-live-action')), findsOneWidget);
     expect(find.byKey(const Key('device-contacts-action')), findsOneWidget);
     expect(find.byKey(const Key('device-agent-action')), findsNothing);
@@ -72,7 +67,11 @@ void main() {
     expect(find.text('设备离线，请下拉刷新后重试'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('device-agent-summary')));
+    await tester.tap(find.byTooltip('更多设备操作'));
+    await tester.pumpAndSettle();
+    expect(find.text('123456'), findsOneWidget);
     await tester.tap(find.byKey(const Key('device-group-talk-summary')));
+    await tester.pumpAndSettle();
     expect(openedAgents, isTrue);
     expect(openedGroupTalk, isTrue);
     expect(tester.takeException(), isNull);
@@ -102,8 +101,51 @@ void main() {
     );
 
     expect(find.text('客厅学习机'), findsOneWidget);
-    expect(find.text('角色获取失败，请刷新'), findsOneWidget);
+    expect(find.text('AI 角色'), findsOneWidget);
+    await tester.tap(find.byTooltip('更多设备操作'));
+    await tester.pumpAndSettle();
     expect(find.text('状态获取失败，请刷新'), findsOneWidget);
     expect(find.byKey(const Key('device-group-talk-summary')), findsOneWidget);
+  });
+  testWidgets('guests can leave but cannot invite, manage or unbind', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: Scaffold(
+          body: Padding(
+            padding: const EdgeInsets.all(20),
+            child: DeviceCard(
+              device: DeviceSummary.fromJson({
+                'device_id': 'demo',
+                'share_id': 'guest',
+                'device_name': '共享设备',
+                'online': true,
+              }),
+              isBusy: false,
+              onRename: () {},
+              onReset: () {},
+              onLive: () {},
+              onAgents: () {},
+              onContacts: () {},
+              agentRoleSummary: const AgentRoleCardSummary.loaded(
+                roleName: '哲学家',
+                isDefault: false,
+              ),
+              groupTalkSummary: const GroupTalkCardSummary.loading(),
+              onGroupTalk: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.byTooltip('更多设备操作'));
+    await tester.pumpAndSettle();
+    expect(find.text('退出分享'), findsOneWidget);
+    for (final label in ['管理分享', '分享设备', '解绑设备']) {
+      expect(find.text(label), findsNothing);
+    }
   });
 }

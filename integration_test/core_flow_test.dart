@@ -252,7 +252,9 @@ void main() {
     expect(find.text('我的设备'), findsOneWidget);
     expect(rtcSession.calls, contains('dispose'));
 
-    await tester.tap(find.byKey(const Key('device-group-talk-action')));
+    await tester.tap(find.byTooltip('更多设备操作'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('device-group-talk-summary')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('group-talk-create-action')), findsOneWidget);
     await tester.tap(find.byKey(const Key('group-talk-create-action')));
@@ -281,7 +283,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('当前未加入房间'), findsOneWidget);
 
-    await tester.tap(find.byKey(const Key('device-agent-action')));
+    await tester.tap(find.byKey(const Key('device-agent-summary')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('agent-new-action')));
     await tester.pumpAndSettle();
@@ -303,7 +305,7 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
     expect(find.text('我的设备'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('device-agent-action')));
+    await tester.tap(find.byKey(const Key('device-agent-summary')));
     await tester.pumpAndSettle();
     expect(find.text('旅行助手'), findsOneWidget);
     expect(find.text('使用中'), findsOneWidget);

@@ -14,6 +14,7 @@ import 'package:thingconnect/features/contacts/contact_page.dart';
 import 'package:thingconnect/features/devices/bind_device_page.dart';
 import 'package:thingconnect/features/devices/device_list_page.dart';
 import 'package:thingconnect/features/devices/device_models.dart';
+import 'package:thingconnect/features/devices/reminders.dart';
 import 'package:thingconnect/features/group_talk/group_talk_page.dart';
 import 'package:thingconnect/features/live/live_page.dart';
 
@@ -109,12 +110,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(
+        path: '/notifications',
+        builder: (context, state) =>
+            AlertPage(reference: state.uri.queryParameters['ref'] ?? ''),
+      ),
+      GoRoute(
         path: AppRoutes.devices,
         builder: (context, state) => const DeviceListPage(),
       ),
       GoRoute(
         path: AppRoutes.bindDevice,
-        builder: (context, state) => const BindDevicePage(),
+        builder: (context, state) => BindDevicePage(
+          scannedId: state.extra is String ? state.extra as String : null,
+        ),
       ),
       GoRoute(
         path: AppRoutes.liveDevice,

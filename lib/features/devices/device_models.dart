@@ -14,6 +14,8 @@ class DeviceQuota {
 class DeviceSummary {
   const DeviceSummary({
     required this.deviceId,
+    this.shareId,
+    this.info = const {},
     required this.deviceName,
     required this.status,
     required this.mac,
@@ -41,6 +43,18 @@ class DeviceSummary {
     }
     return DeviceSummary(
       deviceId: deviceId,
+      shareId: _asNullableString(map['share_id']),
+      info: {
+        for (final key in [
+          'hardware',
+          'profiles',
+          'firmware_family',
+          'firmware_version',
+          'build_number',
+          'watch_lease_v1',
+        ])
+          if (map.containsKey(key)) key: map[key],
+      },
       deviceName: _asString(map['device_name']),
       status: _asInt(map['status']),
       mac: _asString(map['mac']),
@@ -62,6 +76,9 @@ class DeviceSummary {
   }
 
   final String deviceId;
+  final String? shareId;
+  final Map<String, Object?> info;
+  bool get shared => shareId != null;
   final String deviceName;
   final int status;
   final String mac;
@@ -85,6 +102,8 @@ class DeviceSummary {
   DeviceSummary copyWith({String? deviceName}) {
     return DeviceSummary(
       deviceId: deviceId,
+      shareId: shareId,
+      info: info,
       deviceName: deviceName ?? this.deviceName,
       status: status,
       mac: mac,
@@ -131,6 +150,8 @@ class RtcToken {
     required this.appId,
     required this.endpoint,
     required this.inCall,
+    this.watchGrant,
+    this.controls,
     this.streamProfile,
   });
 
@@ -146,7 +167,16 @@ class RtcToken {
         ? Map<String, Object?>.from(profiles)
         : null;
     final stream = profileMap?['stream'];
+    if (stream is Map &&
+        stream['watch_lease_v1'] == true &&
+        _asString(map['watch_grant']).trim().isEmpty) {
+      throw const FormatException('Missing admission grant');
+    }
     return RtcToken(
+      watchGrant: _asNullableString(map['watch_grant']),
+      controls: map['player_controls'] is Map
+          ? (map['player_controls'] as Map)['effective'] as Map?
+          : null,
       token: token,
       appId: appId,
       endpoint: _asNullableString(map['endpoint']),
@@ -157,6 +187,8 @@ class RtcToken {
     );
   }
 
+  final String? watchGrant;
+  final Map? controls;
   final String token;
   final String appId;
   final String? endpoint;

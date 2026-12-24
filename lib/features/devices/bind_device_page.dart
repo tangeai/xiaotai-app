@@ -11,7 +11,8 @@ typedef DeviceIdScannerLauncher =
     Future<String?> Function(BuildContext context);
 
 class BindDevicePage extends ConsumerStatefulWidget {
-  const BindDevicePage({super.key, this.scannerLauncher});
+  const BindDevicePage({super.key, this.scannerLauncher, this.scannedId});
+  final String? scannedId;
 
   final DeviceIdScannerLauncher? scannerLauncher;
 
@@ -26,6 +27,16 @@ class _BindDevicePageState extends ConsumerState<BindDevicePage> {
   @override
   void initState() {
     super.initState();
+    if (widget.scannedId case final id?) {
+      _deviceIdController.text = id;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          ref
+              .read(bindDeviceControllerProvider.notifier)
+              .selectMode(DeviceBindMode.deviceId);
+        }
+      });
+    }
     _codeController.addListener(_rebuild);
     _deviceIdController.addListener(_rebuild);
   }

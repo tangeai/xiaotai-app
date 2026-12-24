@@ -11,9 +11,12 @@ import 'package:thingconnect/features/agents/agent_models.dart';
 import 'package:thingconnect/features/auth/auth_repository.dart';
 import 'package:thingconnect/features/auth/legal_agreement.dart';
 import 'package:thingconnect/features/auth/session_controller.dart';
+import 'package:thingconnect/features/devices/device_activity.dart';
 import 'package:thingconnect/features/devices/device_card.dart';
 import 'package:thingconnect/features/devices/device_controllers.dart';
 import 'package:thingconnect/features/devices/device_models.dart';
+import 'package:thingconnect/features/devices/device_services.dart';
+import 'package:thingconnect/features/devices/device_sharing.dart';
 import 'package:thingconnect/features/group_talk/group_talk_models.dart';
 
 class DeviceListPage extends ConsumerStatefulWidget {
@@ -25,6 +28,17 @@ class DeviceListPage extends ConsumerStatefulWidget {
 
 class _DeviceListState extends ConsumerState<DeviceListPage> {
   int _tab = 0;
+  bool _claiming = false;
+  Future<void> _scan() async {
+    if (_claiming) return;
+    setState(() => _claiming = true);
+    try {
+      await scanShare(context, ref, (id) => _openBindPage(context, ref, id));
+    } finally {
+      if (mounted) setState(() => _claiming = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(deviceListControllerProvider);
@@ -33,6 +47,12 @@ class _DeviceListState extends ConsumerState<DeviceListPage> {
 
     return Scaffold(
       appBar: AppBar(
+        toolbarHeight: 44,
+        titleTextStyle: const TextStyle(
+          fontSize: 14,
+          color: Color(0xff191919),
+          fontWeight: FontWeight.w500,
+        ),
         centerTitle: true,
         title: Text(
           _tab == 0 ? '小钛' : '我的',
@@ -73,7 +93,7 @@ class _DeviceListState extends ConsumerState<DeviceListPage> {
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 1200),
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 14, 14, 0),
+                  padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -101,6 +121,24 @@ class _DeviceListState extends ConsumerState<DeviceListPage> {
                               ],
                             ),
                           ),
+                          IconButton(
+                            tooltip: '扫一扫',
+                            onPressed:
+                                _claiming ||
+                                    state.isLoading ||
+                                    state.isRefreshing
+                                ? null
+                                : _scan,
+                            style: IconButton.styleFrom(
+                              backgroundColor: const Color(0xfff2f2f2),
+                              minimumSize: const Size.square(44),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                            ),
+                            icon: const Icon(Icons.qr_code_scanner, size: 19),
+                          ),
+                          const SizedBox(width: 5),
                           FilledButton.icon(
                             key: const Key('device-header-actions'),
                             style: FilledButton.styleFrom(
@@ -122,7 +160,7 @@ class _DeviceListState extends ConsumerState<DeviceListPage> {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 6),
                       if (state.isLoading || state.isRefreshing)
                         const Text(
                           '正在更新设备…',
@@ -138,10 +176,36 @@ class _DeviceListState extends ConsumerState<DeviceListPage> {
                             AppRoutes.liveDevicePath(device.deviceId),
                             extra: device,
                           ),
-                          onAgents: (device) => context.push<void>(
-                            AppRoutes.agentDevicePath(device.deviceId),
-                            extra: device,
-                          ),
+                          onAgents: (device) async {
+                            if (device.shared) {
+                              final name = state
+                                  .agentRoleSummaries[device.deviceId]
+                                  ?.roleName;
+                              await showDialog<void>(
+                                context: context,
+                                builder: (context) => AlertDialog(
+                                  title: const Text('当前使用的角色'),
+                                  content: Text(
+                                    name == null || name.isEmpty
+                                        ? '当前角色暂不可用'
+                                        : name,
+                                  ),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () => Navigator.pop(context),
+                                      child: const Text('关闭'),
+                                    ),
+                                  ],
+                                ),
+                              );
+                              return;
+                            }
+                            await context.push<void>(
+                              AppRoutes.agentDevicePath(device.deviceId),
+                              extra: device,
+                            );
+                            if (context.mounted) await controller.load();
+                          },
                           onContacts: (device) => context.push<void>(
                             AppRoutes.contactDevicePath(device.deviceId),
                           ),
@@ -164,7 +228,11 @@ class _DeviceListState extends ConsumerState<DeviceListPage> {
     );
   }
 
-  Future<void> _openBindPage(BuildContext context, WidgetRef ref) async {
+  Future<void> _openBindPage(
+    BuildContext context,
+    WidgetRef ref, [
+    String? scanned,
+  ]) async {
     final controller = ref.read(deviceListControllerProvider.notifier);
     final quota = await controller.checkQuota();
     if (!context.mounted || _tab != 0) {
@@ -180,7 +248,10 @@ class _DeviceListState extends ConsumerState<DeviceListPage> {
       return;
     }
 
-    final bound = await context.push<bool>(AppRoutes.bindDevice);
+    final bound = await context.push<bool>(
+      AppRoutes.bindDevice,
+      extra: scanned,
+    );
     if (bound == true) {
       await controller.refreshAfterMutation();
       if (context.mounted) {
@@ -233,15 +304,28 @@ class _DeviceListState extends ConsumerState<DeviceListPage> {
   ) async {
     final confirmed = await showAppConfirmDialog(
       context,
-      title: '解绑设备',
-      message: '设备将从当前账号移除，联系人和相关配置也会被清理。之后需要重新绑定才能使用。',
-      confirmLabel: '解绑',
+      title: device.shared ? '退出分享' : '解绑设备',
+      message: device.shared
+          ? '退出后，此设备将从你的列表移除。'
+          : '设备将从当前账号移除，联系人和相关配置也会被清理。之后需要重新绑定才能使用。',
+      confirmLabel: device.shared ? '退出' : '解绑',
       destructive: true,
     );
     if (!confirmed || !context.mounted) {
       return;
     }
     final controller = ref.read(deviceListControllerProvider.notifier);
+    if (device.shareId case final id?) {
+      try {
+        await ref.read(deviceServicesProvider).removeShare(id, received: true);
+        if (context.mounted) await controller.load();
+      } catch (e) {
+        if (context.mounted) {
+          AppSnackbar.showError(context, operationFailure(e));
+        }
+      }
+      return;
+    }
     final succeeded = await controller.resetDevice(device);
     if (!context.mounted) {
       return;
@@ -312,6 +396,12 @@ class _Profile extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              TextButton(
+                onPressed: () =>
+                    openDevicePage<void>(context, const ActivityPage.records()),
+                child: const Text('全部 AI 识别记录'),
+              ),
+              const Divider(),
               TextButton(
                 onPressed: account.hasValue
                     ? () => context.push<void>(
@@ -431,6 +521,17 @@ class _DeviceListContent extends StatelessWidget {
                           isBusy: state.mutatingDeviceId == device.deviceId,
                           onRename: () => onRename(device),
                           onReset: () => onReset(device),
+                          recognition: state.recognition[device.deviceId],
+                          onRecognition: () async {
+                            await openDevicePage<void>(
+                              context,
+                              RecognitionPage(
+                                device.deviceId,
+                                shared: device.shared,
+                              ),
+                            );
+                            if (context.mounted) await onRefresh();
+                          },
                           onLive: () => onLive(device),
                           onAgents: () => onAgents(device),
                           onContacts: () => onContacts(device),

@@ -15,12 +15,16 @@ String? normalizeScannedDeviceId(String? value) {
 }
 
 class DeviceIdScannerPage extends StatefulWidget {
-  const DeviceIdScannerPage({super.key});
+  const DeviceIdScannerPage({super.key, this.shareParser});
+  final String? Function(String?)? shareParser;
 
-  static Future<String?> open(BuildContext context) {
+  static Future<String?> open(
+    BuildContext context, {
+    String? Function(String?)? shareParser,
+  }) {
     return Navigator.of(context).push<String>(
       MaterialPageRoute<String>(
-        builder: (_) => const DeviceIdScannerPage(),
+        builder: (_) => DeviceIdScannerPage(shareParser: shareParser),
         fullscreenDialog: true,
       ),
     );
@@ -40,7 +44,9 @@ class _DeviceIdScannerPageState extends State<DeviceIdScannerPage> {
     }
 
     for (final barcode in capture.barcodes) {
-      final deviceId = normalizeScannedDeviceId(barcode.rawValue);
+      final deviceId = (widget.shareParser ?? normalizeScannedDeviceId)(
+        barcode.rawValue,
+      );
       if (deviceId != null) {
         _isCompleting = true;
         Navigator.of(context).pop(deviceId);
@@ -58,7 +64,7 @@ class _DeviceIdScannerPageState extends State<DeviceIdScannerPage> {
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
-        title: const Text('扫描设备 ID'),
+        title: Text(widget.shareParser == null ? '扫描设备 ID' : '扫一扫'),
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
         surfaceTintColor: Colors.transparent,
@@ -77,12 +83,14 @@ class _DeviceIdScannerPageState extends State<DeviceIdScannerPage> {
             child: SafeArea(
               child: Column(
                 children: <Widget>[
-                  const Padding(
-                    padding: EdgeInsets.fromLTRB(24, 28, 24, 16),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 28, 24, 16),
                     child: Text(
-                      '将设备标签上的二维码或条码对准扫描框',
+                      widget.shareParser == null
+                          ? '将设备标签上的二维码或条码对准扫描框'
+                          : '请扫描分享二维码或设备二维码',
                       textAlign: TextAlign.center,
-                      style: TextStyle(
+                      style: const TextStyle(
                         color: Colors.white,
                         fontSize: 16,
                         fontWeight: FontWeight.w600,
@@ -116,10 +124,15 @@ class _DeviceIdScannerPageState extends State<DeviceIdScannerPage> {
                         color: Colors.black.withValues(alpha: 0.68),
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      child: const Text(
-                        '未识别到有效的设备 ID，请扫描设备标签上的码',
+                      child: Text(
+                        widget.shareParser == null
+                            ? '未识别到有效的设备 ID，请扫描设备标签上的码'
+                            : '未识别到有效的设备或分享二维码',
                         textAlign: TextAlign.center,
-                        style: TextStyle(color: Colors.white, fontSize: 14),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 14,
+                        ),
                       ),
                     ),
                   ),

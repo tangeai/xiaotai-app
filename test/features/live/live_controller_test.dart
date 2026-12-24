@@ -41,6 +41,31 @@ void main() {
     );
   }
 
+  for (final reason in ['pause', 'talk', 'leave']) {
+    test(
+      'stops active hardware before $reason and rejects stale pings',
+      () async {
+        final session = _HardwareSession();
+        sessionFactory.sessions.add(session);
+        final controller = createController();
+        await controller.connect();
+        final key = controller.hardware.single;
+        expect(controller.sendControl(key, 'hold_start'), isTrue);
+        switch (reason) {
+          case 'pause':
+            await controller.pause();
+          case 'talk':
+            await controller.beginTalkback();
+          case 'leave':
+            await controller.leavePage();
+        }
+        expect(controller.sendControl(key, 'hold_ping'), isFalse);
+        expect(session.actions, ['hold_start', 'hold_stop']);
+        await controller.leavePage();
+        controller.dispose();
+      },
+    );
+  }
   test('uses the SDK default endpoint and reflects media states', () async {
     final session = FakeRtcSession();
     sessionFactory.sessions.add(session);
@@ -223,6 +248,18 @@ void main() {
 
 RtcToken _token() {
   return const RtcToken(
+    controls: {
+      'keys': [
+        {
+          'slot': 'k1',
+          'label': '转动',
+          'field': 'motor',
+          'mode': 'hold',
+          'value': 'run',
+          'visible': true,
+        },
+      ],
+    },
     token: 'short-lived-token',
     appId: 'app-1',
     endpoint: 'https://rtc.example.com',
@@ -284,5 +321,14 @@ class _FakeMicrophonePermissionGateway implements MicrophonePermissionGateway {
   @override
   Future<MicrophonePermissionResult> request() async {
     return pendingResult ?? result;
+  }
+}
+
+class _HardwareSession extends FakeRtcSession implements HardwareChannel {
+  final actions = <String>[];
+  @override
+  bool sendHardware(Map<String, Object> command) {
+    actions.add(command['action']! as String);
+    return true;
   }
 }

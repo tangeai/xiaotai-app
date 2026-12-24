@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:thingconnect/app/app_theme.dart';
 import 'package:thingconnect/features/devices/device_models.dart';
+import 'package:thingconnect/features/live/hardware_controls.dart';
 import 'package:thingconnect/features/live/live_controller.dart';
 import 'package:thingconnect/features/live/live_state.dart';
 
@@ -124,6 +125,14 @@ class _LivePageState extends ConsumerState<LivePage>
               ),
             ),
             _LiveControlPanel(state: state, controller: _controller),
+            if (state.isConnected && _controller.hardware.isNotEmpty)
+              HardwarePanel(
+                key: ValueKey(_controller.generation),
+                keys: _controller.hardware,
+                collapsed: _controller.collapsed,
+                enabled: !state.inCall && !state.talking,
+                send: _controller.sendControl,
+              ),
           ],
         ),
       ),

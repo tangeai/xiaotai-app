@@ -8,7 +8,7 @@ class SafeHttpLogInterceptor extends Interceptor {
       'HTTP request',
       data: <String, Object?>{
         'method': options.method,
-        'path': options.uri.path,
+        'path': _safePath(options.uri),
       },
     );
     handler.next(options);
@@ -23,7 +23,7 @@ class SafeHttpLogInterceptor extends Interceptor {
       'HTTP response',
       data: <String, Object?>{
         'method': response.requestOptions.method,
-        'path': response.requestOptions.uri.path,
+        'path': _safePath(response.requestOptions.uri),
         'status': response.statusCode,
       },
     );
@@ -36,7 +36,7 @@ class SafeHttpLogInterceptor extends Interceptor {
       'HTTP error',
       data: <String, Object?>{
         'method': err.requestOptions.method,
-        'path': err.requestOptions.uri.path,
+        'path': _safePath(err.requestOptions.uri),
         'status': err.response?.statusCode,
         'type': err.type.name,
       },
@@ -44,3 +44,10 @@ class SafeHttpLogInterceptor extends Interceptor {
     handler.next(err);
   }
 }
+
+String _safePath(Uri uri) => uri.path.replaceFirst(
+  RegExp(
+    r'(/push/user/references/|/conversations/|/device/shares/(?:received|grants|invites)/|/recognition/records/)[^/]+',
+  ),
+  '/[redacted]',
+);

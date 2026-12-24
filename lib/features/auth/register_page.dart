@@ -237,6 +237,8 @@ class _RegisterPageState extends ConsumerState<RegisterPage>
     final captchaConfig = ref.watch(captchaConfigProvider);
     final isCodeBusy = codeState.isSending || _isVerifyingCode;
     final isBusy = action.isLoading || isCodeBusy || _checking;
+    final codeStage = _grant == null && _codes.wasSentTo(_account);
+    final accountStage = _grant == null && !codeStage;
     final errorMessage =
         _verificationError ?? action.errorMessage ?? codeState.errorMessage;
 
@@ -266,18 +268,19 @@ class _RegisterPageState extends ConsumerState<RegisterPage>
                   registration: true,
                 ),
                 const SizedBox(height: AppSpacing.md),
-                VerificationCodeField(
-                  controller: _codeController,
-                  isSending: isCodeBusy,
-                  secondsRemaining: codeState.secondsRemaining,
-                  onSend:
-                      captchaConfig.hasValue &&
-                          !isBusy &&
-                          _agreedToLegal &&
-                          !codeState.isCoolingDown
-                      ? _sendCode
-                      : null,
-                ),
+                if (codeStage)
+                  VerificationCodeField(
+                    controller: _codeController,
+                    isSending: isCodeBusy,
+                    secondsRemaining: codeState.secondsRemaining,
+                    onSend:
+                        captchaConfig.hasValue &&
+                            !isBusy &&
+                            _agreedToLegal &&
+                            !codeState.isCoolingDown
+                        ? _sendCode
+                        : null,
+                  ),
                 const SizedBox(height: AppSpacing.md),
               ] else ...[
                 TextButton(
@@ -313,16 +316,32 @@ class _RegisterPageState extends ConsumerState<RegisterPage>
                   isSuccess: true,
                 ),
               ],
-              AuthAgreementConsent(
-                value: _agreedToLegal,
-                onChanged: (value) => setState(() => _agreedToLegal = value),
-              ),
+              if (accountStage)
+                AuthAgreementConsent(
+                  value: _agreedToLegal,
+                  onChanged: (value) => setState(() => _agreedToLegal = value),
+                ),
               const SizedBox(height: AppSpacing.lg),
               AuthSubmitButton(
-                label: _grant == null ? '下一步' : '创建账号',
-                loadingLabel: _checking ? '验码中...' : '注册中...',
-                isLoading: action.isLoading || _checking,
-                onPressed: isCodeBusy || !_agreedToLegal ? null : _submit,
+                label: accountStage
+                    ? '发送验证码'
+                    : codeStage
+                    ? '验证并继续'
+                    : '注册并登录',
+                loadingLabel: accountStage
+                    ? '发送中…'
+                    : _checking
+                    ? '验码中…'
+                    : '注册中…',
+                isLoading: isBusy,
+                onPressed:
+                    !_agreedToLegal ||
+                        accountStage &&
+                            (!captchaConfig.hasValue || codeState.isCoolingDown)
+                    ? null
+                    : accountStage
+                    ? _sendCode
+                    : _submit,
               ),
             ],
           ),

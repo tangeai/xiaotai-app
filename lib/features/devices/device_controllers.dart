@@ -7,6 +7,7 @@ import 'package:thingconnect/features/agents/agent_models.dart';
 import 'package:thingconnect/features/agents/agent_repository.dart';
 import 'package:thingconnect/features/devices/device_models.dart';
 import 'package:thingconnect/features/devices/device_repository.dart';
+import 'package:thingconnect/features/devices/device_services.dart';
 import 'package:thingconnect/features/group_talk/group_talk_models.dart';
 import 'package:thingconnect/features/group_talk/group_talk_repository.dart';
 
@@ -15,6 +16,7 @@ const _notProvided = Object();
 class DeviceListState {
   const DeviceListState({
     this.devices,
+    this.recognition = const {},
     this.quota,
     this.isLoading = false,
     this.isRefreshing = false,
@@ -27,6 +29,7 @@ class DeviceListState {
     this.groupTalkSummaries = const <String, GroupTalkCardSummary>{},
   });
 
+  final Map<String, bool> recognition;
   final List<DeviceSummary>? devices;
   final DeviceQuota? quota;
   final bool isLoading;
@@ -42,6 +45,7 @@ class DeviceListState {
   bool get hasLoaded => devices != null;
 
   DeviceListState copyWith({
+    Map<String, bool>? recognition,
     Object? devices = _notProvided,
     Object? quota = _notProvided,
     bool? isLoading,
@@ -55,6 +59,7 @@ class DeviceListState {
     Map<String, GroupTalkCardSummary>? groupTalkSummaries,
   }) {
     return DeviceListState(
+      recognition: recognition ?? this.recognition,
       devices: identical(devices, _notProvided)
           ? this.devices
           : devices as List<DeviceSummary>?,
@@ -87,6 +92,7 @@ class DeviceListController extends StateNotifier<DeviceListState> {
     this._repository, [
     this._groupTalkRepository,
     this._agentRepository,
+    this._services,
   ]) : super(const DeviceListState()) {
     unawaited(load());
   }
@@ -94,6 +100,7 @@ class DeviceListController extends StateNotifier<DeviceListState> {
   final DeviceRepository _repository;
   final GroupTalkRepository? _groupTalkRepository;
   final AgentRepository? _agentRepository;
+  final DeviceServices? _services;
   final Map<String, int> _summaryRequestIds = <String, int>{};
   final Map<String, int> _agentSummaryRequestIds = <String, int>{};
   final Queue<Completer<void>> _summarySlotWaiters = Queue<Completer<void>>();
@@ -114,13 +121,27 @@ class DeviceListController extends StateNotifier<DeviceListState> {
       refreshErrorMessage: null,
     );
     try {
-      final devices = await _repository.getDevices();
+      final owned = await _repository.getDevices();
+      if (!mounted) return false;
+      final devices = [...owned];
+      String? warning;
+      if (_services != null) {
+        try {
+          final shared = await _services.shared();
+          final ids = owned.map((x) => x.deviceId).toSet();
+          devices.addAll(shared.where((x) => ids.add(x.deviceId)));
+        } catch (_) {
+          warning = '分享设备加载失败，请重试';
+        }
+      }
       if (!mounted) {
         return false;
       }
       final generation = ++_summaryGeneration;
       state = state.copyWith(
         devices: devices,
+        recognition: const {},
+        refreshErrorMessage: warning,
         isLoading: false,
         isRefreshing: false,
         agentRoleSummaries: <String, AgentRoleCardSummary>{
@@ -133,7 +154,11 @@ class DeviceListController extends StateNotifier<DeviceListState> {
         },
       );
       await Future.wait<void>(<Future<void>>[
-        _loadAgentRoleSummaries(devices, generation),
+        _loadAgentRoleSummaries(
+          devices.where((d) => !d.shared).toList(),
+          generation,
+        ),
+        _loadDashboard(devices, generation),
         _loadGroupTalkSummaries(devices, generation),
       ]);
       return mounted && generation == _summaryGeneration;
@@ -150,6 +175,63 @@ class DeviceListController extends StateNotifier<DeviceListState> {
       );
       return false;
     }
+  }
+
+  Future<void> _loadDashboard(
+    List<DeviceSummary> devices,
+    int generation,
+  ) async {
+    final service = _services;
+    if (service == null) return;
+    var next = 0;
+    Future<void> worker() async {
+      while (mounted &&
+          generation == _summaryGeneration &&
+          next < devices.length) {
+        final device = devices[next++];
+        final id = device.deviceId;
+        if (device.shared) {
+          try {
+            final value = await service.read(
+              '/v1/ai/device/${segment(id)}/role/summary',
+            );
+            if (!mounted || generation != _summaryGeneration) return;
+            final name = value['role_name'] as String?;
+            state = state.copyWith(
+              agentRoleSummaries: {
+                ...state.agentRoleSummaries,
+                id: AgentRoleCardSummary.loaded(
+                  roleName: name ?? '',
+                  isDefault: false,
+                ),
+              },
+            );
+          } catch (_) {
+            if (!mounted || generation != _summaryGeneration) return;
+            state = state.copyWith(
+              agentRoleSummaries: {
+                ...state.agentRoleSummaries,
+                id: const AgentRoleCardSummary.failed(),
+              },
+            );
+          }
+        }
+        try {
+          final config = await service.read(recognitionPath(id));
+          if (!mounted || generation != _summaryGeneration) return;
+          state = state.copyWith(
+            recognition: {
+              ...state.recognition,
+              id: object(config['policy'])['enabled'] == true,
+            },
+          );
+        } catch (_) {
+          continue;
+        }
+      }
+    }
+
+    await Future.wait(List.generate(3, (_) => worker()));
   }
 
   Future<void> _loadAgentRoleSummaries(
@@ -545,6 +627,7 @@ final deviceListControllerProvider =
         ref.watch(deviceRepositoryProvider),
         ref.watch(groupTalkRepositoryProvider),
         ref.watch(agentRepositoryProvider),
+        ref.watch(deviceRepositoryProvider).services,
       );
     });
 

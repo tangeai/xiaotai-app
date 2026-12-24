@@ -90,6 +90,24 @@ class KnowledgePage extends ConsumerWidget {
                       ),
                     ],
                     const SizedBox(height: AppSpacing.md),
+                    if (state.indexes!.length > 1)
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          for (final index in state.indexes!)
+                            ChoiceChip(
+                              label: Text(index.name),
+                              selected: index.id == state.selectedIndexId,
+                              onSelected: state.isBusy || !catalogConfirmed
+                                  ? null
+                                  : (value) {
+                                      if (value) {
+                                        controller.selectIndex(index.id);
+                                      }
+                                    },
+                            ),
+                        ],
+                      ),
                     if (state.indexes!.isEmpty)
                       AppEmptyView(
                         title: '还没有知识库',
@@ -131,6 +149,12 @@ class KnowledgePage extends ConsumerWidget {
                                 }
                               },
                       ),
+                      if (selected != null &&
+                          selected.description.trim().isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Text(selected.description),
+                        ),
                       const SizedBox(height: AppSpacing.sm),
                       Wrap(
                         spacing: AppSpacing.xs,

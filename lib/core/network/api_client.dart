@@ -15,6 +15,7 @@ class ApiClient {
 
   Future<ApiEnvelope<T>> get<T>(
     String path, {
+    Map<String, String>? headers,
     required ServiceKind serviceKind,
     required T Function(Object? json) decode,
     Map<String, Object?>? queryParameters,
@@ -22,6 +23,7 @@ class ApiClient {
   }) {
     return _request<T>(
       path,
+      headers: headers,
       method: 'GET',
       serviceKind: serviceKind,
       decode: decode,
@@ -78,6 +80,7 @@ class ApiClient {
 
   Future<ApiEnvelope<T>> delete<T>(
     String path, {
+    Map<String, String>? headers,
     required ServiceKind serviceKind,
     required T Function(Object? json) decode,
     Object? data,
@@ -85,6 +88,7 @@ class ApiClient {
   }) {
     return _request<T>(
       path,
+      headers: headers,
       method: 'DELETE',
       serviceKind: serviceKind,
       decode: decode,

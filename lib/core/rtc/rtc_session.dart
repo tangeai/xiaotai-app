@@ -5,12 +5,18 @@ class RtcSessionConfig {
   const RtcSessionConfig({
     required this.appId,
     required this.remoteId,
+    this.watchGrant,
     required this.token,
   });
 
   final String appId;
   final String remoteId;
+  final String? watchGrant;
   final String token;
+}
+
+abstract interface class HardwareChannel {
+  bool sendHardware(Map<String, Object> command);
 }
 
 abstract interface class RtcSession {

@@ -3,8 +3,10 @@ import 'package:thingconnect/core/network/api_client.dart';
 import 'package:thingconnect/core/network/api_failure.dart';
 import 'package:thingconnect/core/network/service_kind.dart';
 import 'package:thingconnect/features/devices/device_models.dart';
+import 'package:thingconnect/features/devices/device_services.dart';
 
 abstract interface class DeviceRepository {
+  DeviceServices? get services;
   Future<DeviceQuota> getQuota();
 
   Future<List<DeviceSummary>> getDevices();
@@ -27,6 +29,8 @@ class ApiDeviceRepository implements DeviceRepository {
   const ApiDeviceRepository(this._apiClient);
 
   final ApiClient _apiClient;
+  @override
+  DeviceServices get services => DeviceServices(_apiClient);
 
   @override
   Future<DeviceQuota> getQuota() async {
@@ -103,10 +107,10 @@ class ApiDeviceRepository implements DeviceRepository {
 
   @override
   Future<RtcToken> getRtcToken(String deviceId) async {
-    final response = await _apiClient.get<RtcToken>(
-      '/v1/user/device/rtc-token',
+    final response = await _apiClient.post<RtcToken>(
+      '/v1/user/device/watch',
       serviceKind: ServiceKind.user,
-      queryParameters: <String, Object?>{'device_id': deviceId},
+      data: <String, Object?>{'device_id': deviceId},
       decode: RtcToken.fromJson,
     );
     return response.data;
