@@ -53,6 +53,8 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     }
     FocusScope.of(context).unfocus();
 
+    final email = _emailController.text;
+    final password = _passwordController.text;
     CaptchaToken? captchaToken;
     final config = configState.requireValue;
     if (config.isEnabled) {
@@ -66,7 +68,11 @@ class _LoginPageState extends ConsumerState<LoginPage> {
           setState(() => _isVerifying = false);
         }
       }
-      if (!mounted || captchaToken == null) {
+      if (!mounted ||
+          captchaToken == null ||
+          email != _emailController.text ||
+          password != _passwordController.text ||
+          !_agreedToLegal) {
         return;
       }
     }
