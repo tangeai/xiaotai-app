@@ -71,6 +71,7 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
     }
     FocusScope.of(context).unfocus();
 
+    ref.invalidate(passwordResetControllerProvider);
     final submitted = _account;
     CaptchaToken? captchaToken;
     final config = configState.requireValue;
@@ -208,7 +209,8 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
               if (errorMessage case final message?) ...<Widget>[
                 const SizedBox(height: AppSpacing.md),
                 AuthInlineMessage(message: message),
-              ] else if (codeState.isCoolingDown) ...<Widget>[
+              ] else if (codeState.isCoolingDown &&
+                  _codes.wasSentTo(_account)) ...<Widget>[
                 const SizedBox(height: AppSpacing.md),
                 AuthInlineMessage(
                   message: _phone ? '如该号码已注册，请留意短信' : '如该邮箱已注册，验证码将发送至该邮箱',

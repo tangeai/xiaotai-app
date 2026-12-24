@@ -12,6 +12,7 @@ import 'package:thingconnect/core/ui/app_empty_view.dart';
 import 'package:thingconnect/core/ui/app_error_view.dart';
 import 'package:thingconnect/features/agents/agent_models.dart';
 import 'package:thingconnect/features/agents/agent_repository.dart';
+import 'package:thingconnect/features/auth/auth_controllers.dart';
 import 'package:thingconnect/features/auth/auth_models.dart';
 import 'package:thingconnect/features/auth/auth_repository.dart';
 import 'package:thingconnect/features/auth/captcha_gateway.dart';
@@ -190,6 +191,160 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('我的设备'), findsOneWidget);
   });
+
+  for (final phone in [false, true]) {
+    for (final purpose in VerificationCodePurpose.values) {
+      testWidgets('return and resume $purpose phone=$phone', (tester) async {
+        tester.view.physicalSize = const Size(390, 900);
+        tester.view.devicePixelRatio = 1;
+        tester.platformDispatcher.localeTestValue = const Locale('zh', 'CN');
+        addTearDown(tester.platformDispatcher.clearLocaleTestValue);
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final reset = purpose == VerificationCodePurpose.passwordReset;
+        final repository = MockAuthRepository();
+        final gateway = _RetryCaptcha()..calls = 1;
+        final account = (
+          phone: phone,
+          value: phone ? '+8613800138000' : 'user@example.org',
+        );
+        var now = DateTime.utc(2026);
+        final history = VerificationHistory(now: () => now);
+
+        if (reset) {
+          when(
+            () => repository.sendPasswordResetCode(
+              account: account,
+              captchaToken: _RetryCaptcha.proof,
+            ),
+          ).thenAnswer((_) async {});
+          when(
+            () => repository.resetPassword(
+              account: account,
+              password: 'abcdef',
+              code: '111111',
+            ),
+          ).thenThrow(
+            AppFailure.business(
+              code: 40013,
+              message: 'invalid',
+              serviceKind: ServiceKind.user,
+            ),
+          );
+          when(
+            () => repository.resetPassword(
+              account: account,
+              password: 'abcdef',
+              code: '222222',
+            ),
+          ).thenAnswer((_) async {});
+        } else {
+          when(
+            () => repository.sendRegistrationCode(
+              account: account,
+              captchaToken: _RetryCaptcha.proof,
+            ),
+          ).thenAnswer((_) async {});
+          when(
+            () => repository.verifyRegistration(account, '111111'),
+          ).thenAnswer((_) async => 'grant');
+        }
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              appConfigProvider.overrideWithValue(_config),
+              sessionStoreProvider.overrideWithValue(InMemorySessionStore()),
+              authRepositoryProvider.overrideWithValue(repository),
+              captchaConfigProvider.overrideWith(
+                (ref) async => const CaptchaConfig(captchaId: 'web'),
+              ),
+              captchaGatewayProvider.overrideWithValue(gateway),
+              verificationHistoryProvider(purpose).overrideWith((ref) {
+                ref.onDispose(history.dispose);
+                return history;
+              }),
+            ],
+            child: const ThingConnectApp(),
+          ),
+        );
+        await tester.pumpAndSettle();
+        Future<void> tap(String label) async {
+          await tester.tap(find.text(label));
+          await tester.pumpAndSettle();
+        }
+
+        Future<void> enter(String label, String value) async {
+          await tester.enterText(
+            find.widgetWithText(TextFormField, label),
+            value,
+          );
+          await tester.pump();
+        }
+
+        Future<void> open(bool recovery, {bool initial = false}) async {
+          await tap(recovery ? '忘记密码' : '免费注册');
+          if (phone) await tap('用手机号');
+          await enter(
+            phone ? '大陆手机号' : '邮箱',
+            initial
+                ? (phone ? '13800138000' : 'User@Example.org')
+                : account.value,
+          );
+        }
+
+        await open(reset, initial: true);
+        await tap('获取验证码');
+        expect(find.text('60s 后重试'), findsOneWidget);
+        await tap('返回登录');
+        await open(!reset);
+        expect(find.text('获取验证码'), findsOneWidget);
+        await tap('返回登录');
+        now = now.add(const Duration(seconds: 10));
+        await open(reset);
+        expect(find.text('50s 后重试'), findsOneWidget);
+        await enter('验证码', '111111');
+        if (!reset) {
+          await tap('下一步');
+          expect(find.text('更换账号 · ${account.value}'), findsOneWidget);
+          return;
+        }
+        await enter('新密码', 'abcdef');
+        await enter('确认新密码', 'abcdef');
+        Future<void> submit() async {
+          await tester.tap(find.widgetWithText(FilledButton, '重置密码'));
+          await tester.pumpAndSettle();
+        }
+
+        await submit();
+        expect(find.text('验证码错误或已过期'), findsOneWidget);
+        for (final state in [
+          AppLifecycleState.inactive,
+          AppLifecycleState.hidden,
+          AppLifecycleState.paused,
+        ]) {
+          tester.binding.handleAppLifecycleStateChanged(state);
+        }
+        now = now.add(const Duration(seconds: 51));
+        for (final state in [
+          AppLifecycleState.hidden,
+          AppLifecycleState.inactive,
+          AppLifecycleState.resumed,
+        ]) {
+          tester.binding.handleAppLifecycleStateChanged(state);
+        }
+        await tester.pump();
+        await tap('获取验证码');
+        expect(find.text('验证码错误或已过期'), findsNothing);
+        expect(
+          find.textContaining(phone ? '请留意短信' : '验证码将发送至该邮箱'),
+          findsOneWidget,
+        );
+        await enter('验证码', '222222');
+        await submit();
+        expect(find.text('免费注册'), findsOneWidget);
+      });
+    }
+  }
 
   testWidgets('fills the device ID field from the scanner result', (
     tester,

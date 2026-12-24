@@ -27,14 +27,27 @@ class SessionController extends StateNotifier<SessionState> {
   }
 
   final SessionStore _store;
-  Future<void>? _endingSession;
+  Future<void> _pending = Future.value();
+  int _generation = 0;
 
-  Future<void> restore() async {
+  // Capture both values together, without reading partially written storage.
+  ({int generation, String? token}) get authorization =>
+      (generation: _generation, token: state.credentials?.token);
+
+  Future<void> _enqueue(Future<void> Function() operation) {
+    final result = _pending.then((_) => operation());
+    // Propagate failures to the caller without poisoning later operations.
+    _pending = result.catchError((Object _) {});
+    return result;
+  }
+
+  Future<void> restore() => _enqueue(() async {
     try {
       final credentials = await _store.read();
       if (!mounted) {
         return;
       }
+      _generation++;
       state = credentials == null
           ? const SessionState.unauthenticated()
           : SessionState.authenticated(credentials);
@@ -48,42 +61,34 @@ class SessionController extends StateNotifier<SessionState> {
         state = const SessionState.unauthenticated();
       }
     }
-  }
+  });
 
-  Future<void> completeSignIn(SessionCredentials credentials) async {
-    await _store.clear();
-    await _store.write(credentials);
-    if (mounted) {
-      state = SessionState.authenticated(credentials);
+  Future<void> completeSignIn(SessionCredentials credentials) =>
+      _enqueue(() async {
+        await _store.clear();
+        await _store.write(credentials);
+        if (mounted) {
+          _generation++;
+          state = SessionState.authenticated(credentials);
+        }
+      });
+
+  Future<void> handleUnauthorized(int generation) => _endSession(generation);
+
+  Future<void> signOut() => _endSession(null);
+
+  Future<void> _endSession(int? generation) => _enqueue(() async {
+    if (!mounted ||
+        state.status == SessionStatus.unauthenticated ||
+        (generation != null && generation != _generation)) {
+      return;
     }
-  }
-
-  Future<void> handleUnauthorized() => _endSession();
-
-  Future<void> signOut() => _endSession();
-
-  Future<void> _endSession() {
-    final pending = _endingSession;
-    if (pending != null) {
-      return pending;
-    }
-    if (state.status == SessionStatus.unauthenticated) {
-      return Future<void>.value();
-    }
-
-    final operation = _clearSession();
-    _endingSession = operation;
-    return operation.whenComplete(() {
-      _endingSession = null;
-    });
-  }
-
-  Future<void> _clearSession() async {
     await _store.clear();
     if (mounted) {
+      _generation++;
       state = const SessionState.unauthenticated();
     }
-  }
+  });
 }
 
 final sessionControllerProvider =

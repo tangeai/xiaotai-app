@@ -53,7 +53,10 @@ typedef AuthAccount = ({bool phone, String value});
 
 AuthAccount authAccount({required bool phone, required String input}) {
   final raw = input.trim();
-  return (phone: phone, value: phone ? mainlandPhone(raw) ?? raw : raw);
+  return (
+    phone: phone,
+    value: phone ? mainlandPhone(raw) ?? raw : raw.toLowerCase(),
+  );
 }
 
 String? mainlandPhone(String input) {
@@ -65,7 +68,7 @@ extension AccountIdentity on AuthAccount {
   String get base => phone ? '/v1/user/phone' : '/v1/user';
 
   Map<String, String> get identity {
-    if (!phone) return {'email': value.trim()};
+    if (!phone) return {'email': value.trim().toLowerCase()};
     final number = mainlandPhone(value);
     if (number == null) throw const FormatException('Invalid mainland phone');
     return {'phone': number};
