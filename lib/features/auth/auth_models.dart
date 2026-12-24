@@ -48,3 +48,43 @@ class CaptchaToken {
 }
 
 enum VerificationCodePurpose { registration, passwordReset }
+
+typedef AuthAccount = ({bool phone, String value});
+
+AuthAccount authAccount({required bool phone, required String input}) {
+  final raw = input.trim();
+  return (phone: phone, value: phone ? mainlandPhone(raw) ?? raw : raw);
+}
+
+String? mainlandPhone(String input) {
+  final match = RegExp(r'^(?:\+86)?(1[3-9][0-9]{9})$').firstMatch(input.trim());
+  return match == null ? null : '+86${match[1]}';
+}
+
+extension AccountIdentity on AuthAccount {
+  String get base => phone ? '/v1/user/phone' : '/v1/user';
+
+  Map<String, String> get identity {
+    if (!phone) return {'email': value.trim()};
+    final number = mainlandPhone(value);
+    if (number == null) throw const FormatException('Invalid mainland phone');
+    return {'phone': number};
+  }
+}
+
+abstract final class AccountValidation {
+  static final _emailPattern = RegExp(
+    r"^[A-Za-z0-9.!#$%&'*+/=?^_\x60{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$",
+  );
+
+  static String? email(String? value) {
+    final email = value?.trim() ?? '';
+    if (email.isEmpty) {
+      return '请输入邮箱地址';
+    }
+    if (!_emailPattern.hasMatch(email)) {
+      return '请输入正确的邮箱地址';
+    }
+    return null;
+  }
+}

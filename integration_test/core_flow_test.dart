@@ -55,7 +55,7 @@ void main() {
 
     when(
       () => authRepository.signIn(
-        email: 'user@example.com',
+        account: (phone: false, value: 'user@example.com'),
         password: 'password',
         captchaToken: null,
       ),

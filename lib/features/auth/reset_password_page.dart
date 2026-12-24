@@ -19,16 +19,39 @@ class ResetPasswordPage extends ConsumerStatefulWidget {
 
 class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
   final _formKey = GlobalKey<FormState>();
-  final _emailFieldKey = GlobalKey<FormFieldState<String>>();
-  final _emailController = TextEditingController();
+
+  final _accountController = TextEditingController();
   final _codeController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
   var _isVerifyingCode = false;
 
+  bool _phone = false;
+  AuthAccount get _account =>
+      authAccount(phone: _phone, input: _accountController.text);
+
+  void _edited() {
+    ref.invalidate(passwordResetControllerProvider);
+    _codeController.clear();
+    _codes.select(_account);
+  }
+
+  void _switch() {
+    setState(() => _phone = !_phone);
+    _accountController.clear();
+    _passwordController.clear();
+    _confirmPasswordController.clear();
+    _edited();
+  }
+
+  VerificationCodeController get _codes => ref.read(
+    verificationCodeControllerProvider(
+      VerificationCodePurpose.passwordReset,
+    ).notifier,
+  );
   @override
   void dispose() {
-    _emailController.dispose();
+    _accountController.dispose();
     _codeController.dispose();
     _passwordController.dispose();
     _confirmPasswordController.dispose();
@@ -36,8 +59,8 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
   }
 
   Future<void> _sendCode() async {
-    if (_isVerifyingCode) return;
-    final validationError = AuthValidators.email(_emailController.text);
+    if (_isVerifyingCode || _codes.blocked) return;
+    final validationError = AuthValidators.account(_account);
     if (validationError != null) {
       AppSnackbar.showError(context, validationError);
       return;
@@ -48,7 +71,7 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
     }
     FocusScope.of(context).unfocus();
 
-    final email = _emailController.text;
+    final submitted = _account;
     CaptchaToken? captchaToken;
     final config = configState.requireValue;
     if (config.isEnabled) {
@@ -62,23 +85,24 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
           setState(() => _isVerifyingCode = false);
         }
       }
-      if (!mounted || captchaToken == null || email != _emailController.text) {
+      if (!mounted || captchaToken == null || submitted != _account) {
         return;
       }
     }
 
-    await ref
+    final sent = await ref
         .read(
           verificationCodeControllerProvider(
             VerificationCodePurpose.passwordReset,
           ).notifier,
         )
-        .send(email: _emailController.text, captchaToken: captchaToken);
+        .send(account: _account, captchaToken: captchaToken);
+    if (mounted && sent) _codeController.clear();
   }
 
   Future<void> _submit() async {
     final validationError =
-        AuthValidators.email(_emailController.text) ??
+        AuthValidators.account(_account) ??
         AuthValidators.verificationCode(_codeController.text) ??
         AuthValidators.newPassword(_passwordController.text) ??
         _confirmPasswordValidator(_confirmPasswordController.text);
@@ -87,10 +111,14 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
       return;
     }
     FocusScope.of(context).unfocus();
+    if (_phone && !_codes.wasSentTo(_account)) {
+      AppSnackbar.showError(context, '请先获取当前账号的验证码');
+      return;
+    }
     final succeeded = await ref
         .read(passwordResetControllerProvider.notifier)
         .submit(
-          email: _emailController.text,
+          account: _account,
           password: _passwordController.text,
           code: _codeController.text,
         );
@@ -123,7 +151,7 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
 
     return AuthShell(
       title: '找回密码',
-      subtitle: '验证注册邮箱后设置新密码',
+      subtitle: '验证账号后设置新密码',
       footerAction: TextButton(
         onPressed: isBusy ? null : () => context.go('/auth/login'),
         child: const Text('返回登录'),
@@ -141,19 +169,12 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
                 ),
                 const SizedBox(height: AppSpacing.lg),
               ],
-              TextFormField(
-                key: _emailFieldKey,
-                controller: _emailController,
-                autovalidateMode: AutovalidateMode.disabled,
-                keyboardType: TextInputType.emailAddress,
-                textInputAction: TextInputAction.next,
-                autofillHints: const <String>[AutofillHints.username],
-                validator: AuthValidators.email,
-                decoration: const InputDecoration(
-                  labelText: '注册邮箱',
-                  hintText: '请输入注册邮箱',
-                  prefixIcon: Icon(Icons.mail_outline_rounded),
-                ),
+              AccountField(
+                controller: _accountController,
+                phone: _phone,
+                busy: isBusy,
+                onEdit: _edited,
+                onSwitch: _switch,
               ),
               const SizedBox(height: AppSpacing.md),
               VerificationCodeField(
@@ -189,8 +210,8 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
                 AuthInlineMessage(message: message),
               ] else if (codeState.isCoolingDown) ...<Widget>[
                 const SizedBox(height: AppSpacing.md),
-                const AuthInlineMessage(
-                  message: '如该邮箱已注册，验证码将发送至该邮箱',
+                AuthInlineMessage(
+                  message: _phone ? '如该号码已注册，请留意短信' : '如该邮箱已注册，验证码将发送至该邮箱',
                   isSuccess: true,
                 ),
               ],

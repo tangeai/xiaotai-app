@@ -5,6 +5,8 @@ import 'package:mocktail/mocktail.dart';
 import 'package:thingconnect/app/app.dart';
 import 'package:thingconnect/app/app_config.dart';
 import 'package:thingconnect/app/app_theme.dart';
+import 'package:thingconnect/core/network/api_failure.dart';
+import 'package:thingconnect/core/network/service_kind.dart';
 import 'package:thingconnect/core/storage/session_store.dart';
 import 'package:thingconnect/core/ui/app_empty_view.dart';
 import 'package:thingconnect/core/ui/app_error_view.dart';
@@ -99,6 +101,96 @@ MockAgentRepository _agentRepositoryWith({String? roleId = 'role-current'}) {
 }
 
 void main() {
+  testWidgets('phone registration binds codes, retries and signs in', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 900);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.localeTestValue = const Locale('zh', 'CN');
+    addTearDown(tester.platformDispatcher.clearLocaleTestValue);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final repository = MockAuthRepository();
+    final gateway = _RetryCaptcha();
+    const account = (phone: true, value: '+8613800138000');
+    when(
+      () => repository.sendRegistrationCode(
+        account: account,
+        captchaToken: _RetryCaptcha.proof,
+      ),
+    ).thenAnswer((_) async {});
+    when(() => repository.verifyRegistration(account, '000001')).thenThrow(
+      AppFailure.business(
+        code: 40013,
+        message: 'invalid',
+        serviceKind: ServiceKind.user,
+      ),
+    );
+    when(
+      () => repository.verifyRegistration(account, '000002'),
+    ).thenAnswer((_) async => 'verified');
+    when(
+      () => repository.register(
+        account: account,
+        password: 'password',
+        registrationToken: 'verified',
+      ),
+    ).thenAnswer(
+      (_) async => const SessionCredentials(token: 'jwt', userId: '1'),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appConfigProvider.overrideWithValue(_config),
+          sessionStoreProvider.overrideWithValue(InMemorySessionStore()),
+          authRepositoryProvider.overrideWithValue(repository),
+          captchaConfigProvider.overrideWith(
+            (ref) async => const CaptchaConfig(captchaId: 'web'),
+          ),
+          captchaGatewayProvider.overrideWithValue(gateway),
+          deviceRepositoryProvider.overrideWithValue(
+            _deviceRepositoryWith(<DeviceSummary>[]),
+          ),
+        ],
+        child: const ThingConnectApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    Future<void> tap(String label) async {
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> enter(String label, String value) async {
+      await tester.enterText(find.widgetWithText(TextFormField, label), value);
+      await tester.pump();
+    }
+
+    await tap('免费注册');
+    await tap('用手机号');
+    await enter('大陆手机号', '13800138000');
+    await tap('获取验证码');
+    expect(gateway.calls, 1);
+    await tap('获取验证码');
+    expect(gateway.calls, 2);
+    await enter('验证码', '123456');
+    await tap('用邮箱');
+    expect(find.text('123456'), findsNothing);
+    await tap('用手机号');
+    await enter('大陆手机号', '+8613800138000');
+    expect(find.textContaining('后重试'), findsOneWidget);
+    await enter('验证码', '000001');
+    await tap('下一步');
+    expect(find.text('验证码错误或已过期'), findsOneWidget);
+    await enter('验证码', '000002');
+    await tap('下一步');
+    await enter('密码', 'password');
+    await enter('确认密码', 'password');
+    await tester.tap(find.widgetWithText(FilledButton, '创建账号'));
+    await tester.pumpAndSettle();
+    expect(find.text('我的设备'), findsOneWidget);
+  });
+
   testWidgets('fills the device ID field from the scanner result', (
     tester,
   ) async {
@@ -188,7 +280,8 @@ void main() {
 
     await tester.tap(find.text('免费注册'));
     await tester.pumpAndSettle();
-    expect(find.text('创建账号'), findsNWidgets(2));
+    expect(find.text('创建账号'), findsOneWidget);
+    expect(find.text('下一步'), findsOneWidget);
     expect(find.text('验证码'), findsOneWidget);
     expect(find.text('获取验证码'), findsOneWidget);
 
@@ -242,7 +335,7 @@ void main() {
     final deviceRepository = _deviceRepositoryWith(<DeviceSummary>[]);
     when(
       () => repository.signIn(
-        email: 'user@example.com',
+        account: (phone: false, value: 'user@example.com'),
         password: 'password',
         captchaToken: null,
       ),
@@ -287,7 +380,7 @@ void main() {
     final deviceRepository = _deviceRepositoryWith(<DeviceSummary>[]);
     when(
       () => repository.signIn(
-        email: 'user@example.com',
+        account: (phone: false, value: 'user@example.com'),
         password: 'password',
         captchaToken: _RetryCaptcha.proof,
       ),
@@ -329,7 +422,7 @@ void main() {
     expect(gateway.calls, 2);
     verify(
       () => repository.signIn(
-        email: 'user@example.com',
+        account: (phone: false, value: 'user@example.com'),
         password: 'password',
         captchaToken: _RetryCaptcha.proof,
       ),

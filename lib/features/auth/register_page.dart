@@ -18,19 +18,69 @@ class RegisterPage extends ConsumerStatefulWidget {
   ConsumerState<RegisterPage> createState() => _RegisterPageState();
 }
 
-class _RegisterPageState extends ConsumerState<RegisterPage> {
+class _RegisterPageState extends ConsumerState<RegisterPage>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeLocales(List<Locale>? locales) {
+    if (_english && _phone) {
+      _switch();
+    } else {
+      setState(() {});
+    }
+  }
+
   final _formKey = GlobalKey<FormState>();
-  final _emailFieldKey = GlobalKey<FormFieldState<String>>();
-  final _emailController = TextEditingController();
+
+  final _accountController = TextEditingController();
   final _codeController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
   var _isVerifyingCode = false;
   var _agreedToLegal = true;
 
+  bool _phone = false;
+  AuthAccount get _account =>
+      authAccount(phone: _phone, input: _accountController.text);
+
+  String? _grant;
+  String? _verificationError;
+  bool _checking = false;
+  bool get _english =>
+      WidgetsBinding.instance.platformDispatcher.locale.languageCode == 'en';
+
+  void _edited() {
+    ref.invalidate(registrationControllerProvider);
+    _codeController.clear();
+    _codes.select(_account);
+    setState(() {
+      _grant = null;
+      _verificationError = null;
+    });
+  }
+
+  void _switch() {
+    setState(() => _phone = !_phone);
+    _accountController.clear();
+    _passwordController.clear();
+    _confirmPasswordController.clear();
+    _edited();
+  }
+
+  VerificationCodeController get _codes => ref.read(
+    verificationCodeControllerProvider(
+      VerificationCodePurpose.registration,
+    ).notifier,
+  );
   @override
   void dispose() {
-    _emailController.dispose();
+    WidgetsBinding.instance.removeObserver(this);
+    _accountController.dispose();
     _codeController.dispose();
     _passwordController.dispose();
     _confirmPasswordController.dispose();
@@ -38,23 +88,25 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
   }
 
   Future<void> _sendCode() async {
-    if (_isVerifyingCode) return;
+    if (_isVerifyingCode || _codes.blocked) return;
     if (!_agreedToLegal) {
       AppSnackbar.showError(context, '请先同意隐私政策和用户服务协议');
       return;
     }
-    final validationError = AuthValidators.email(_emailController.text);
+    final validationError = AuthValidators.account(_account);
     if (validationError != null) {
       AppSnackbar.showError(context, validationError);
       return;
     }
+    setState(() => _verificationError = null);
+    ref.invalidate(registrationControllerProvider);
     final configState = ref.read(captchaConfigProvider);
     if (!configState.hasValue) {
       return;
     }
     FocusScope.of(context).unfocus();
 
-    final email = _emailController.text;
+    final submitted = _account;
     CaptchaToken? captchaToken;
     final config = configState.requireValue;
     if (config.isEnabled) {
@@ -70,19 +122,20 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
       }
       if (!mounted ||
           captchaToken == null ||
-          email != _emailController.text ||
+          submitted != _account ||
           !_agreedToLegal) {
         return;
       }
     }
 
-    await ref
+    final sent = await ref
         .read(
           verificationCodeControllerProvider(
             VerificationCodePurpose.registration,
           ).notifier,
         )
-        .send(email: _emailController.text, captchaToken: captchaToken);
+        .send(account: _account, captchaToken: captchaToken);
+    if (mounted && sent) _codeController.clear();
   }
 
   Future<void> _submit() async {
@@ -90,9 +143,57 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
       AppSnackbar.showError(context, '请先同意隐私政策和用户服务协议');
       return;
     }
+    if (_checking ||
+        ref.read(registrationControllerProvider).isLoading ||
+        (_phone && _english)) {
+      return;
+    }
+    final grant = _grant;
+    if (grant == null) {
+      final error =
+          AuthValidators.account(_account) ??
+          AuthValidators.verificationCode(_codeController.text);
+      if (error != null) {
+        AppSnackbar.showError(context, error);
+        return;
+      }
+      final submitted = _account;
+      if (!_codes.wasSentTo(submitted)) {
+        AppSnackbar.showError(context, '请先获取当前账号的验证码');
+        return;
+      }
+      FocusScope.of(context).unfocus();
+      ref.invalidate(registrationControllerProvider);
+      setState(() {
+        _checking = true;
+        _verificationError = null;
+      });
+      try {
+        final token = await ref
+            .read(authRepositoryProvider)
+            .verifyRegistration(submitted, _codeController.text);
+        if (mounted &&
+            submitted == _account &&
+            _agreedToLegal &&
+            !(_phone && _english)) {
+          setState(() => _grant = token);
+          _codeController.clear();
+        }
+      } on Object catch (error) {
+        if (mounted && submitted == _account) {
+          setState(
+            () => _verificationError = AuthErrorMessages.from(
+              error,
+              phone: _phone,
+            ),
+          );
+        }
+      } finally {
+        if (mounted) setState(() => _checking = false);
+      }
+      return;
+    }
     final validationError =
-        AuthValidators.email(_emailController.text) ??
-        AuthValidators.verificationCode(_codeController.text) ??
         AuthValidators.newPassword(_passwordController.text) ??
         _confirmPasswordValidator(_confirmPasswordController.text);
     if (validationError != null) {
@@ -103,10 +204,19 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
     await ref
         .read(registrationControllerProvider.notifier)
         .submit(
-          email: _emailController.text,
+          account: _account,
           password: _passwordController.text,
-          code: _codeController.text,
+          registrationToken: grant,
         );
+    if (mounted && ref.read(registrationControllerProvider).expired) {
+      _backToCode();
+    }
+  }
+
+  void _backToCode() {
+    _passwordController.clear();
+    _confirmPasswordController.clear();
+    setState(() => _grant = null);
   }
 
   String? _confirmPasswordValidator(String? value) {
@@ -127,8 +237,9 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
     );
     final captchaConfig = ref.watch(captchaConfigProvider);
     final isCodeBusy = codeState.isSending || _isVerifyingCode;
-    final isBusy = action.isLoading || isCodeBusy;
-    final errorMessage = action.errorMessage ?? codeState.errorMessage;
+    final isBusy = action.isLoading || isCodeBusy || _checking;
+    final errorMessage =
+        _verificationError ?? action.errorMessage ?? codeState.errorMessage;
 
     return AuthShell(
       title: '创建账号',
@@ -150,57 +261,60 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                 ),
                 const SizedBox(height: AppSpacing.lg),
               ],
-              TextFormField(
-                key: _emailFieldKey,
-                controller: _emailController,
-                autovalidateMode: AutovalidateMode.disabled,
-                keyboardType: TextInputType.emailAddress,
-                textInputAction: TextInputAction.next,
-                autofillHints: const <String>[AutofillHints.newUsername],
-                validator: AuthValidators.email,
-                decoration: const InputDecoration(
-                  labelText: '邮箱',
-                  hintText: '请输入邮箱地址',
-                  prefixIcon: Icon(Icons.mail_outline_rounded),
+              if (_grant == null) ...[
+                AccountField(
+                  controller: _accountController,
+                  phone: _phone,
+                  busy: isBusy,
+                  onEdit: _edited,
+                  onSwitch: _english ? null : _switch,
+                  registration: true,
                 ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              VerificationCodeField(
-                controller: _codeController,
-                isSending: isCodeBusy,
-                secondsRemaining: codeState.secondsRemaining,
-                onSend:
-                    captchaConfig.hasValue &&
-                        !isBusy &&
-                        _agreedToLegal &&
-                        !codeState.isCoolingDown
-                    ? _sendCode
-                    : null,
-              ),
-              const SizedBox(height: AppSpacing.md),
-              AuthPasswordField(
-                controller: _passwordController,
-                label: '密码',
-                hint: '至少 6 位',
-                validator: AuthValidators.newPassword,
-                autofillHints: const <String>[AutofillHints.newPassword],
-              ),
-              const SizedBox(height: AppSpacing.md),
-              AuthPasswordField(
-                controller: _confirmPasswordController,
-                label: '确认密码',
-                hint: '请再次输入密码',
-                validator: _confirmPasswordValidator,
-                autofillHints: const <String>[AutofillHints.newPassword],
-                textInputAction: TextInputAction.done,
-              ),
+                const SizedBox(height: AppSpacing.md),
+                VerificationCodeField(
+                  controller: _codeController,
+                  isSending: isCodeBusy,
+                  secondsRemaining: codeState.secondsRemaining,
+                  onSend:
+                      captchaConfig.hasValue &&
+                          !isBusy &&
+                          _agreedToLegal &&
+                          !codeState.isCoolingDown
+                      ? _sendCode
+                      : null,
+                ),
+                const SizedBox(height: AppSpacing.md),
+              ] else ...[
+                TextButton(
+                  onPressed: isBusy ? null : _backToCode,
+                  child: Text('更换账号 · ${_account.value}'),
+                ),
+                AuthPasswordField(
+                  controller: _passwordController,
+                  label: '密码',
+                  hint: '至少 6 位',
+                  validator: AuthValidators.newPassword,
+                  autofillHints: const <String>[AutofillHints.newPassword],
+                ),
+                const SizedBox(height: AppSpacing.md),
+                AuthPasswordField(
+                  controller: _confirmPasswordController,
+                  label: '确认密码',
+                  hint: '请再次输入密码',
+                  validator: _confirmPasswordValidator,
+                  autofillHints: const <String>[AutofillHints.newPassword],
+                  textInputAction: TextInputAction.done,
+                ),
+              ],
               if (errorMessage case final message?) ...<Widget>[
                 const SizedBox(height: AppSpacing.md),
                 AuthInlineMessage(message: message),
-              ] else if (codeState.isCoolingDown) ...<Widget>[
+              ] else if (_grant == null &&
+                  codeState.isCoolingDown &&
+                  _codes.wasSentTo(_account)) ...<Widget>[
                 const SizedBox(height: AppSpacing.md),
-                const AuthInlineMessage(
-                  message: '验证码已发送，请查收邮件',
+                AuthInlineMessage(
+                  message: _phone ? '验证码请求已受理，请留意短信' : '验证码已发送，请查收邮件',
                   isSuccess: true,
                 ),
               ],
@@ -210,9 +324,9 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
               ),
               const SizedBox(height: AppSpacing.lg),
               AuthSubmitButton(
-                label: '创建账号',
-                loadingLabel: '注册中...',
-                isLoading: action.isLoading,
+                label: _grant == null ? '下一步' : '创建账号',
+                loadingLabel: _checking ? '验码中...' : '注册中...',
+                isLoading: action.isLoading || _checking,
                 onPressed: isCodeBusy || !_agreedToLegal ? null : _submit,
               ),
             ],
