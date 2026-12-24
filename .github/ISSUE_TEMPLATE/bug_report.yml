@@ -1,0 +1,32 @@
+name: 问题反馈 / Bug report
+description: 报告 Android 或 iOS 客户端的可复现问题
+body:
+  - type: markdown
+    attributes:
+      value: 这里公开可见。请遮盖手机号、验证码、设备 ID、令牌和私人对话。安全漏洞请私下报告。
+  - type: dropdown
+    id: platform
+    attributes:
+      label: 平台
+      options: [Android, iOS, 双端]
+      multiple: false
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: App 版本、构建号、机型与系统版本
+      placeholder: 例如 1.0.0+1，Pixel 8，Android 15
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 复现步骤、预期与实际结果
+      description: 如涉及设备连接，请补充设备型号、固件版本和网络类型。
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 脱敏日志或截图

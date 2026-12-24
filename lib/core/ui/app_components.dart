@@ -149,8 +149,8 @@ class AppCountBadge extends StatelessWidget {
     return Container(
       constraints: BoxConstraints(minWidth: compact ? 22 : 32),
       padding: EdgeInsets.symmetric(
-          horizontal: compact ? 6 : 9,
-          vertical: compact ? 2 : 4,
+        horizontal: compact ? 6 : 9,
+        vertical: compact ? 2 : 4,
       ),
       decoration: BoxDecoration(
         color: AppColors.primarySoft,

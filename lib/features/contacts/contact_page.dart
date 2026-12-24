@@ -265,7 +265,7 @@ class _ContactPageState extends ConsumerState<ContactPage> {
         return StatefulBuilder(
           builder: (context, setSheetState) => Padding(
             padding: EdgeInsets.only(
-                  bottom: MediaQuery.viewInsetsOf(context).bottom,
+              bottom: MediaQuery.viewInsetsOf(context).bottom,
             ),
             child: SafeArea(
               top: false,
@@ -410,9 +410,9 @@ class _DeviceSelector extends StatelessWidget {
                 child: Text(
                   '${selected.displayName} · ${selected.deviceId}',
                   overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                    color: AppColors.muted,
-                  ),
+                  style: Theme.of(
+                    context,
+                  ).textTheme.titleSmall?.copyWith(color: AppColors.muted),
                 ),
               ),
               const SizedBox(width: AppSpacing.sm),
@@ -529,10 +529,7 @@ class _PendingContactCard extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 14, 10, 14),
       child: Row(
         children: <Widget>[
-          const Icon(
-            Icons.mark_email_unread_outlined,
-            color: AppColors.muted,
-          ),
+          const Icon(Icons.mark_email_unread_outlined, color: AppColors.muted),
           const SizedBox(width: AppSpacing.sm),
           Expanded(
             child: Column(
@@ -634,9 +631,7 @@ class _ContactCard extends StatelessWidget {
                               displayName,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .titleSmall
+                              style: Theme.of(context).textTheme.titleSmall
                                   ?.copyWith(color: AppColors.muted),
                             ),
                           ),
@@ -702,29 +697,29 @@ class _ContactCard extends StatelessWidget {
                                   ],
                                 ),
                               ),
-                              if (onDelete != null)
-                                ...<PopupMenuEntry<_ContactMenuAction>>[
-                                  const PopupMenuDivider(),
-                                  const PopupMenuItem<_ContactMenuAction>(
-                                    value: _ContactMenuAction.delete,
-                                    child: Row(
-                                      children: <Widget>[
-                                        Icon(
-                                          Icons.delete_outline_rounded,
-                                          size: 18,
+                              if (onDelete !=
+                                  null) ...<PopupMenuEntry<_ContactMenuAction>>[
+                                const PopupMenuDivider(),
+                                const PopupMenuItem<_ContactMenuAction>(
+                                  value: _ContactMenuAction.delete,
+                                  child: Row(
+                                    children: <Widget>[
+                                      Icon(
+                                        Icons.delete_outline_rounded,
+                                        size: 18,
+                                        color: AppColors.danger,
+                                      ),
+                                      SizedBox(width: AppSpacing.sm),
+                                      Text(
+                                        '删除联系人',
+                                        style: TextStyle(
                                           color: AppColors.danger,
                                         ),
-                                        SizedBox(width: AppSpacing.sm),
-                                        Text(
-                                          '删除联系人',
-                                          style: TextStyle(
-                                            color: AppColors.danger,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
+                                      ),
+                                    ],
                                   ),
-                                ],
+                                ),
+                              ],
                             ],
                         icon: const Icon(Icons.more_horiz_rounded),
                       ),
@@ -784,15 +779,19 @@ class _ContactAvatar extends StatelessWidget {
       width: 38,
       height: 38,
       decoration: BoxDecoration(
-        color: isVoip ? AppColors.infoSoft : (active ? AppColors.primarySoft : AppColors.surfaceStrong),
+        color: isVoip
+            ? AppColors.infoSoft
+            : (active ? AppColors.primarySoft : AppColors.surfaceStrong),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Center(
         child: Icon(
-              isVoip ? Icons.phone_in_talk_outlined : Icons.devices_outlined,
-              size: 20,
-              color: isVoip ? AppColors.info : (active ? AppColors.primary : AppColors.disabled),
-            ),
+          isVoip ? Icons.phone_in_talk_outlined : Icons.devices_outlined,
+          size: 20,
+          color: isVoip
+              ? AppColors.info
+              : (active ? AppColors.primary : AppColors.disabled),
+        ),
       ),
     );
   }

@@ -36,3 +36,10 @@ start from `android/key.properties.example` and never commit the real keystore
 or passwords. iOS signing remains managed by the Xcode team configuration.
 
 Architecture and milestone requirements are in [`docs/`](docs/).
+
+## 使用与协作
+
+- [使用求助与讨论](https://github.com/tangeai/xiaotai-app/discussions) · [反馈问题或建议](https://github.com/tangeai/xiaotai-app/issues/new/choose) · [安全问题](SECURITY.md)
+- [贡献指南](CONTRIBUTING.md) · [双端打包与版本说明](docs/mobile-release.md)
+- 本地开发使用 Flutter 3.41.6、JDK 17 和 Node.js 22，iOS 需要 macOS、Xcode 和 CocoaPods。完成上方依赖安装后，用 `flutter devices` 查看设备，再运行 `flutter run -d <设备ID>`。
+- [Actions 测试包](https://github.com/tangeai/xiaotai-app/actions/workflows/mobile.yml)中 Android debug APK 仅用于测试，iOS 无签名应用无法直接安装。

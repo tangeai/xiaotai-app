@@ -18,3 +18,10 @@
 - 若 TiRTC Maven 需要鉴权，请配置只读的 TIRTC_MAVEN_USERNAME 和 TIRTC_MAVEN_PASSWORD，普通 CI 也使用这两个仓库 Secrets。
 
 请求签名时，某端材料部分缺失或无效会导致该端失败。日志中若出现 CocoaPods 版本冲突，可在 flutter pub get 后进入 ios 执行 pod update TiRTC，与 CI 一致。Android CI 使用 JDK 17。
+
+## 版本验收与发布说明
+
+1. 在 main 上确认 Flutter CI 四项检查通过，核对版本、构建号与本次提交。正式版本使用带说明的受保护标签，例如 v1.0.0。一个正式版本对应一个标签，不移动旧标签。
+2. 在 Mobile packages 的运行摘要核对提交 SHA 和各文件的 SHA-256。解压下载的 Actions 归档后，在对应目录执行 `shasum -a 256 -c SHA256SUMS`，并与摘要比对。SOURCE.txt 记录构建提交。
+3. 确认两端产物均标注 signed，记录安装、升级、登录和关键功能的真机验证结果，列明未测范围。任一端仅有测试包时，不得将其列为正式产物。
+4. 如后续人工发布，沿用标签作为版本标题，按[发布说明模板](../.github/release_notes_template.md)记录变动、兼容性、渠道和校验值。源码压缩包无法直接安装。AAB 与 App Store IPA 应通过对应分发渠道处理，勿直接作为用户安装包。

@@ -87,6 +87,12 @@ jobs:
           CERT_PASSWORD: ${{ env.SIGN == 'true' && secrets.IOS_P12_PASSWORD || '' }}
           PROFILE: ${{ env.SIGN == 'true' && secrets.IOS_PROFILE_BASE64 || '' }}
         run: bash .github/package.sh ios
+      - name: Record package checksums and source
+        working-directory: dist
+        run: |
+          shasum -a 256 ./* > SHA256SUMS
+          printf 'Commit %s\n' "$GITHUB_SHA" > SOURCE.txt
+          cat SOURCE.txt SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ${{ env.NAME }}-${{ env.KIND }}

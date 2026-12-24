@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 使用求助与交流 / Discussions
+    url: https://github.com/tangeai/xiaotai-app/discussions
+    about: 安装、配网、设备兼容性和使用技巧可先在讨论区交流。
+  - name: 版本与安装限制 / Build guide
+    url: https://github.com/tangeai/xiaotai-app/blob/main/docs/mobile-release.md
+    about: 查看测试包下载方式、签名状态和 iOS 安装限制。

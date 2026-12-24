@@ -97,9 +97,7 @@ void main() {
     final nameRow = tester.getRect(
       find.byKey(const Key('contact-name-row-11')),
     );
-    final moreButton = tester.getRect(
-      find.byKey(const Key('contact-menu-11')),
-    );
+    final moreButton = tester.getRect(find.byKey(const Key('contact-menu-11')));
     final idRow = tester.getRect(find.byKey(const Key('contact-id-row-11')));
     final onlineStatus = tester.getRect(
       find.byKey(const Key('contact-online-status-11')),
