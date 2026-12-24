@@ -1,6 +1,6 @@
 # 双端打包
 
-进入 [Actions → Mobile packages](https://github.com/tangeai/xiaotai-app/actions/workflows/mobile.yml)，选 main，点击 Run workflow。默认只做测试包，勾选 sign 才尝试正式签名。推送 v* 标签自动尝试签名，标签提交须已合入 main，名称须匹配 pubspec.yaml 的版本，例如 1.0.0+1 对应 v1.0.0 或 v1.0.0+1。发版前先递增构建号。
+进入 [Actions → Mobile packages](https://github.com/tangeai/xiaotai-app/actions/workflows/mobile.yml)，选 main，点击 Run workflow。默认只做测试包，勾选 sign 才尝试正式签名。推送 v* 标签自动尝试签名，标签提交须已合入 main，名称须匹配 pubspec.yaml 的版本，例如 1.0.0+2 对应 v1.0.0 或 v1.0.0+2。发版前先递增构建号。
 
 登录 GitHub，在运行详情的 Artifacts 中按版本和平台下载，保留 14 天。两端独立执行。流程不创建 Release，也不上架。公开仓库的产物可被外部用户下载，请勿打入私密数据。
 
@@ -23,7 +23,7 @@
 
 1. 在 main 上确认 Flutter CI 四项检查通过，核对版本、构建号与本次提交。正式版本使用带说明的受保护标签，例如 v1.0.0。一个正式版本对应一个标签，不移动旧标签。
 2. 在 Mobile packages 的运行摘要核对提交 SHA 和各文件的 SHA-256。解压下载的 Actions 归档后，在对应目录执行 `shasum -a 256 -c SHA256SUMS`，并与摘要比对。SOURCE.txt 记录构建提交。
-3. 确认两端产物均标注 signed，记录安装、升级、登录和关键功能的真机验证结果，列明未测范围。任一端仅有测试包时，不得将其列为正式产物。
+3. 确认本次要分发的平台产物标注 signed，记录安装、升级、登录和关键功能的真机验证结果，列明未测范围。任一端仅有测试包时，不得将其列为正式产物。
 4. 如后续人工发布，沿用标签作为版本标题，按[发布说明模板](../.github/release_notes_template.md)记录变动、兼容性、渠道和校验值。源码压缩包无法直接安装。AAB 与 App Store IPA 应通过对应分发渠道处理，勿直接作为用户安装包。
 
 ## 自动分发 Android 至蒲公英
@@ -32,7 +32,19 @@
 
 - 推送已合入 main 且匹配 pubspec.yaml 的受保护标签 `vX.Y.Z` 或 `vX.Y.Z+N` 时，自动申请签名并分发。构建号 N 必须大于蒲公英当前 Android 构建号。
 - 手动运行 Mobile packages 时选择 main 或上述标签，同时勾选 `sign` 和 `publish_pgyer` 才分发。只勾选 sign 仅打包。可在 `release_notes` 填写公开更新说明，留空或从标签触发时使用应用名、平台和版本号。
-- 分发在打包矩阵结束后运行，iOS 失败不阻止已签名 Android 分发。普通构建和 PR 不分发。申请分发却缺少签名时，已有测试产物仍可下载，分发任务会明确失败。
+- Android 打包成功后即可独立分发，不等待 iOS。标签仍会并行构建 iOS，缺少 iOS 证书时只生成无签名测试包。iOS 失败也不会阻止 Android 分发。普通构建和 PR 不分发。申请分发却缺少签名时，已有测试产物仍可下载，分发任务会明确失败。
+
+### 仅发布 Android
+
+在合入后的 main 上选择 Mobile packages → Run workflow。确认线上构建号比 pubspec.yaml 小，再按需勾选以下选项。只发 Android 无需配置任何 iOS Secret。
+
+| 用途 | android_only | sign | publish_pgyer |
+| --- | --- | --- | --- |
+| Android 调试包 | 勾选 | 不选 | 不选 |
+| 仅验证正式签名 APK 和 AAB，不上传蒲公英 | 勾选 | 勾选 | 不选 |
+| 正式 APK 分发至蒲公英 | 勾选 | 勾选 | 勾选 |
+
+分发前请核对现网 APK 与正式证书是否一致。蒲公英应用详情未提供可比对的证书指纹，本地证书校验不能证明旧版可直接覆盖升级。若 Android 签名材料缺失，分发步骤找不到当次正式归档即失败，不会改用测试包。
 
 ### 首次启用
 

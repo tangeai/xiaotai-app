@@ -91,9 +91,21 @@ class Distribution(unittest.TestCase):
                     run.side_effect = [subprocess.CompletedProcess([], 0, s) for s in (bad_cert, bad_info)]
                     p.verify("fixture", ("1.0.0", 2), "a"*64)
 
+    def test_android_only(self):
+        workflow = Path(".github/workflows/mobile.yml").read_text()
+        android, rest = workflow.split("  package-android:\n")[1].split("  package-ios:\n")
+        ios, publish = rest.split("  distribute-android:\n")
+        self.assertNotIn("IOS_", android + publish)
+        self.assertIn("bash .github/package.sh android", android)
+        self.assertIn("github.event_name != 'workflow_dispatch' || !inputs.android_only", ios)
+        self.assertIn("needs: [source, package-android]", publish)
+        self.assertIn("needs.package-android.result == 'success'", publish)
+        self.assertIn("name: Xiaotai-${{ env.VERSION }}-android-signed", publish)
+        self.assertNotIn("package-ios", publish)
+
     def test_source_gate(self):
         source = Path(".github/workflows/mobile.yml").read_text().split("        run: |\n", 1)[1]
-        script = textwrap.dedent(source.split("\n  package:", 1)[0])
+        script = textwrap.dedent(source.split("\n  package-android:", 1)[0])
         v = next(line.split()[1] for line in Path("pubspec.yaml").read_text().splitlines()
                  if line.startswith("version:"))
         for event, ref, sign, request, expected in [
