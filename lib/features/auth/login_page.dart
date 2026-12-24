@@ -111,6 +111,19 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     return AuthShell(
       screen: AuthScreen.login,
       busy: isBusy,
+      footerAction: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        children: [
+          TextButton(
+            onPressed: isBusy ? null : () => context.go('/auth/reset-password'),
+            child: const Text('忘记密码？'),
+          ),
+          TextButton(
+            onPressed: isBusy ? null : () => context.go('/auth/register'),
+            child: const Text('去注册'),
+          ),
+        ],
+      ),
       child: AutofillGroup(
         child: Form(
           key: _formKey,
@@ -139,18 +152,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                 validator: AuthValidators.requiredPassword,
                 textInputAction: TextInputAction.done,
                 onFieldSubmitted: (_) => unawaited(_submit()),
-              ),
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(
-                  onPressed: isBusy
-                      ? null
-                      : () => context.go('/auth/reset-password'),
-                  child: const Text(
-                    '忘记密码',
-                    style: TextStyle(color: AppColors.muted),
-                  ),
-                ),
               ),
               if (action.errorMessage case final message?) ...<Widget>[
                 const SizedBox(height: AppSpacing.xs),

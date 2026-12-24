@@ -14,11 +14,16 @@ abstract interface class SessionStore {
   Future<void> write(SessionCredentials credentials);
 
   Future<void> clear();
+  Future<bool> hasSignedIn();
 }
 
 class SecureSessionStore implements SessionStore {
   SecureSessionStore({FlutterSecureStorage? storage})
     : _storage = storage ?? const FlutterSecureStorage();
+
+  static const _historyKey = 'has_signed_in';
+  @override
+  Future<bool> hasSignedIn() => _storage.containsKey(key: _historyKey);
 
   static const _tokenKey = 'user_jwt';
   static const _userIdKey = 'user_id';
@@ -41,12 +46,16 @@ class SecureSessionStore implements SessionStore {
 
   @override
   Future<void> write(SessionCredentials credentials) async {
+    await _storage.write(key: _historyKey, value: '1');
     await _storage.write(key: _tokenKey, value: credentials.token);
     await _storage.write(key: _userIdKey, value: credentials.userId);
   }
 
   @override
-  Future<void> clear() => _storage.deleteAll();
+  Future<void> clear() async {
+    await _storage.delete(key: _tokenKey);
+    await _storage.delete(key: _userIdKey);
+  }
 }
 
 final sessionStoreProvider = Provider<SessionStore>((ref) {

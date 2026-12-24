@@ -41,6 +41,29 @@ void main() {
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
   }
 
+  testWidgets('first launch opens registration and footer switches modes', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appConfigProvider.overrideWithValue(config),
+          sessionStoreProvider.overrideWithValue(
+            InMemorySessionStore(returning: false),
+          ),
+          captchaOverride(),
+        ],
+        child: const ThingConnectApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('验证账号'), findsOneWidget);
+    await tester.tap(find.text('已有账号？ 去登录'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('去注册'));
+    await tester.pumpAndSettle();
+    expect(find.text('发送验证码'), findsOneWidget);
+  });
   testWidgets('login remains usable on a compact screen with large text', (
     tester,
   ) async {

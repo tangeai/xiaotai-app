@@ -282,7 +282,7 @@ void main() {
         }
 
         Future<void> open(bool recovery, {bool initial = false}) async {
-          await tap(recovery ? '忘记密码' : '注册');
+          await tap(recovery ? '忘记密码？' : '注册');
           if (phone) await tap('用手机号');
           await enter(
             phone ? '大陆手机号' : '邮箱',
@@ -440,7 +440,7 @@ void main() {
     expect(find.text('验证码'), findsNothing);
     await tester.tap(find.text('登录'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('忘记密码'));
+    await tester.tap(find.text('忘记密码？'));
     await tester.pumpAndSettle();
     expect(find.text('找回密码'), findsOneWidget);
     expect(find.text('重置密码'), findsOneWidget);

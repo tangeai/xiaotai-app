@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:thingconnect/app/app_theme.dart';
 import 'package:thingconnect/core/ui/app_snackbar.dart';
@@ -245,12 +246,26 @@ class _RegisterPageState extends ConsumerState<RegisterPage>
     return AuthShell(
       screen: AuthScreen.register,
       busy: isBusy,
+      footerAction: accountStage
+          ? TextButton(
+              onPressed: isBusy ? null : () => context.go('/auth/login'),
+              child: const Text('已有账号？ 去登录'),
+            )
+          : null,
       child: AutofillGroup(
         child: Form(
           key: _formKey,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
+              Text(
+                _grant == null ? '验证账号' : '设置密码',
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 10),
               if (!captchaConfig.hasValue) ...<Widget>[
                 CaptchaConfigStatus(
                   value: captchaConfig,

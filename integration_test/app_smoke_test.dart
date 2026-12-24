@@ -37,6 +37,8 @@ void main() {
 
 class _EmptySessionStore implements SessionStore {
   @override
+  Future<bool> hasSignedIn() async => false;
+  @override
   Future<void> clear() async {}
 
   @override
