@@ -100,44 +100,42 @@ void main() {
     controller.dispose();
   });
 
-  test(
-    'verification code send starts cooldown and blocks duplicates',
-    () async {
-      when(
-        () => repository.sendRegistrationCode(
-          account: (phone: false, value: 'user@example.com'),
-          captchaToken: null,
-        ),
-      ).thenAnswer((_) async {});
-      final controller = VerificationCodeController(
-        repository,
-        VerificationCodePurpose.registration,
-        cooldownSeconds: 2,
-        tickDuration: const Duration(milliseconds: 2),
-      );
-
-      final first = await controller.send(
-        account: (phone: false, value: 'user@example.com'),
-      );
-      final duplicate = await controller.send(
-        account: (phone: false, value: 'user@example.com'),
-      );
-
-      expect(first, isTrue);
-      expect(duplicate, isFalse);
+  testWidgets('verification code send starts cooldown and blocks duplicates', (
+    tester,
+  ) async {
+    const account = (phone: false, value: 'user@example.com');
+    Future<void> sendCode() =>
+        repository.sendRegistrationCode(account: account, captchaToken: null);
+    when(sendCode).thenAnswer((_) async {});
+    // Deadlines and periodic ticks must advance on the same clock.
+    final history = VerificationHistory(now: tester.binding.clock.now);
+    final controller = VerificationCodeController(
+      repository,
+      VerificationCodePurpose.registration,
+      cooldownSeconds: 2,
+      history: history,
+    );
+    try {
+      expect(await controller.send(account: account), isTrue);
+      expect(await controller.send(account: account), isFalse);
       expect(controller.state.secondsRemaining, 2);
-      verify(
-        () => repository.sendRegistrationCode(
-          account: (phone: false, value: 'user@example.com'),
-          captchaToken: null,
-        ),
-      ).called(1);
+      verify(sendCode).called(1);
 
-      await Future<void>.delayed(const Duration(milliseconds: 8));
+      await tester.pump(const Duration(seconds: 1));
+      expect(controller.state.secondsRemaining, 1);
+      expect(await controller.send(account: account), isFalse);
+      verifyNever(sendCode);
+
+      await tester.pump(const Duration(seconds: 1));
       expect(controller.state.secondsRemaining, 0);
+      expect(await controller.send(account: account), isTrue);
+      expect(controller.state.secondsRemaining, 2);
+      verify(sendCode).called(1);
+    } finally {
       controller.dispose();
-    },
-  );
+      history.dispose();
+    }
+  });
 
   test('password reset clears an existing session', () async {
     await sessionController.completeSignIn(
