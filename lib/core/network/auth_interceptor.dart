@@ -1,39 +1,22 @@
 import 'dart:async';
 
 import 'package:dio/dio.dart';
-import 'package:thingconnect/core/storage/session_store.dart';
+import 'package:thingconnect/features/auth/session_controller.dart';
 
 class AuthInterceptor extends Interceptor {
-  AuthInterceptor({
-    required SessionStore sessionStore,
-    required Future<void> Function() onUnauthorized,
-  }) : _sessionStore = sessionStore,
-       _onUnauthorized = onUnauthorized;
+  AuthInterceptor(this._session);
 
-  final SessionStore _sessionStore;
-  final Future<void> Function() _onUnauthorized;
-  String? _notifiedAuthorization;
+  final SessionController _session;
+  static const _generationKey = 'sessionGeneration';
 
   @override
-  void onRequest(
-    RequestOptions options,
-    RequestInterceptorHandler handler,
-  ) async {
-    try {
-      final credentials = await _sessionStore.read();
-      if (credentials != null) {
-        options.headers['Authorization'] = 'Bearer ${credentials.token}';
-      }
-      handler.next(options);
-    } on Object catch (error, stackTrace) {
-      handler.reject(
-        DioException(
-          requestOptions: options,
-          error: error,
-          stackTrace: stackTrace,
-        ),
-      );
+  void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
+    final auth = _session.authorization;
+    if (auth.token != null) {
+      options.headers['Authorization'] = 'Bearer ${auth.token}';
+      options.extra[_generationKey] = auth.generation;
     }
+    handler.next(options);
   }
 
   @override
@@ -60,13 +43,9 @@ class AuthInterceptor extends Interceptor {
   }
 
   void _notifyUnauthorized(RequestOptions options) {
-    final authorization = options.headers['Authorization']?.toString();
-    if (authorization == null || authorization.isEmpty) {
-      return;
-    }
-    if (_notifiedAuthorization != authorization) {
-      _notifiedAuthorization = authorization;
-      unawaited(_onUnauthorized());
+    final generation = options.extra[_generationKey];
+    if (generation is int) {
+      unawaited(_session.handleUnauthorized(generation));
     }
   }
 }

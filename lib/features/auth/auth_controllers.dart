@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:thingconnect/core/network/api_failure.dart';
 import 'package:thingconnect/features/auth/auth_models.dart';
@@ -145,13 +146,71 @@ class VerificationCodeState {
   bool get isCoolingDown => secondsRemaining > 0;
 }
 
+// In-memory only. Each purpose has its own history across route changes.
+// Keep timestamps, never codes or registration grants.
+class VerificationHistory {
+  VerificationHistory({this.now = DateTime.now});
+  final DateTime Function() now;
+  final _sentUntil = <AuthAccount, DateTime>{};
+  final _cooldowns = <AuthAccount, ({DateTime end, bool limited})>{};
+  Timer? _cleanup;
+
+  bool wasSentTo(AuthAccount account) =>
+      _sentUntil[account]?.isAfter(now()) ?? false;
+
+  void record(AuthAccount account, Duration cooldown, {required bool sent}) {
+    final time = now();
+    if (sent) _sentUntil[account] = time.add(const Duration(minutes: 15));
+    _cooldowns[account] = (end: time.add(cooldown), limited: !sent);
+    _cleanup ??= Timer.periodic(const Duration(minutes: 1), (_) {
+      final time = now();
+      _sentUntil.removeWhere((_, end) => !end.isAfter(time));
+      _cooldowns.removeWhere((_, entry) => !entry.end.isAfter(time));
+      if (_sentUntil.isEmpty && _cooldowns.isEmpty) dispose();
+    });
+  }
+
+  VerificationCodeState status(AuthAccount account, Duration tick) {
+    final entry = _cooldowns[account];
+    if (entry == null) return const VerificationCodeState();
+    final left = entry.end.difference(now()).inMicroseconds;
+    if (left <= 0) return const VerificationCodeState();
+    return VerificationCodeState(
+      secondsRemaining: (left / tick.inMicroseconds).ceil(),
+      errorMessage: entry.limited ? '操作过于频繁，请稍后重试' : null,
+    );
+  }
+
+  void dispose() {
+    _cleanup?.cancel();
+    _cleanup = null;
+  }
+}
+
+final verificationHistoryProvider =
+    Provider.family<VerificationHistory, VerificationCodePurpose>((
+      ref,
+      purpose,
+    ) {
+      final history = VerificationHistory();
+      ref.onDispose(history.dispose);
+      return history;
+    });
+
 class VerificationCodeController extends StateNotifier<VerificationCodeState> {
   VerificationCodeController(
     this._repository,
     this._purpose, {
     this.cooldownSeconds = 60,
     this.tickDuration = const Duration(seconds: 1),
-  }) : super(const VerificationCodeState());
+    VerificationHistory? history,
+  }) : _history = history ?? VerificationHistory(),
+       _ownsHistory = history == null,
+       super(const VerificationCodeState());
+
+  final VerificationHistory _history;
+  final bool _ownsHistory;
+  AuthAccount? _selected;
 
   final AuthRepository _repository;
   final VerificationCodePurpose _purpose;
@@ -159,26 +218,29 @@ class VerificationCodeController extends StateNotifier<VerificationCodeState> {
   final Duration tickDuration;
   Timer? _timer;
   bool get blocked => state.isSending || state.isCoolingDown;
-  final _destinations = <AuthAccount>{};
-  bool wasSentTo(AuthAccount account) => _destinations.contains(account);
-  final _deadlines = <AuthAccount, DateTime>{};
+  bool wasSentTo(AuthAccount account) => _history.wasSentTo(account);
+
   void select(AuthAccount account) {
+    _selected = account;
     _timer?.cancel();
-    final left =
-        _deadlines[account]?.difference(DateTime.now()).inMilliseconds ?? 0;
-    state = VerificationCodeState(
-      secondsRemaining: left > 0
-          ? (left / tickDuration.inMilliseconds).ceil()
-          : 0,
-    );
-    if (left > 0) _startTimer();
+    state = _history.status(account, tickDuration);
+    if (state.isCoolingDown) _startTimer();
+  }
+
+  void refresh() {
+    final account = _selected;
+    if (account == null || !state.isCoolingDown) return;
+    state = _history.status(account, tickDuration);
+    if (!state.isCoolingDown) _timer?.cancel();
   }
 
   Future<bool> send({
     required AuthAccount account,
     CaptchaToken? captchaToken,
   }) async {
-    if (state.isSending || state.isCoolingDown) {
+    if (state.isSending) return false;
+    if (_selected != account) select(account);
+    if (state.isCoolingDown) {
       return false;
     }
     state = const VerificationCodeState(isSending: true);
@@ -195,19 +257,27 @@ class VerificationCodeController extends StateNotifier<VerificationCodeState> {
             captchaToken: captchaToken,
           );
       }
-      if (!mounted) {
-        return false;
-      }
-      _destinations.add(account);
-      _deadlines[account] = DateTime.now().add(tickDuration * cooldownSeconds);
-      state = VerificationCodeState(secondsRemaining: cooldownSeconds);
-      _startTimer();
+      if (!mounted) return false;
+      _history.record(account, tickDuration * cooldownSeconds, sent: true);
+      if (_selected != account) return false;
+      select(account);
       return true;
     } on Object catch (error) {
       if (mounted) {
-        state = VerificationCodeState(
-          errorMessage: AuthErrorMessages.from(error, phone: account.phone),
-        );
+        final limited =
+            error is AppFailure &&
+            (error.businessCode == 429 || error.httpStatus == 429);
+        if (limited) {
+          _history.record(account, tickDuration * cooldownSeconds, sent: false);
+        }
+        if (_selected != account) return false;
+        if (limited) {
+          select(account);
+        } else {
+          state = VerificationCodeState(
+            errorMessage: AuthErrorMessages.from(error, phone: account.phone),
+          );
+        }
       }
       return false;
     }
@@ -215,24 +285,13 @@ class VerificationCodeController extends StateNotifier<VerificationCodeState> {
 
   void _startTimer() {
     _timer?.cancel();
-    _timer = Timer.periodic(tickDuration, (timer) {
-      if (!mounted) {
-        timer.cancel();
-        return;
-      }
-      final next = state.secondsRemaining - 1;
-      if (next <= 0) {
-        timer.cancel();
-        state = const VerificationCodeState();
-      } else {
-        state = VerificationCodeState(secondsRemaining: next);
-      }
-    });
+    _timer = Timer.periodic(tickDuration, (_) => refresh());
   }
 
   @override
   void dispose() {
     _timer?.cancel();
+    if (_ownsHistory) _history.dispose();
     super.dispose();
   }
 }
@@ -271,8 +330,12 @@ final verificationCodeControllerProvider = StateNotifierProvider.autoDispose
       VerificationCodeState,
       VerificationCodePurpose
     >((ref, purpose) {
-      return VerificationCodeController(
+      final controller = VerificationCodeController(
         ref.watch(authRepositoryProvider),
         purpose,
+        history: ref.watch(verificationHistoryProvider(purpose)),
       );
+      final lifecycle = AppLifecycleListener(onResume: controller.refresh);
+      ref.onDispose(lifecycle.dispose);
+      return controller;
     });
