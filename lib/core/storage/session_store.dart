@@ -46,9 +46,13 @@ class SecureSessionStore implements SessionStore {
 
   @override
   Future<void> write(SessionCredentials credentials) async {
-    await _storage.write(key: _historyKey, value: '1');
     await _storage.write(key: _tokenKey, value: credentials.token);
     await _storage.write(key: _userIdKey, value: credentials.userId);
+    try {
+      await _storage.write(key: _historyKey, value: '1');
+    } on Object {
+      // Remembering the preferred tab must not invalidate a completed sign-in.
+    }
   }
 
   @override

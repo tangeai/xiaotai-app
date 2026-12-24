@@ -25,7 +25,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   final _accountController = TextEditingController();
   final _passwordController = TextEditingController();
   var _isVerifying = false;
-  var _agreedToLegal = true;
+  var _agreedToLegal = false;
 
   bool _phone = false;
   AuthAccount get _account =>
@@ -53,7 +53,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   Future<void> _submit() async {
     if (_isVerifying || ref.read(loginControllerProvider).isLoading) return;
     if (!_agreedToLegal) {
-      AppSnackbar.showError(context, '请先同意隐私政策和用户服务协议');
+      AppSnackbar.showError(context, '请先阅读并同意用户协议和隐私政策');
       return;
     }
     final validationError =
@@ -166,9 +166,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                 label: '登录',
                 loadingLabel: _isVerifying ? '验证中...' : '登录中...',
                 isLoading: isBusy,
-                onPressed: captchaConfig.hasValue && _agreedToLegal
-                    ? _submit
-                    : null,
+                onPressed: captchaConfig.hasValue ? _submit : null,
               ),
             ],
           ),

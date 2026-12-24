@@ -168,6 +168,8 @@ void main() {
     }
 
     await tap('注册');
+    await tester.tap(find.text('我已阅读并同意'));
+    await tester.pumpAndSettle();
     await tap('用手机号');
     await enter('大陆手机号', '13800138000');
     await tap('发送验证码');
@@ -283,6 +285,8 @@ void main() {
 
         Future<void> open(bool recovery, {bool initial = false}) async {
           await tap(recovery ? '忘记密码？' : '注册');
+          if (!recovery) await tester.tap(find.text('我已阅读并同意'));
+          await tester.pumpAndSettle();
           if (phone) await tap('用手机号');
           await enter(
             phone ? '大陆手机号' : '邮箱',
@@ -424,6 +428,8 @@ void main() {
       isNull,
     );
 
+    await tester.tap(find.text('我已阅读并同意'));
+    await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, '登录'));
     await tester.pump();
     expect(find.text('请输入正确的邮箱地址'), findsOneWidget);
@@ -532,6 +538,8 @@ void main() {
       find.widgetWithText(TextFormField, '密码'),
       'password',
     );
+    await tester.tap(find.text('我已阅读并同意'));
+    await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, '登录'));
     await tester.pumpAndSettle();
 
@@ -580,6 +588,8 @@ void main() {
       find.widgetWithText(TextFormField, '密码'),
       'password',
     );
+    await tester.tap(find.text('我已阅读并同意'));
+    await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, '登录'));
     await tester.pumpAndSettle();
 

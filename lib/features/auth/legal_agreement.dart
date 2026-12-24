@@ -27,21 +27,24 @@ class AuthAgreementConsent extends StatelessWidget {
           child: Wrap(
             crossAxisAlignment: WrapCrossAlignment.center,
             children: <Widget>[
-              const Text(
-                '我已阅读并同意',
-                style: TextStyle(fontSize: 12, color: AppColors.muted),
+              InkWell(
+                onTap: () => onChanged(!value),
+                child: const Text(
+                  '我已阅读并同意',
+                  style: TextStyle(fontSize: 12, color: AppColors.muted),
+                ),
               ),
               AgreementLink(
-                label: '隐私政策',
-                assetPath: 'assets/legal/privacy_policy_v1.md',
+                label: '《用户协议》',
+                assetPath: 'assets/legal/terms_of_service_v1.md',
               ),
               const Text(
                 '和',
                 style: TextStyle(fontSize: 12, color: AppColors.muted),
               ),
               AgreementLink(
-                label: '用户服务协议',
-                assetPath: 'assets/legal/terms_of_service_v1.md',
+                label: '《隐私政策》',
+                assetPath: 'assets/legal/privacy_policy_v1.md',
               ),
             ],
           ),

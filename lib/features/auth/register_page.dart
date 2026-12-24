@@ -42,7 +42,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage>
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
   var _isVerifyingCode = false;
-  var _agreedToLegal = true;
+  var _agreedToLegal = false;
 
   bool _phone = false;
   AuthAccount get _account =>
@@ -90,7 +90,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage>
   Future<void> _sendCode() async {
     if (_isVerifyingCode || _codes.blocked) return;
     if (!_agreedToLegal) {
-      AppSnackbar.showError(context, '请先同意隐私政策和用户服务协议');
+      AppSnackbar.showError(context, '请先阅读并同意用户协议和隐私政策');
       return;
     }
     final validationError = AuthValidators.account(_account);
@@ -140,7 +140,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage>
 
   Future<void> _submit() async {
     if (!_agreedToLegal) {
-      AppSnackbar.showError(context, '请先同意隐私政策和用户服务协议');
+      AppSnackbar.showError(context, '请先阅读并同意用户协议和隐私政策');
       return;
     }
     if (_checking ||
@@ -331,7 +331,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage>
                   isSuccess: true,
                 ),
               ],
-              if (accountStage)
+              if (_grant == null)
                 AuthAgreementConsent(
                   value: _agreedToLegal,
                   onChanged: (value) => setState(() => _agreedToLegal = value),
@@ -350,9 +350,8 @@ class _RegisterPageState extends ConsumerState<RegisterPage>
                     : '注册中…',
                 isLoading: isBusy,
                 onPressed:
-                    !_agreedToLegal ||
-                        accountStage &&
-                            (!captchaConfig.hasValue || codeState.isCoolingDown)
+                    accountStage &&
+                        (!captchaConfig.hasValue || codeState.isCoolingDown)
                     ? null
                     : accountStage
                     ? _sendCode
