@@ -35,8 +35,8 @@ class Distribution(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
         self.old = dict(buildKey="old", buildType=2, buildIdentifier=p.APP,
-                        buildVersion="1.0.0", buildVersionNo="1", buildShortcutUrl=p.SHORT)
-        self.new = dict(self.old, buildKey="new", buildVersionNo="2")
+                        buildVersion="1.0.0", buildVersionNo="2", buildShortcutUrl=p.SHORT)
+        self.new = dict(self.old, buildKey="new", buildVersionNo="3")
         self.upload = patch.object(p, "upload").start()
         self.api = patch.object(p, "api").start()
         self.addCleanup(patch.stopall)
@@ -44,7 +44,7 @@ class Distribution(unittest.TestCase):
     def send(self, *responses):
         self.api.side_effect = [{"code": r} if isinstance(r, int) else {"code": 0, "data": r}
                                 for r in responses]
-        p.publish(Path("fixture"), ("1.0.0", 2), "2", "notes")
+        p.publish(Path("fixture"), ("1.0.0", 3), "2", "notes")
 
     @patch("pgyer.time.sleep")
     def test_success(self, sleep):
@@ -83,23 +83,23 @@ class Distribution(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, ANDROID_HOME=d, JAVA_HOME=d):
             (Path(d) / "build-tools/35.0.0").mkdir(parents=True)
             cert = "Signer #1 certificate SHA-256 digest: " + "a"*64
-            info = f"package: name='{p.APP}' versionCode='2' versionName='1.0.0'"
+            info = f"package: name='{p.APP}' versionCode='3' versionName='1.0.0'"
             v2 = "V2 Signer: certificate SHA-256 digest: " + "a"*64
             for valid in (cert, v2):
                 with patch("pgyer.subprocess.run") as run:
                     run.side_effect = [subprocess.CompletedProcess([], 0, s) for s in (valid, info)]
-                    p.verify("fixture", ("1.0.0", 2), "a"*64)
+                    p.verify("fixture", ("1.0.0", 3), "a"*64)
             for invalid in (v2[:-1]+"b", v2[:-1], v2.replace("V2", "Unknown"),
                             v2+"\n"+cert, v2+"\nCN=Android Debug"):
                 with patch("pgyer.subprocess.run") as run, self.assertRaises(p.Stop):
                     run.return_value = subprocess.CompletedProcess([], 0, invalid)
-                    p.verify("fixture", ("1.0.0", 2), "a"*64)
+                    p.verify("fixture", ("1.0.0", 3), "a"*64)
             for bad_cert, bad_info in [(cert+"\nCN=Android Debug", info), ("", info),
                                        (cert, info+"\napplication-debuggable"),
                                        (cert, info.replace(p.APP, "other"))]:
                 with patch("pgyer.subprocess.run") as run, self.assertRaises(p.Stop):
                     run.side_effect = [subprocess.CompletedProcess([], 0, s) for s in (bad_cert, bad_info)]
-                    p.verify("fixture", ("1.0.0", 2), "a"*64)
+                    p.verify("fixture", ("1.0.0", 3), "a"*64)
 
     def test_android_only(self):
         workflow = Path(".github/workflows/mobile.yml").read_text()

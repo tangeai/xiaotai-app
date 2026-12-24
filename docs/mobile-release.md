@@ -1,6 +1,12 @@
 # 双端打包
 
-进入 [Actions → Mobile packages](https://github.com/tangeai/xiaotai-app/actions/workflows/mobile.yml)，选 main，点击 Run workflow。默认只做测试包，勾选 sign 才尝试正式签名。推送 v* 标签自动尝试签名，标签提交须已合入 main，名称须匹配 pubspec.yaml 的版本，例如 1.0.0+2 对应 v1.0.0 或 v1.0.0+2。发版前先递增构建号。
+## 1.0.0+3 蒲公英更新说明
+
+新增中国大陆手机号注册、密码登录和找回密码，保留邮箱功能。注册时先验证账号再设置密码。英文界面仅开放邮箱注册，已有手机号账号仍可登录。易盾无感验证通过时不弹窗。
+
+## 打包流程
+
+进入 [Actions → Mobile packages](https://github.com/tangeai/xiaotai-app/actions/workflows/mobile.yml)，选 main，点击 Run workflow。默认只做测试包，勾选 sign 才尝试正式签名。推送 v* 标签自动尝试签名，标签提交须已合入 main，名称须匹配 pubspec.yaml 的版本，例如 1.0.0+3 对应 v1.0.0 或 v1.0.0+3。发版前先递增构建号。
 
 登录 GitHub，在运行详情的 Artifacts 中按版本和平台下载，保留 14 天。两端独立执行。流程不创建 Release，也不上架。公开仓库的产物可被外部用户下载，请勿打入私密数据。
 
