@@ -9,6 +9,20 @@ import 'package:thingconnect/core/network/service_kind.dart';
 import '../../helpers/stub_http_client_adapter.dart';
 
 void main() {
+  test('HTTP 429 without a business envelope retains the rate limit', () async {
+    final dio = Dio(BaseOptions(baseUrl: 'https://example.invalid'))
+      ..httpClientAdapter = StubHttpClientAdapter(
+        (_) => (statusCode: 429, body: null),
+      );
+    await expectLater(
+      ApiClient(dio).post<Object?>(
+        '/v1/user/send-code',
+        serviceKind: ServiceKind.user,
+        decode: (json) => json,
+      ),
+      throwsA(isA<AppFailure>().having((e) => e.httpStatus, 'httpStatus', 429)),
+    );
+  });
   test('preserves envelope metadata for successful responses', () async {
     final dio = Dio(BaseOptions(baseUrl: 'https://example.com'))
       ..httpClientAdapter = StubHttpClientAdapter(

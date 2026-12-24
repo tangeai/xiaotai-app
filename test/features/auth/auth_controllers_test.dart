@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:thingconnect/core/network/api_failure.dart';
@@ -162,4 +163,61 @@ void main() {
     expect(await store.read(), isNull);
     controller.dispose();
   });
+
+  test(
+    'limits are scoped and expire by deadline, network failures allow retry',
+    () async {
+      var now = DateTime.utc(2026);
+      final history = VerificationHistory(now: () => now);
+      addTearDown(history.dispose);
+      final c = VerificationCodeController(
+        repository,
+        VerificationCodePurpose.registration,
+        history: history,
+      );
+      addTearDown(c.dispose);
+      final account = authAccount(phone: false, input: ' User@Example.org ');
+      expect(account.value, 'user@example.org');
+      final gate = Completer<void>();
+      var calls = 0;
+      when(() => repository.sendRegistrationCode(account: account)).thenAnswer((
+        _,
+      ) async {
+        if (++calls == 1) {
+          await gate.future;
+          throw const AppFailure(kind: FailureKind.network, message: 'offline');
+        }
+        if (calls == 2) {
+          throw AppFailure.business(
+            code: 429,
+            message: 'limited',
+            serviceKind: ServiceKind.user,
+          );
+        }
+      });
+      final pending = c.send(account: account);
+      expect(await c.send(account: account), isFalse);
+      gate.complete();
+      expect(await pending, isFalse);
+      expect(c.blocked, isFalse);
+      expect(await c.send(account: account), isFalse);
+      expect(c.wasSentTo(account), isFalse);
+      expect(c.state.secondsRemaining, 60);
+      expect(await c.send(account: account), isFalse);
+      c.select((phone: false, value: 'other@example.org'));
+      expect(c.blocked, isFalse);
+      now = now.add(const Duration(seconds: 44));
+      c.select(authAccount(phone: false, input: 'user@example.org'));
+      expect(c.state.secondsRemaining, 16);
+      expect(c.state.errorMessage, contains('频繁'));
+      now = now.add(const Duration(seconds: 20));
+      c.refresh();
+      expect(c.blocked, isFalse);
+      expect(await c.send(account: account), isTrue);
+      expect(c.wasSentTo(account), isTrue);
+      now = now.add(const Duration(minutes: 16));
+      expect(c.wasSentTo(account), isFalse);
+      expect(calls, 3);
+    },
+  );
 }

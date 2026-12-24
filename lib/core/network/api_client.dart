@@ -6,7 +6,6 @@ import 'package:thingconnect/core/network/api_failure.dart';
 import 'package:thingconnect/core/network/auth_interceptor.dart';
 import 'package:thingconnect/core/network/safe_http_log_interceptor.dart';
 import 'package:thingconnect/core/network/service_kind.dart';
-import 'package:thingconnect/core/storage/session_store.dart';
 import 'package:thingconnect/features/auth/session_controller.dart';
 
 class ApiClient {
@@ -126,6 +125,14 @@ class ApiClient {
         ),
       );
       final raw = response.data;
+      if (response.statusCode == 429 && raw is! Map) {
+        throw AppFailure.business(
+          code: 429,
+          message: '操作过于频繁，请稍后重试',
+          serviceKind: serviceKind,
+          httpStatus: 429,
+        );
+      }
       if (raw is! Map) {
         throw const AppFailure(kind: FailureKind.parsing, message: '服务响应格式错误');
       }
@@ -180,7 +187,6 @@ class ApiClient {
 
 final dioProvider = Provider<Dio>((ref) {
   final config = ref.watch(appConfigProvider);
-  final store = ref.watch(sessionStoreProvider);
   final dio = Dio(
     BaseOptions(
       baseUrl: config.apiBaseUri.toString(),
@@ -191,11 +197,7 @@ final dioProvider = Provider<Dio>((ref) {
     ),
   );
   dio.interceptors.add(
-    AuthInterceptor(
-      sessionStore: store,
-      onUnauthorized: () =>
-          ref.read(sessionControllerProvider.notifier).handleUnauthorized(),
-    ),
+    AuthInterceptor(ref.watch(sessionControllerProvider.notifier)),
   );
   if (config.httpLogEnabled) {
     dio.interceptors.add(SafeHttpLogInterceptor());

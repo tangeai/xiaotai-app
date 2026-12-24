@@ -27,13 +27,32 @@ void main() {
     final clearCountBeforeUnauthorized = store.clearCount;
 
     await Future.wait<void>(<Future<void>>[
-      controller.handleUnauthorized(),
-      controller.handleUnauthorized(),
-      controller.handleUnauthorized(),
+      controller.handleUnauthorized(controller.authorization.generation),
+      controller.handleUnauthorized(controller.authorization.generation),
+      controller.handleUnauthorized(controller.authorization.generation),
     ]);
 
     expect(store.clearCount, clearCountBeforeUnauthorized + 1);
     expect(controller.state.status, SessionStatus.unauthenticated);
     controller.dispose();
   });
+
+  test(
+    'queued expiry rechecks the session after a concurrent sign-in',
+    () async {
+      const credentials = SessionCredentials(token: 'same', userId: '1');
+      final store = InMemorySessionStore(credentials: credentials);
+      final controller = SessionController(store);
+      addTearDown(controller.dispose);
+      await controller.restore();
+      final old = controller.authorization.generation;
+      await Future.wait([
+        controller.completeSignIn(credentials),
+        controller.handleUnauthorized(old),
+        controller.handleUnauthorized(old),
+      ]);
+      expect(await store.read(), same(credentials));
+      expect(controller.state.status, SessionStatus.authenticated);
+    },
+  );
 }
