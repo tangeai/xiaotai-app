@@ -18,6 +18,7 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       String current = 'sound';
+      bool conflict = false;
       final requests = <RequestOptions>[];
       final schemes = [
         for (final i in [1, 2])
@@ -70,6 +71,7 @@ void main() {
                 'results': [
                   {
                     'name': '声音检测',
+                    'status': 'succeeded',
                     'result': {'alarm': true, 'summary': '检测到异常声音'},
                   },
                 ],
@@ -82,6 +84,7 @@ void main() {
                 'results': [
                   {
                     'name': 'AI 识图',
+                    'status': 'succeeded',
                     'result': {'summary': '书桌和台灯'},
                   },
                 ],
@@ -119,6 +122,7 @@ void main() {
                 'results': [
                   {
                     'name': '会议纪要',
+                    'status': 'succeeded',
                     'summary_stage': {
                       'status': 'succeeded',
                       'output_schema': {'mode': 'rich_doc', 'fields': []},
@@ -173,7 +177,11 @@ void main() {
           return (
             statusCode: 200,
             body: {
-              'code': o.path.endsWith('/claim') ? 40401 : 200,
+              'code': conflict && o.method == 'PUT'
+                  ? 40901
+                  : o.path.endsWith('/claim')
+                  ? 40401
+                  : 200,
               'msg': 'ok',
               'data': data,
             },
@@ -246,10 +254,17 @@ void main() {
       expect(requests.where((r) => r.method == 'DELETE'), isEmpty);
       await open(const RecognitionPage('DEMO', shared: false));
       await tap('排序');
-      await tester.tap(find.byTooltip('下移一位').first);
+      await tester.tap(find.byTooltip('调整顺序').first);
       await tester.pumpAndSettle();
-      await tap('保存设置');
+      await tap('下移一位');
       expect((requests.last.data as Map)['schemes'].first['scheme_id'], 's2');
+      await tap('完成');
+      await tester.scrollUntilVisible(
+        find.text('异常提醒'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
       await tap('异常提醒');
       await tap('10 分钟');
       await tap('保存间隔');
@@ -294,10 +309,29 @@ void main() {
       expect(find.text('AI 识图'), findsNothing);
       expect(find.text('异常提醒'), findsNothing);
       await tap('排序');
-      await tester.tap(find.byTooltip('下移一位').first);
+      await tester.tap(find.byTooltip('调整顺序').first);
       await tester.pumpAndSettle();
-      await tap('保存设置');
+      await tap('下移一位');
       expect((requests.last.data as Map)['schemes'].first['scheme_id'], 's2');
+      await tap('完成');
+      conflict = true;
+      await tester.tap(find.byType(SwitchListTile).first);
+      await tester.pumpAndSettle();
+      expect(find.text('载入最新设置'), findsOneWidget);
+      expect(
+        tester
+            .widget<SwitchListTile>(find.byType(SwitchListTile).first)
+            .onChanged,
+        isNull,
+      );
+      conflict = false;
+      await tap('载入最新设置');
+      expect(
+        tester
+            .widget<SwitchListTile>(find.byType(SwitchListTile).first)
+            .onChanged,
+        isNotNull,
+      );
       expect(
         summaryText(
           {

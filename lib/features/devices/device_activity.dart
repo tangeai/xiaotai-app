@@ -544,7 +544,9 @@ class _RecognitionState extends ConsumerState<RecognitionPage> {
     unawaited(update());
   }
 
-  Future<void> update({bool save = false}) async {
+  bool sorting = false;
+  Future<void> update({List<Json>? changes}) async {
+    final save = changes != null;
     if (busy || save && conflict) return;
     setState(() {
       busy = true;
@@ -555,7 +557,7 @@ class _RecognitionState extends ConsumerState<RecognitionPage> {
       final result = save
           ? await service.saveRecognition(
               widget.id,
-              selected,
+              changes,
               object(config!['policy'])['revision'] as int,
             )
           : await service.read(recognitionPath(widget.id));
@@ -566,14 +568,14 @@ class _RecognitionState extends ConsumerState<RecognitionPage> {
       selected = object(result['policy'])['enabled'] == true
           ? rows(result['schemes'] ?? [])
           : [];
-      if (save && mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('识别设置已保存')));
-      }
     } catch (e) {
       error = operationFailure(e);
       if (e is AppFailure && e.businessCode == 40901) conflict = true;
+      if (save && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(conflict ? '设备配置已更新，请载入最新设置。' : error!)),
+        );
+      }
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -611,6 +613,45 @@ class _RecognitionState extends ConsumerState<RecognitionPage> {
           pair.$1,
     ];
     final capabilities = object(config?['capabilities'] ?? {})['pipelines'];
+    void move(int from, int to) {
+      if (locked || from == to || to < 0 || to >= slots.length) return;
+      final order = [for (final slot in slots) selected[slot]];
+      order.insert(to, order.removeAt(from));
+      final next = List<Json>.of(selected);
+      for (final pair in slots.indexed) {
+        next[pair.$2] = order[pair.$1];
+      }
+      unawaited(update(changes: next));
+    }
+
+    Future<void> position(int index) async {
+      final previous = selected;
+      final delta = await showModalBottomSheet<int>(
+        context: context,
+        builder: (context) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final offset in [-1, 1])
+                if (index + offset >= 0 && index + offset < slots.length)
+                  ListTile(
+                    title: Text(offset < 0 ? '上移一位' : '下移一位'),
+                    onTap: () => Navigator.pop(context, offset),
+                  ),
+              ListTile(
+                title: const Text('取消'),
+                onTap: () => Navigator.pop(context),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (mounted && delta != null && identical(selected, previous)) {
+        move(index, index + delta);
+      }
+    }
+
+    final editing = sorting && slots.length > 1;
     return Scaffold(
       appBar: AppBar(
         title: const Text('AI 识别'),
@@ -624,17 +665,6 @@ class _RecognitionState extends ConsumerState<RecognitionPage> {
           ),
         ],
       ),
-      bottomNavigationBar: config != null && catalog.where(allowed).isNotEmpty
-          ? SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                child: FilledButton(
-                  onPressed: locked ? null : () => update(save: true),
-                  child: const Text('保存设置'),
-                ),
-              ),
-            )
-          : null,
       body: ListView(
         padding: const EdgeInsets.all(14),
         children: [
@@ -644,15 +674,10 @@ class _RecognitionState extends ConsumerState<RecognitionPage> {
               title: Text(error!),
               trailing: TextButton(
                 onPressed: busy ? null : update,
-                child: const Text('重新加载'),
+                child: Text(conflict ? '载入最新设置' : '重新加载'),
               ),
             ),
           if (config != null) ...[
-            Text(
-              '本月已用 ${usage['used'] ?? 0} / ${policy['monthly_limit'] ?? '—'} 次',
-            ),
-            if (!guest) ReminderSettings(device: widget.id),
-            const Text('按勾选顺序识别，最多 8 项。全部取消并保存可关闭识别。'),
             for (final group in groups.entries)
               if (catalog.where(allowed).any((e) => pipelineOf(e) == group.key))
                 Card(
@@ -669,77 +694,126 @@ class _RecognitionState extends ConsumerState<RecognitionPage> {
                               capabilities.contains(group.key)))
                         Text('当前设备固件暂未声明${group.value}能力，完成能力协商后即可使用。'),
                       if (slots.length > 1 && group.key == 'audio_direct')
-                        ExpansionTile(
-                          title: const Text('排序'),
-                          children: [
-                            for (final pair
-                                in slots.map((i) => selected[i]).indexed)
-                              ListTile(
-                                title: Text(
-                                  '${pair.$1 + 1}. ${pair.$2['name'] ?? pair.$2['scheme_id']}',
-                                ),
-                                trailing: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    for (final delta in [-1, 1])
-                                      IconButton(
-                                        tooltip: delta < 0 ? '上移一位' : '下移一位',
-                                        icon: Icon(
-                                          delta < 0
-                                              ? Icons.arrow_upward
-                                              : Icons.arrow_downward,
-                                        ),
-                                        onPressed:
-                                            locked ||
-                                                pair.$1 + delta < 0 ||
-                                                pair.$1 + delta >= slots.length
-                                            ? null
-                                            : () => setState(() {
-                                                final a = slots[pair.$1],
-                                                    b = slots[pair.$1 + delta];
-                                                final previous = selected[a];
-                                                selected[a] = selected[b];
-                                                selected[b] = previous;
-                                              }),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                          ],
+                        TextButton(
+                          onPressed: locked
+                              ? null
+                              : () => setState(() => sorting = !sorting),
+                          child: Text(editing ? '完成' : '排序'),
                         ),
-                      for (final item
-                          in catalog
-                              .where(allowed)
-                              .where((e) => pipelineOf(e) == group.key))
-                        Builder(
-                          builder: (context) {
-                            final i = selected.indexWhere(
-                              (x) => x['scheme_id'] == item['scheme_id'],
-                            );
-                            return SwitchListTile(
-                              value: i >= 0,
+                      if (editing && group.key == 'audio_direct') ...[
+                        const Text('拖动右侧图标或点击调整顺序'),
+                        ReorderableListView.builder(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          buildDefaultDragHandles: false,
+                          itemCount: slots.length,
+                          onReorder: (from, to) =>
+                              move(from, to > from ? to - 1 : to),
+                          itemBuilder: (context, index) {
+                            final entry = selected[slots[index]];
+                            return ListTile(
+                              key: ValueKey(entry['scheme_id']),
                               title: Text(
-                                '${i < 0 ? '' : '${i + 1}. '}${item['name']}',
+                                '${index + 1}. ${entry['name'] ?? entry['scheme_id']}',
                               ),
-                              subtitle: item['description'] == null
-                                  ? null
-                                  : Text('${item['description']}'),
-                              onChanged: locked || i < 0 && selected.length >= 8
-                                  ? null
-                                  : (value) => setState(() {
-                                      if (i < 0) {
-                                        selected.add(item);
-                                      } else {
-                                        selected.removeAt(i);
-                                      }
-                                    }),
+                              trailing: ReorderableDragStartListener(
+                                index: index,
+                                enabled: !locked,
+                                child: IconButton(
+                                  tooltip: '调整顺序',
+                                  onPressed: locked
+                                      ? null
+                                      : () => position(index),
+                                  icon: const Icon(Icons.drag_handle),
+                                ),
+                              ),
                             );
                           },
                         ),
+                      ] else
+                        for (final item
+                            in catalog
+                                .where(allowed)
+                                .where((e) => pipelineOf(e) == group.key))
+                          Builder(
+                            builder: (context) {
+                              final i = selected.indexWhere(
+                                (x) => x['scheme_id'] == item['scheme_id'],
+                              );
+                              return SwitchListTile(
+                                value: i >= 0,
+                                title: Text(
+                                  '${i < 0 ? '' : '${i + 1}. '}${item['name']}',
+                                ),
+                                subtitle: Text(
+                                  [
+                                    if (item['output_mode']
+                                        case final String output)
+                                      const {
+                                            'text': '文字',
+                                            'audio': '语音',
+                                            'text_audio': '文字＋语音',
+                                          }[output] ??
+                                          output,
+                                    if (item['description'] != null)
+                                      item['description'],
+                                    if (item['retention'] case {
+                                      'media_days': final int days,
+                                    })
+                                      days == 0
+                                          ? (group.key == 'image_batch_llm'
+                                                ? '原图识别后即删'
+                                                : '原声转写后即删')
+                                          : '留存 $days 天',
+                                  ].join(' · '),
+                                ),
+                                onChanged:
+                                    locked || i < 0 && selected.length >= 8
+                                    ? null
+                                    : (_) {
+                                        final next = List<Json>.of(selected);
+                                        if (i < 0) {
+                                          next.add(item);
+                                        } else {
+                                          next.removeAt(i);
+                                        }
+                                        unawaited(update(changes: next));
+                                      },
+                              );
+                            },
+                          ),
                     ],
                   ),
                 ),
-            if (catalog.where(allowed).isEmpty) const Text('暂无可用识别类型'),
+            if (catalog.where(allowed).isEmpty)
+              const Text('暂无可用识别类型')
+            else
+              Text(
+                selected.length >= 8
+                    ? '已达上限 8 项，关闭其他类型后可继续开启'
+                    : '开启任一类型即可识别，全部关闭即停止。修改后自动保存。',
+              ),
+            if (!guest) ReminderSettings(device: widget.id),
+            ListTile(
+              title: const Text('本月识别用量'),
+              subtitle: Text(
+                "${usage['used'] ?? 0} / ${policy['monthly_limit'] ?? '—'} 次",
+              ),
+            ),
+            if (!guest)
+              ListTile(
+                title: const Text('会议录音累计时长'),
+                subtitle: Text(
+                  "${usage['audio_seconds'] ?? 0} / ${policy['monthly_audio_seconds'] ?? 36000} 秒",
+                ),
+              ),
+            ListTile(
+              title: const Text('本月识图张数'),
+              subtitle: Text(
+                "${usage['image_count'] ?? 0} / ${policy['monthly_image_limit'] ?? 300} 张",
+              ),
+            ),
+            const Text('每执行一个识别类型计一次，按 UTC 自然月统计。'),
           ],
         ],
       ),
