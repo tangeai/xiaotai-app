@@ -1,16 +1,15 @@
 # ThingConnect Flutter 发布检查表
 
-> 当前候选版本：`1.0.0+1`
->
 > 发布目标：Android API 24+ / iOS 13.0+
 
 ## 1. 发布身份
 
 | 项目 | 固定值 |
 |---|---|
-| App 版本 | `1.0.0+1` |
-| Android applicationId | `com.tangeai.thingconnect` |
-| iOS Bundle ID | `com.tangeai.thingconnect` |
+| App 版本 | `1.0.0+4` |
+| Android applicationId | `chat.xiaotai.app` |
+| iOS Bundle ID | `chat.xiaotai.app` |
+| iOS 桌面显示名 | 探鸽小钛 |
 | Flutter | `3.41.6` |
 | Dart | `3.11.4` |
 | TiRTC Flutter SDK | `2.5.0` |
@@ -61,15 +60,16 @@ flutter test integration_test/core_flow_test.dart
 1. 从 `android/key.properties.example` 创建本地 `android/key.properties`，填入正式 keystore 信息。
 2. keystore、`key.properties` 和密码不得提交到 Git，由发布负责人或 CI Secret 管理。
 3. 执行 `flutter build appbundle --release`，确认 Gradle 使用 `release` 签名而不是 Debug 证书。
-4. 核对 `versionCode`、`versionName`、API 24、麦克风权限和目标 ABI。
-5. 用与线上一致的签名证书完成覆盖安装和升级验证。
+4. 核对 `versionCode`、`versionName`、API 24、麦克风与扫码相机权限和目标 ABI。
+5. 首次分发验证新包独立安装、与旧包并存及重新登录。后续仅对同包名、同签名的版本验证覆盖升级。
+6. 按[蒲公英分发说明](mobile-release.md)核对新应用目标和正式签名指纹。新目标未核实前禁止上传，不使用旧版直传脚本。
 
 未提供 `key.properties` 时，工程只产出未签名 Release 编译候选包，不得直接发布。
 
 ## 5. iOS 签名发布
 
 1. 在 `ios/Runner.xcworkspace` 配置正式 Team、Bundle ID 和 Provisioning Profile。
-2. 核对 `1.0.0(1)`、iOS 13.0 和麦克风用途文案。
+2. 核对版本号与构建号是否匹配上表，检查 iOS 13.0 部署目标及麦克风、扫码相机用途文案。
 3. 使用 Generic iOS Device 执行 Archive，完成 Validate App。
 4. 在真机上验证首次安装、覆盖升级、麦克风授权和后台返回。
 

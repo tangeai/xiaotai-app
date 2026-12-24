@@ -1,4 +1,4 @@
-package com.tangeai.thingconnect
+package chat.xiaotai.app
 
 import io.flutter.embedding.android.FlutterActivity
 

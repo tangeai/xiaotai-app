@@ -85,6 +85,7 @@ final class ReleaseChecker {
   }) : _projectRoot = projectRoot.absolute,
        _androidDependencyReport = androidDependencyReport;
 
+  static const _appId = 'chat.xiaotai.app';
   final Directory _projectRoot;
   final File? _androidDependencyReport;
   final _failures = <String>[];
@@ -213,6 +214,7 @@ final class ReleaseChecker {
     }
 
     _checkReleaseChecklist(
+      appVersion: appVersion,
       flutterVersion: flutterVersion,
       androidNativeVersion: androidNativeVersion,
       iosNativeVersion: iosNativeVersion,
@@ -234,8 +236,8 @@ final class ReleaseChecker {
     if (iosNativeVersion != null) {
       _facts['tirtc_ios_native'] = iosNativeVersion;
     }
-    _facts['android_application_id'] = 'com.tangeai.thingconnect';
-    _facts['ios_bundle_id'] = 'com.tangeai.thingconnect';
+    _facts['android_application_id'] = _appId;
+    _facts['ios_bundle_id'] = _appId;
 
     return ReleaseCheckResult(
       failures: List<String>.unmodifiable(_failures),
@@ -301,11 +303,24 @@ final class ReleaseChecker {
   }
 
   void _checkReleaseChecklist({
+    required String? appVersion,
     required String? flutterVersion,
     required String? androidNativeVersion,
     required String? iosNativeVersion,
   }) {
     final checklist = _read('docs/release-checklist.md');
+    final identities = {
+      'App 版本': ?appVersion,
+      'Android applicationId': _appId,
+      'iOS Bundle ID': _appId,
+    };
+    for (final entry in identities.entries) {
+      _requireEqual(
+        owner: 'Release checklist ${entry.key}',
+        expected: entry.value,
+        actual: _markdownTableValue(checklist, entry.key) ?? 'missing',
+      );
+    }
     final declaredFlutter = _markdownTableValue(checklist, 'TiRTC Flutter SDK');
     final declaredAndroid = _markdownTableValue(
       checklist,
@@ -435,7 +450,11 @@ final class ReleaseChecker {
 
     final androidBuild = _read('android/app/build.gradle.kts');
     _require(
-      androidBuild.contains('applicationId = "com.tangeai.thingconnect"'),
+      androidBuild.contains('namespace = "$_appId"'),
+      'Android namespace must match the application ID.',
+    );
+    _require(
+      androidBuild.contains('applicationId = "$_appId"'),
       'Android applicationId is not the expected release identifier.',
     );
     _require(

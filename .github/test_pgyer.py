@@ -34,6 +34,8 @@ class Distribution(unittest.TestCase):
         env = patch.dict(os.environ, PGYER_APP_KEY="fixture", PGYER_INSTALL_PASSWORD="fixture")
         env.start()
         self.addCleanup(env.stop)
+        patch.object(p, "SHORT", "newApp").start()
+        patch.object(p, "APP_KEY_SHA256", p.hashlib.sha256(b"fixture").hexdigest()).start()
         self.old = dict(buildKey="old", buildType=2, buildIdentifier=p.APP,
                         buildVersion="1.0.0", buildVersionNo="3", buildShortcutUrl=p.SHORT)
         self.new = dict(self.old, buildKey="new", buildVersionNo="4")
@@ -79,6 +81,20 @@ class Distribution(unittest.TestCase):
             self.send(self.old, self.old, {"key": "k"})
         self.upload.assert_called_once()
 
+    def test_unverified_target(self):
+        for field, value in [("SHORT", ""), ("SHORT", "xiaotaichat"),
+                             ("APP_KEY_SHA256", ""), ("APP_KEY_SHA256", "0"*64)]:
+            with patch.object(p, field, value), self.assertRaises(p.Stop):
+                self.send()
+        self.api.assert_not_called()
+        self.upload.assert_not_called()
+
+    def test_legacy_application(self):
+        legacy = dict(self.old, buildIdentifier="com.tangeai.thingconnect")
+        with self.assertRaises(p.Stop):
+            self.send(legacy, legacy)
+        self.upload.assert_not_called()
+
     def test_signature_and_manifest(self):
         with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, ANDROID_HOME=d, JAVA_HOME=d):
             (Path(d) / "build-tools/35.0.0").mkdir(parents=True)
@@ -96,7 +112,7 @@ class Distribution(unittest.TestCase):
                     p.verify("fixture", ("1.0.0", 4), "a"*64)
             for bad_cert, bad_info in [(cert+"\nCN=Android Debug", info), ("", info),
                                        (cert, info+"\napplication-debuggable"),
-                                       (cert, info.replace(p.APP, "other"))]:
+                                       (cert, info.replace(p.APP, "com.tangeai.thingconnect"))]:
                 with patch("pgyer.subprocess.run") as run, self.assertRaises(p.Stop):
                     run.side_effect = [subprocess.CompletedProcess([], 0, s) for s in (bad_cert, bad_info)]
                     p.verify("fixture", ("1.0.0", 4), "a"*64)

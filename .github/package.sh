@@ -22,6 +22,7 @@ if [[ "$1" == android ]]; then
     [[ -n "$TIRTC_MAVEN_USERNAME" && -n "$TIRTC_MAVEN_PASSWORD" ]] || fail "TiRTC Maven 用户名和密码必须成对配置"
   fi
 else
+  python3 .github/check_ios.py
   fields=(CERT CERT_PASSWORD PROFILE)
 fi
 count=0
@@ -33,10 +34,12 @@ if [[ "$SIGN" != true || $count == 0 ]]; then
   if [[ "$1" == android ]]; then
     echo KIND=debug-test >> "$GITHUB_ENV"
     flutter build apk --debug || fail "测试 APK 构建失败，若 Maven 返回 401/403 请检查 TIRTC_MAVEN_*"
+    python3 .github/check_android.py build/app/outputs/flutter-apk/app-debug.apk
     cp build/app/outputs/flutter-apk/app-debug.apk "dist/$NAME-debug-test.apk"
   else
     echo KIND=unsigned-test >> "$GITHUB_ENV"
     flutter build ios --release --no-codesign
+    python3 .github/check_ios.py build/ios/iphoneos/Runner.app
     ditto -c -k --keepParent build/ios/iphoneos/Runner.app "dist/$NAME-unsigned-test.app.zip"
   fi
   exit 0
@@ -56,6 +59,7 @@ with open('android/key.properties', 'x') as f:
 PY
   unset STORE STORE_PASSWORD KEY_ALIAS KEY_PASSWORD
   flutter build apk --release || fail "正式 APK 失败，请检查密钥库、别名、密码及 Maven 权限"
+  python3 .github/check_android.py build/app/outputs/flutter-apk/app-release.apk
   flutter build appbundle --release
   apk=build/app/outputs/flutter-apk/app-release.apk
   aab=build/app/outputs/bundle/release/app-release.aab
@@ -73,9 +77,9 @@ else
   read_profile() { /usr/libexec/PlistBuddy -c "Print :$1" "$tmp/info.plist"; }
   team=$(read_profile TeamIdentifier:0)
   uuid=$(read_profile UUID)
-  bundle=com.tangeai.thingconnect
+  bundle=chat.xiaotai.app
   [[ "$uuid" =~ ^[A-Fa-f0-9-]+$ && "$team" =~ ^[A-Z0-9]+$ ]] || fail "无效的描述文件 UUID 或 Team ID"
-  [[ "$(read_profile Entitlements:application-identifier)" == *."$bundle" ]] || fail "描述文件与 $bundle 不匹配"
+  [[ "$(read_profile Entitlements:application-identifier)" == "$(read_profile ApplicationIdentifierPrefix:0).$bundle" ]] || fail "描述文件与 $bundle 不匹配"
   profiles="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
   mkdir -p "$profiles"
   profile_path="$profiles/$uuid.mobileprovision"
@@ -102,5 +106,6 @@ with open(path, 'wb') as f:
                        provisioningProfiles={bundle: uuid}, manageAppVersionAndBuildNumber=False), f)
 PY
   flutter build ipa --release --export-options-plist="$tmp/export.plist" || fail "请检查 Apple Distribution 证书与 App Store 描述文件"
+  python3 .github/check_ios.py build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app
   cp build/ios/ipa/*.ipa "dist/$NAME-signed.ipa" || fail "未导出唯一 IPA，请检查签名配置"
 fi

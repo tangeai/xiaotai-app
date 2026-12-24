@@ -14,6 +14,8 @@ void main() {
       final result = fixture.check();
 
       expect(result.failures, isEmpty);
+      expect(result.facts['ios_bundle_id'], 'chat.xiaotai.app');
+      expect(result.facts['android_application_id'], 'chat.xiaotai.app');
       expect(result.facts['tirtc_flutter'], '2.5.0');
       expect(result.facts['tirtc_android_native'], '2.5.0');
       expect(result.facts['tirtc_ios_native'], '2.5.0');
@@ -96,6 +98,23 @@ void main() {
       final failures = fixture.check().failures.join('\n');
       expect(failures, contains('iOS resolved TiRTC pod drift'));
       expect(failures, contains('iOS plugin TiRTC constraint drift'));
+    });
+
+    test('rejects stale checklist build and platform identifiers', () {
+      final fixture = _ReleaseFixture.create();
+      addTearDown(fixture.dispose);
+      const path = 'docs/release-checklist.md';
+      fixture.replace(path, '1.0.0+1', '1.0.0+0');
+      fixture.replace(path, 'chat.xiaotai.app', 'old.android.app');
+      fixture.replace(path, 'chat.xiaotai.app', 'old.ios.app');
+
+      final failures = fixture.check().failures.join('\n');
+      expect(failures, contains('Release checklist App 版本 drift'));
+      expect(
+        failures,
+        contains('Release checklist Android applicationId drift'),
+      );
+      expect(failures, contains('Release checklist iOS Bundle ID drift'));
     });
 
     test('rejects stale current release facts', () {
@@ -233,6 +252,9 @@ PODS:
       ..write('docs/release-checklist.md', '''
 | 项目 | 固定值 |
 |---|---|
+| App 版本 | `1.0.0+1` |
+| Android applicationId | `chat.xiaotai.app` |
+| iOS Bundle ID | `chat.xiaotai.app` |
 | TiRTC Flutter SDK | `2.5.0` |
 | TiRTC Android native SDK | `2.5.0` |
 | TiRTC iOS native SDK | `2.5.0` |
@@ -242,7 +264,8 @@ PODS:
         '{"apiBaseUrl":"https://example.test","httpLogEnabled":false}',
       )
       ..write('android/app/build.gradle.kts', '''
-applicationId = "com.tangeai.thingconnect"
+namespace = "chat.xiaotai.app"
+applicationId = "chat.xiaotai.app"
 minSdk = 24
 ''')
       ..write('ios/Podfile', "platform :ios, '13.0'\n")
