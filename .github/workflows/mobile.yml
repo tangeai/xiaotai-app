@@ -1,0 +1,95 @@
+name: Mobile packages
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      sign:
+        description: 尝试正式签名（仅 main 或来自 main 的版本标签）
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      sign: ${{ steps.check.outputs.sign }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: check
+        env:
+          SIGN: ${{ github.event_name == 'push' || inputs.sign }}
+        run: |
+          version=$(awk '/^version: / {print $2}' pubspec.yaml)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+\+[0-9]+$ ]] || { echo "::error::需要 x.y.z+构建号"; exit 1; }
+          if [[ "$SIGN" == true ]]; then
+            if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+              [[ "$GITHUB_REF" == "refs/tags/v${version%+*}" || "$GITHUB_REF" == "refs/tags/v$version" ]] ||
+                { echo "::error::签名仅支持 main 或与 pubspec 匹配的版本标签"; exit 1; }
+              git merge-base --is-ancestor HEAD refs/remotes/origin/main ||
+                { echo "::error::标签提交未合入 main"; exit 1; }
+            fi
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "sign=$SIGN" >> "$GITHUB_OUTPUT"
+
+  package:
+    needs: source
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: android
+            runner: ubuntu-latest
+          - platform: ios
+            runner: macos-latest
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    environment: ${{ needs.source.outputs.sign == 'true' && 'mobile-signing' || 'mobile-test' }}
+    env:
+      NAME: Xiaotai-${{ needs.source.outputs.version }}-${{ matrix.platform }}
+      SIGN: ${{ needs.source.outputs.sign }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - if: matrix.platform == 'android'
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          flutter-version: 3.41.6
+      - run: flutter pub get
+      - if: matrix.platform == 'ios'
+        working-directory: ios
+        run: pod update TiRTC
+      - if: matrix.platform == 'android'
+        env:
+          STORE: ${{ env.SIGN == 'true' && secrets.ANDROID_KEYSTORE_BASE64 || '' }}
+          STORE_PASSWORD: ${{ env.SIGN == 'true' && secrets.ANDROID_STORE_PASSWORD || '' }}
+          KEY_ALIAS: ${{ env.SIGN == 'true' && secrets.ANDROID_KEY_ALIAS || '' }}
+          KEY_PASSWORD: ${{ env.SIGN == 'true' && secrets.ANDROID_KEY_PASSWORD || '' }}
+          TIRTC_MAVEN_USERNAME: ${{ secrets.TIRTC_MAVEN_USERNAME }}
+          TIRTC_MAVEN_PASSWORD: ${{ secrets.TIRTC_MAVEN_PASSWORD }}
+        run: bash .github/package.sh android
+      - if: matrix.platform == 'ios'
+        env:
+          CERT: ${{ env.SIGN == 'true' && secrets.IOS_P12_BASE64 || '' }}
+          CERT_PASSWORD: ${{ env.SIGN == 'true' && secrets.IOS_P12_PASSWORD || '' }}
+          PROFILE: ${{ env.SIGN == 'true' && secrets.IOS_PROFILE_BASE64 || '' }}
+        run: bash .github/package.sh ios
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ env.NAME }}-${{ env.KIND }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
