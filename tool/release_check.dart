@@ -235,7 +235,7 @@ final class ReleaseChecker {
       _facts['tirtc_ios_native'] = iosNativeVersion;
     }
     _facts['android_application_id'] = 'com.tangeai.thingconnect';
-    _facts['ios_bundle_id'] = 'com.tangeai.thingconnect';
+    _facts['ios_bundle_id'] = 'chat.xiaotai';
 
     return ReleaseCheckResult(
       failures: List<String>.unmodifiable(_failures),

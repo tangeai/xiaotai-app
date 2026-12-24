@@ -10,7 +10,8 @@
 |---|---|
 | App 版本 | `1.0.0+1` |
 | Android applicationId | `com.tangeai.thingconnect` |
-| iOS Bundle ID | `com.tangeai.thingconnect` |
+| iOS Bundle ID | `chat.xiaotai` |
+| iOS 桌面显示名 | 探鸽小钛 |
 | Flutter | `3.41.6` |
 | Dart | `3.11.4` |
 | TiRTC Flutter SDK | `2.5.0` |

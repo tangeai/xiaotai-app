@@ -94,5 +94,7 @@ jobs:
       - run: bash .github/install-pods.sh
       - name: Build iOS without codesigning
         run: flutter build ios --debug --no-codesign
+      - run: python3 .github/check_ios.py build/ios/iphoneos/Runner.app
       - name: Build iOS release without codesigning
         run: flutter build ios --release --no-codesign
+      - run: python3 .github/check_ios.py build/ios/iphoneos/Runner.app

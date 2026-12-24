@@ -22,6 +22,7 @@ if [[ "$1" == android ]]; then
     [[ -n "$TIRTC_MAVEN_USERNAME" && -n "$TIRTC_MAVEN_PASSWORD" ]] || fail "TiRTC Maven 用户名和密码必须成对配置"
   fi
 else
+  python3 .github/check_ios.py
   fields=(CERT CERT_PASSWORD PROFILE)
 fi
 count=0
@@ -73,9 +74,9 @@ else
   read_profile() { /usr/libexec/PlistBuddy -c "Print :$1" "$tmp/info.plist"; }
   team=$(read_profile TeamIdentifier:0)
   uuid=$(read_profile UUID)
-  bundle=com.tangeai.thingconnect
+  bundle=chat.xiaotai
   [[ "$uuid" =~ ^[A-Fa-f0-9-]+$ && "$team" =~ ^[A-Z0-9]+$ ]] || fail "无效的描述文件 UUID 或 Team ID"
-  [[ "$(read_profile Entitlements:application-identifier)" == *."$bundle" ]] || fail "描述文件与 $bundle 不匹配"
+  [[ "$(read_profile Entitlements:application-identifier)" == "$(read_profile ApplicationIdentifierPrefix:0).$bundle" ]] || fail "描述文件与 $bundle 不匹配"
   profiles="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
   mkdir -p "$profiles"
   profile_path="$profiles/$uuid.mobileprovision"

@@ -14,6 +14,8 @@ void main() {
       final result = fixture.check();
 
       expect(result.failures, isEmpty);
+      expect(result.facts['ios_bundle_id'], 'chat.xiaotai');
+      expect(result.facts['android_application_id'], 'com.tangeai.thingconnect');
       expect(result.facts['tirtc_flutter'], '2.5.0');
       expect(result.facts['tirtc_android_native'], '2.5.0');
       expect(result.facts['tirtc_ios_native'], '2.5.0');

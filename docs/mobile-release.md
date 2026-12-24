@@ -20,8 +20,10 @@
 在 Settings → Environments 预先建立 mobile-signing，限制部署来源为 main 分支和受保护的 v* 标签，配置必需审核人，审核提交及工作流后再批准。用仓库规则限制标签创建与修改。签名 Secrets 仅放在此环境，勿放在仓库级或 mobile-test 环境。二进制文件采用单行 Base64。请勿提交证书或密码。
 
 - Android 需要 ANDROID_KEYSTORE_BASE64（正式 JKS）、ANDROID_STORE_PASSWORD、ANDROID_KEY_ALIAS、ANDROID_KEY_PASSWORD。禁止使用调试证书。
-- iOS 需要 IOS_P12_BASE64（含私钥的 Apple Distribution 证书）、IOS_P12_PASSWORD（非空）、IOS_PROFILE_BASE64（同团队、包含该证书且匹配 com.tangeai.thingconnect 的 App Store 描述文件）。从描述文件读取 Team ID。
+- iOS 需要 IOS_P12_BASE64（含私钥的 Apple Distribution 证书）、IOS_P12_PASSWORD（非空）、IOS_PROFILE_BASE64（同团队、包含该证书且匹配 `chat.xiaotai` 的 App Store 描述文件）。从描述文件读取 Team ID。
 - 若 TiRTC Maven 需要鉴权，请配置只读的 TIRTC_MAVEN_USERNAME 和 TIRTC_MAVEN_PASSWORD，普通 CI 也使用这两个仓库 Secrets。
+
+首次签名前，在 Apple Developer 核对显式 App ID `chat.xiaotai`、团队和所需能力，在 App Store Connect 核对应用记录及简体中文名称「探鸽小钛」。按新 ID 生成并更新描述文件。核实 TiRTC 授权、验证码等第三方服务是否限制 iOS Bundle ID，如有则更新绑定并真机验证登录和通话。Android 包名和蒲公英目标保持原值。
 
 请求签名时，某端材料部分缺失或无效会导致该端失败。CI 在 flutter pub get 后执行 bash .github/install-pods.sh，使用 pod install 读取 ios/Podfile.lock。下载连接重置等网络错误最多重试两次，依赖版本冲突会直接失败。升级 TiRTC 时同步更新并提交锁文件。Android CI 使用 JDK 17。
 
