@@ -119,23 +119,24 @@ class Distribution(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, ANDROID_HOME=d, JAVA_HOME=d):
             (Path(d) / "build-tools/35.0.0").mkdir(parents=True)
             cert = "Signer #1 certificate SHA-256 digest: " + "a"*64
-            info = f"package: name='{p.APP}' versionCode='4' versionName='1.0.0'"
+            info = f"package: name='{p.APP}' versionCode='5' versionName='1.0.0'"
             v2 = "V2 Signer: certificate SHA-256 digest: " + "a"*64
             for valid in (cert, v2):
                 with patch("pgyer.subprocess.run") as run:
                     run.side_effect = [subprocess.CompletedProcess([], 0, s) for s in (valid, info)]
-                    p.verify("fixture", ("1.0.0", 4), "a"*64)
+                    p.verify("fixture", ("1.0.0", 5), "a"*64)
             for invalid in (v2[:-1]+"b", v2[:-1], v2.replace("V2", "Unknown"),
                             v2+"\n"+cert, v2+"\nCN=Android Debug"):
                 with patch("pgyer.subprocess.run") as run, self.assertRaises(p.Stop):
                     run.return_value = subprocess.CompletedProcess([], 0, invalid)
-                    p.verify("fixture", ("1.0.0", 4), "a"*64)
+                    p.verify("fixture", ("1.0.0", 5), "a"*64)
             for bad_cert, bad_info in [(cert+"\nCN=Android Debug", info), ("", info),
+                                       (cert, info.replace("versionCode='5'", "versionCode='4'")),
                                        (cert, info+"\napplication-debuggable"),
                                        (cert, info.replace(p.APP, "com.tangeai.thingconnect"))]:
                 with patch("pgyer.subprocess.run") as run, self.assertRaises(p.Stop):
                     run.side_effect = [subprocess.CompletedProcess([], 0, s) for s in (bad_cert, bad_info)]
-                    p.verify("fixture", ("1.0.0", 4), "a"*64)
+                    p.verify("fixture", ("1.0.0", 5), "a"*64)
 
     def test_android_only(self):
         workflow = Path(".github/workflows/mobile.yml").read_text()
