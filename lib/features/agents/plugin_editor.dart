@@ -39,8 +39,9 @@ class _PluginEditorState extends ConsumerState<PluginEditor> {
             confirmLabel: '删除',
             destructive: true,
           ) ||
-          !mounted)
+          !mounted) {
         return;
+      }
     } else {
       if (name.trim().isEmpty ||
           !RegExp(r'^[A-Za-z0-9_]{1,64}$').hasMatch(action)) {
@@ -95,11 +96,12 @@ class _PluginEditorState extends ConsumerState<PluginEditor> {
       }
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           busy = false;
           error = operationFailure(e);
         });
+      }
     }
   }
 

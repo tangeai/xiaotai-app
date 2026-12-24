@@ -11,6 +11,8 @@ import 'package:thingconnect/core/network/service_kind.dart';
 import 'package:thingconnect/core/ui/app_confirm_dialog.dart';
 import 'package:thingconnect/features/devices/device_services.dart';
 
+// Keep only an uncertainty flag, never the exported file or credentials.
+final copyPendingProvider = StateProvider<bool>((ref) => false);
 const roleLimit = 256 * 1024;
 const credentialLabels = {
   '/service_config/config/api_key': '服务 API 密钥',
@@ -134,8 +136,9 @@ class _ImportState extends ConsumerState<RoleImport> {
               message: '仅移除已选的草稿关联。保存前，已有角色和设备配置保持原样。',
               confirmLabel: '移除',
             ) ||
-            !mounted))
+            !mounted)) {
       return;
+    }
     if (save) {
       if (preview == null || issues.isNotEmpty) return;
       if (name.text.trim().isEmpty || name.text.trim().runes.length > 64) {
@@ -185,6 +188,8 @@ class _ImportState extends ConsumerState<RoleImport> {
       };
       final api = ref.read(apiClientProvider);
       Json decode(Object? value) => value == null && save ? {} : object(value);
+      if (save && widget.source != null)
+        ref.read(copyPendingProvider.notifier).state = true;
       final result = save && widget.id != null
           ? (await api.put(
               path,
@@ -209,6 +214,8 @@ class _ImportState extends ConsumerState<RoleImport> {
           error = '未能确认导入结果，请返回角色列表核对';
           return;
         }
+        if (widget.source != null)
+          ref.read(copyPendingProvider.notifier).state = false;
         Navigator.pop(context, id);
         return;
       }
@@ -224,6 +231,14 @@ class _ImportState extends ConsumerState<RoleImport> {
         ..clear()
         ..addAll(selection);
     } catch (e) {
+      if (!mounted) return;
+      if (save && widget.source != null) {
+        if (e is AppFailure && e.businessCode != null) {
+          ref.read(copyPendingProvider.notifier).state = false;
+        } else {
+          completed = true;
+        }
+      }
       if (save && e is AppFailure && e.businessCode == null) completed = true;
       error = switch (e is AppFailure ? e.businessCode : null) {
         40300 => '无法编辑此角色或访问关联资源',

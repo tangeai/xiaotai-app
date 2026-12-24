@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:thingconnect/features/agents/plugin_editor.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:thingconnect/app/app_theme.dart';
 import 'package:thingconnect/core/ui/app_components.dart';
@@ -7,6 +6,7 @@ import 'package:thingconnect/core/ui/app_empty_view.dart';
 import 'package:thingconnect/core/ui/app_error_view.dart';
 import 'package:thingconnect/features/agents/ai_resource_controllers.dart';
 import 'package:thingconnect/features/agents/ai_resource_models.dart';
+import 'package:thingconnect/features/agents/plugin_editor.dart';
 
 class DevicePluginsPage extends ConsumerStatefulWidget {
   const DevicePluginsPage({required this.deviceId, super.key});

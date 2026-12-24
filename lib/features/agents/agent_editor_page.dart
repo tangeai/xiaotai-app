@@ -14,6 +14,7 @@ import 'package:thingconnect/features/agents/agent_form_components.dart';
 import 'package:thingconnect/features/agents/agent_models.dart';
 import 'package:thingconnect/features/agents/ai_resource_controllers.dart';
 import 'package:thingconnect/features/agents/role_import.dart';
+import 'package:thingconnect/features/agents/role_types.dart';
 
 class AgentEditorPane extends ConsumerStatefulWidget {
   const AgentEditorPane({
@@ -120,6 +121,12 @@ class _AgentEditorPaneState extends ConsumerState<AgentEditorPane>
     _syncTextController(_descriptionController, draft.description);
     _syncTextController(_promptController, draft.prompt);
     _syncTextController(_welcomeController, draft.welcomeText);
+    final ttsProvider =
+        ((draft.source?.serviceConfig['config'] as Map?)?['tts']
+            as Map?)?['provider'];
+    final canChangeVoice =
+        draftControlsEnabled &&
+        (ttsProvider == null || ttsProvider == 'ali-tts');
     final knowledgeIndexes = catalog.knowledgeIndexes;
     final knowledgeCatalogConfirmed =
         knowledgeIndexes != null &&
@@ -253,6 +260,30 @@ class _AgentEditorPaneState extends ConsumerState<AgentEditorPane>
                         ),
                       ),
                       const SizedBox(height: AppSpacing.md),
+                      if (widget.roleId == null)
+                        DropdownButtonFormField<String>(
+                          initialValue: draft.region,
+                          decoration: const InputDecoration(labelText: '地域'),
+                          items: const [
+                            DropdownMenuItem(value: 'cn01', child: Text('国内')),
+                            DropdownMenuItem(value: 'sg01', child: Text('海外')),
+                          ],
+                          onChanged: !draftControlsEnabled
+                              ? null
+                              : (s) => _updateDraft(
+                                  editorController,
+                                  (d) => d.copyWith(region: s),
+                                ),
+                        )
+                      else
+                        Text(
+                          '地域 · ${switch (draft.region) {
+                            'cn01' => '国内',
+                            'sg01' => '海外',
+                            '' => '地域未标注',
+                            _ => draft.region,
+                          }}',
+                        ),
                       TextFormField(
                         controller: _descriptionController,
                         style: AgentFormTextStyles.input(context),
@@ -264,6 +295,39 @@ class _AgentEditorPaneState extends ConsumerState<AgentEditorPane>
                         ),
                       ),
                       const SizedBox(height: AppSpacing.md),
+                      if (editorController != null)
+                        TextButton(
+                          onPressed: !canChangeVoice
+                              ? null
+                              : () async {
+                                  await editorController.stopVoicePreview();
+                                  if (!context.mounted) return;
+                                  final next = await Navigator.push<AgentDraft>(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) => RoleTypes(
+                                        draft: draft,
+                                        voices: editorState?.voices ?? const [],
+                                        controller: editorController,
+                                      ),
+                                    ),
+                                  );
+                                  if (context.mounted) {
+                                    await editorController.stopVoicePreview();
+                                    if (context.mounted &&
+                                        next != null &&
+                                        editorController.currentDraft ==
+                                            draft) {
+                                      editorController.updateDraft(next);
+                                    }
+                                  }
+                                },
+                          child: Text(
+                            draft.typeId.isEmpty
+                                ? '选择角色类型'
+                                : '角色类型 · ${draft.typeId}',
+                          ),
+                        ),
                       TextFormField(
                         key: ValueKey<String>(
                           'agent-prompt-${widget.roleId ?? 'new'}',
@@ -280,15 +344,46 @@ class _AgentEditorPaneState extends ConsumerState<AgentEditorPane>
                         ),
                         onChanged: (value) => _updateDraft(
                           editorController,
-                          (current) => current.copyWith(prompt: value),
+                          (current) => current.copyWith(
+                            prompt: value,
+                            custom: current.typeId.isNotEmpty,
+                          ),
                         ),
                       ),
                       const SizedBox(height: AppSpacing.md),
+                      SwitchListTile(
+                        title: const Text('视频识别'),
+                        value: draft.video ?? false,
+                        onChanged: !draftControlsEnabled
+                            ? null
+                            : (v) => _updateDraft(
+                                editorController,
+                                (d) => d.copyWith(video: v),
+                              ),
+                      ),
+                      CheckboxListTile(
+                        title: const Text('AI 随机欢迎语'),
+                        value: draft.randomWelcome,
+                        onChanged: !draftControlsEnabled
+                            ? null
+                            : (v) => _updateDraft(
+                                editorController,
+                                (d) => d.copyWith(
+                                  randomWelcome: v,
+                                  welcomeText: v!
+                                      ? '请用温暖自然的语气向用户打招呼，控制在20字以内，每次尽量换一种表达。'
+                                      : '你好呀，今天过得怎么样？',
+                                ),
+                              ),
+                      ),
                       TextFormField(
                         controller: _welcomeController,
                         style: AgentFormTextStyles.input(context),
                         readOnly: !draftControlsEnabled,
-                        decoration: const InputDecoration(labelText: '开场白'),
+                        decoration: InputDecoration(
+                          labelText: draft.randomWelcome ? 'AI 欢迎语提示词' : '开场白',
+                          errorText: editorState?.validationErrors['welcome'],
+                        ),
                         onChanged: (value) => _updateDraft(
                           editorController,
                           (current) => current.copyWith(welcomeText: value),
@@ -319,7 +414,7 @@ class _AgentEditorPaneState extends ConsumerState<AgentEditorPane>
                                     selected:
                                         (editorState?.voiceLanguage ?? '') ==
                                         entry.$1,
-                                    onSelected: !draftControlsEnabled
+                                    onSelected: !canChangeVoice
                                         ? null
                                         : (_) => unawaited(
                                             editorController?.loadVoices(
@@ -341,7 +436,11 @@ class _AgentEditorPaneState extends ConsumerState<AgentEditorPane>
                       else
                         Builder(
                           builder: (context) {
-                            final items = <AgentVoice>[...?editorState?.voices];
+                            final items = <AgentVoice>[
+                              for (final v
+                                  in editorState?.voices ?? <AgentVoice>[])
+                                if (v.model != 'seed-tts-2.0') v,
+                            ];
                             if (draft.voiceId.isNotEmpty &&
                                 !items.any(
                                   (voice) => voice.id == draft.voiceId,
@@ -391,7 +490,7 @@ class _AgentEditorPaneState extends ConsumerState<AgentEditorPane>
                                         ),
                                       ),
                                     ],
-                                    onChanged: !draftControlsEnabled
+                                    onChanged: !canChangeVoice
                                         ? null
                                         : (value) {
                                             unawaited(
@@ -402,6 +501,14 @@ class _AgentEditorPaneState extends ConsumerState<AgentEditorPane>
                                               editorController,
                                               (current) => current.copyWith(
                                                 voiceId: value ?? '',
+                                                voiceModel:
+                                                    items
+                                                        .where(
+                                                          (v) => v.id == value,
+                                                        )
+                                                        .firstOrNull
+                                                        ?.model ??
+                                                    '',
                                               ),
                                             );
                                           },
@@ -442,7 +549,7 @@ class _AgentEditorPaneState extends ConsumerState<AgentEditorPane>
                       AgentValueSlider(
                         label: '语速',
                         value: draft.rate,
-                        enabled: draftControlsEnabled,
+                        enabled: canChangeVoice,
                         onChanged: (value) => _updateDraft(
                           editorController,
                           (current) => current.copyWith(rate: value),
@@ -451,7 +558,7 @@ class _AgentEditorPaneState extends ConsumerState<AgentEditorPane>
                       AgentValueSlider(
                         label: '音调',
                         value: draft.pitch,
-                        enabled: draftControlsEnabled,
+                        enabled: canChangeVoice,
                         onChanged: (value) => _updateDraft(
                           editorController,
                           (current) => current.copyWith(pitch: value),
@@ -465,11 +572,12 @@ class _AgentEditorPaneState extends ConsumerState<AgentEditorPane>
                           labelText: '模型',
                           errorText: editorState?.validationErrors['model'],
                         ),
-                        items: AgentDraft.supportedModels
+                        isExpanded: true,
+                        items: {...AgentDraft.supportedModels, draft.model}
                             .map(
                               (model) => DropdownMenuItem(
                                 value: model,
-                                child: Text(model),
+                                child: Text(model.isEmpty ? '沿用基础配置' : model),
                               ),
                             )
                             .toList(growable: false),
@@ -791,8 +899,9 @@ class _AgentEditorPaneState extends ConsumerState<AgentEditorPane>
                                                 '保存会替换现有角色的配置及关联资源，并影响正在使用它的设备。',
                                             confirmLabel: '保存',
                                           ) ||
-                                          !context.mounted))
+                                          !context.mounted)) {
                                     return;
+                                  }
                                   final saved = await editorController!.save();
                                   if (!context.mounted || saved == null) {
                                     return;
@@ -877,8 +986,9 @@ class _AgentEditorPaneState extends ConsumerState<AgentEditorPane>
                                   message: '为此设备使用“${draft.name}”？',
                                   confirmLabel: '切换',
                                 ) ||
-                                !context.mounted)
+                                !context.mounted) {
                               return;
+                            }
                             final ok = await workspaceController.bindRole(
                               editorState.savedRoleId!,
                             );

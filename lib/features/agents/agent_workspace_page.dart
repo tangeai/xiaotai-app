@@ -1,13 +1,13 @@
 import 'dart:convert';
+
 import 'package:file_picker/file_picker.dart';
-import 'package:thingconnect/core/network/api_client.dart';
-import 'package:thingconnect/core/network/service_kind.dart';
-import 'package:thingconnect/features/agents/role_import.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:thingconnect/app/app_router.dart';
 import 'package:thingconnect/app/app_theme.dart';
+import 'package:thingconnect/core/network/api_client.dart';
+import 'package:thingconnect/core/network/service_kind.dart';
 import 'package:thingconnect/core/ui/app_components.dart';
 import 'package:thingconnect/core/ui/app_confirm_dialog.dart';
 import 'package:thingconnect/core/ui/app_empty_view.dart';
@@ -15,6 +15,7 @@ import 'package:thingconnect/core/ui/app_error_view.dart';
 import 'package:thingconnect/features/agents/agent_controllers.dart';
 import 'package:thingconnect/features/agents/agent_editor_page.dart';
 import 'package:thingconnect/features/agents/agent_models.dart';
+import 'package:thingconnect/features/agents/role_import.dart';
 import 'package:thingconnect/features/devices/device_models.dart';
 
 class AgentWorkspacePage extends ConsumerWidget {
@@ -426,6 +427,17 @@ class _RoleFilesState extends ConsumerState<_RoleFiles> {
   bool busy = false;
   Future<void> run(bool copy) async {
     if (busy) return;
+    if (copy && ref.read(copyPendingProvider)) {
+      if (!await showAppConfirmDialog(
+            context,
+            title: '确认已核对副本',
+            message: '请先刷新列表核对上次创建结果。若云端仍在处理，继续创建可能生成另一份副本。',
+            confirmLabel: '已核对',
+          ) ||
+          !mounted)
+        return;
+      ref.read(copyPendingProvider.notifier).state = false;
+    }
     if (!copy &&
         (!await showAppConfirmDialog(
               context,
@@ -433,8 +445,9 @@ class _RoleFilesState extends ConsumerState<_RoleFiles> {
               message: '文件保留角色配置及关联资源设置。长期记忆只迁移配置，已保存的记忆、设备绑定、会话和密钥不包含在文件中。',
               confirmLabel: '导出',
             ) ||
-            !mounted))
+            !mounted)) {
       return;
+    }
     setState(() => busy = true);
     try {
       final response = await ref
@@ -454,25 +467,28 @@ class _RoleFilesState extends ConsumerState<_RoleFiles> {
             builder: (_) => RoleImport(taken: widget.taken, source: document),
           ),
         );
-        if (mounted && result != null)
+        if (mounted && result != null) {
           await ref
               .read(agentWorkspaceControllerProvider(widget.deviceId).notifier)
               .refresh();
+        }
       } else {
         final file = await FilePicker.platform.saveFile(
           fileName: 'role-${DateTime.now().millisecondsSinceEpoch}.json',
           bytes: utf8.encode(document),
         );
-        if (mounted && file != null)
+        if (mounted && file != null) {
           ScaffoldMessenger.of(
             context,
           ).showSnackBar(const SnackBar(content: Text('已导出')));
+        }
       }
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('角色文件操作失败，请检查权限、版本和网络后重试')),
         );
+      }
     } finally {
       if (mounted) setState(() => busy = false);
     }
