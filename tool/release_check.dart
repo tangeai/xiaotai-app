@@ -234,8 +234,8 @@ final class ReleaseChecker {
     if (iosNativeVersion != null) {
       _facts['tirtc_ios_native'] = iosNativeVersion;
     }
-    _facts['android_application_id'] = 'com.tangeai.thingconnect';
-    _facts['ios_bundle_id'] = 'chat.xiaotai';
+    _facts['android_application_id'] = 'chat.xiaotai.app';
+    _facts['ios_bundle_id'] = 'chat.xiaotai.app';
 
     return ReleaseCheckResult(
       failures: List<String>.unmodifiable(_failures),
@@ -435,7 +435,11 @@ final class ReleaseChecker {
 
     final androidBuild = _read('android/app/build.gradle.kts');
     _require(
-      androidBuild.contains('applicationId = "com.tangeai.thingconnect"'),
+      androidBuild.contains('namespace = "chat.xiaotai.app"'),
+      'Android namespace must match the application ID.',
+    );
+    _require(
+      androidBuild.contains('applicationId = "chat.xiaotai.app"'),
       'Android applicationId is not the expected release identifier.',
     );
     _require(

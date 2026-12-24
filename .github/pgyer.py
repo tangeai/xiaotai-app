@@ -11,8 +11,10 @@ import time
 import urllib.parse
 import urllib.request
 
-APP = "com.tangeai.thingconnect"
-SHORT = "xiaotaichat"
+APP = "chat.xiaotai.app"
+# Leave both pins unset until the new Android target is independently verified.
+SHORT = ""
+APP_KEY_SHA256 = ""
 API = "https://www.pgyer.com/apiv2/app/"
 
 
@@ -77,7 +79,11 @@ def target(data, mode):
 
 
 def current(mode):
-    app = success(api("view", appKey=os.environ["PGYER_APP_KEY"]))
+    key = os.environ["PGYER_APP_KEY"]
+    require(re.fullmatch(r"[A-Za-z0-9_-]+", SHORT) and SHORT.lower() != "xiaotaichat"
+            and key and hashlib.sha256(key.encode()).hexdigest() == APP_KEY_SHA256,
+            "新 Android 应用 App Key 或短链接未经核实，禁止上传")
+    app = success(api("view", appKey=key))
     link = success(api("getByShortcut", buildShortcutUrl=SHORT))
     version = target(app, mode)
     require(target(link, mode) == version and app["buildKey"] == link["buildKey"],
@@ -154,7 +160,7 @@ def main():
     notes = os.getenv("NOTES", "").strip() or f"XiaoTai.Chat Android {v}"
     publish(apk, version, mode, notes)
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
-        print(f"[下载 XiaoTai.Chat Android {v}](https://www.pgyer.com/xiaotaichat)", file=out)
+        print(f"[下载 XiaoTai.Chat Android {v}](https://www.pgyer.com/{SHORT})", file=out)
 
 
 if __name__ == "__main__":

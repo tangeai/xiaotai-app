@@ -14,8 +14,8 @@ void main() {
       final result = fixture.check();
 
       expect(result.failures, isEmpty);
-      expect(result.facts['ios_bundle_id'], 'chat.xiaotai');
-      expect(result.facts['android_application_id'], 'com.tangeai.thingconnect');
+      expect(result.facts['ios_bundle_id'], 'chat.xiaotai.app');
+      expect(result.facts['android_application_id'], 'chat.xiaotai.app');
       expect(result.facts['tirtc_flutter'], '2.5.0');
       expect(result.facts['tirtc_android_native'], '2.5.0');
       expect(result.facts['tirtc_ios_native'], '2.5.0');
@@ -244,7 +244,8 @@ PODS:
         '{"apiBaseUrl":"https://example.test","httpLogEnabled":false}',
       )
       ..write('android/app/build.gradle.kts', '''
-applicationId = "com.tangeai.thingconnect"
+namespace = "chat.xiaotai.app"
+applicationId = "chat.xiaotai.app"
 minSdk = 24
 ''')
       ..write('ios/Podfile', "platform :ios, '13.0'\n")

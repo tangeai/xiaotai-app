@@ -5,7 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-BUNDLE = "chat.xiaotai"
+BUNDLE = "chat.xiaotai.app"
 NAME = "探鸽小钛"
 
 

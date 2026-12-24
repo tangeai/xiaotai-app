@@ -150,7 +150,7 @@ jobs:
     timeout-minutes: 15
     environment: pgyer-production
     concurrency:
-      group: pgyer-xiaotaichat
+      group: pgyer-chat-xiaotai-app
       cancel-in-progress: false
     env:
       VERSION: ${{ needs.source.outputs.version }}

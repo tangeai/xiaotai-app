@@ -24,10 +24,10 @@
 在 Settings → Environments 预先建立 mobile-signing，限制部署来源为 main 分支和受保护的 v* 标签，配置必需审核人，审核提交及工作流后再批准。用仓库规则限制标签创建与修改。签名 Secrets 仅放在此环境，勿放在仓库级或 mobile-test 环境。二进制文件采用单行 Base64。请勿提交证书或密码。
 
 - Android 需要 ANDROID_KEYSTORE_BASE64（正式 JKS）、ANDROID_STORE_PASSWORD、ANDROID_KEY_ALIAS、ANDROID_KEY_PASSWORD。禁止使用调试证书。
-- iOS 需要 IOS_P12_BASE64（含私钥的 Apple Distribution 证书）、IOS_P12_PASSWORD（非空）、IOS_PROFILE_BASE64（同团队、包含该证书且匹配 `chat.xiaotai` 的 App Store 描述文件）。从描述文件读取 Team ID。
+- iOS 需要 IOS_P12_BASE64（含私钥的 Apple Distribution 证书）、IOS_P12_PASSWORD（非空）、IOS_PROFILE_BASE64（同团队、包含该证书且匹配 `chat.xiaotai.app` 的 App Store 描述文件）。从描述文件读取 Team ID。
 - 若 TiRTC Maven 需要鉴权，请配置只读的 TIRTC_MAVEN_USERNAME 和 TIRTC_MAVEN_PASSWORD，普通 CI 也使用这两个仓库 Secrets。
 
-首次签名前，在 Apple Developer 核对显式 App ID `chat.xiaotai`、团队和所需能力，在 App Store Connect 核对应用记录及简体中文名称「探鸽小钛」。按新 ID 生成并更新描述文件。核实 TiRTC 授权、验证码等第三方服务是否限制 iOS Bundle ID，如有则更新绑定并真机验证登录和通话。Android 包名和蒲公英目标保持原值。
+首次签名前，在 Apple Developer 核对显式 App ID `chat.xiaotai.app`、团队和所需能力，在 App Store Connect 核对应用记录及简体中文名称「探鸽小钛」。按新 ID 生成并更新描述文件。核实 TiRTC 授权、验证码等第三方服务是否限制 iOS Bundle ID，如有则更新绑定并真机验证登录和通话。Android 同样需核实 SDK 包名和正式证书绑定。
 
 请求签名时，某端材料部分缺失或无效会导致该端失败。CI 在 flutter pub get 后执行 bash .github/install-pods.sh，使用 pod install 读取 ios/Podfile.lock。下载连接重置等网络错误最多重试两次，依赖版本冲突会直接失败。升级 TiRTC 时同步更新并提交锁文件。Android CI 使用 JDK 17。
 
@@ -40,7 +40,7 @@
 
 ## 自动分发 Android 至蒲公英
 
-目标是 [XiaoTai.Chat](https://www.pgyer.com/xiaotaichat) Android 主应用，包名为 `com.tangeai.thingconnect`。`xiaotaichat` 是应用短链接，不作为渠道传入。不会创建 GitHub Release、提交商店或向蒲公英发送 AAB、iOS、调试包或未签名包。
+Android `chat.xiaotai.app` 按新应用分发，与旧包 `com.tangeai.thingconnect` 可并存，无法覆盖安装或自动继承登录状态。禁止复用旧短链 `xiaotaichat` 和旧 App Key。新应用须先由管理员独立建立并核实包名、首版签名、安装策略、App Key 和短链，再经代码评审填写 `.github/pgyer.py` 的 SHORT 与 APP_KEY_SHA256（App Key 原文无换行的 SHA-256 小写十六进制）。目前两项留空，上传在请求前即阻断。仅更新环境密钥无法开启上传。不会创建 GitHub Release、提交商店或向蒲公英发送 AAB、iOS、调试包或未签名包。
 
 - 推送已合入 main 且匹配 pubspec.yaml 的受保护标签 `vX.Y.Z` 或 `vX.Y.Z+N` 时，自动申请签名并分发。构建号 N 必须大于蒲公英当前 Android 构建号。
 - 手动运行 Mobile packages 时选择 main 或上述标签，同时勾选 `sign` 和 `publish_pgyer` 才分发。只勾选 sign 仅打包。可在 `release_notes` 填写公开更新说明，留空或从标签触发时使用应用名、平台和版本号。
