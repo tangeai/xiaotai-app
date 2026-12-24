@@ -70,6 +70,7 @@ void main() {
     expect(find.text('保存'), findsNothing);
     await tap('缺失资源');
     await tap('移除所选关联并校验');
+    await tap('移除');
     expect(requests.last.data['remove_resources'], [
       {'kind': 'kb', 'id': 'index'},
     ]);

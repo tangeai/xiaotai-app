@@ -34,9 +34,9 @@ void main() {
     expect(controller.state.knowledgeError, contains('AI 服务'));
     expect(controller.state.mcpTools?.single.id, 'tool-1');
     expect(controller.state.mcpError, isNull);
-    expect(controller.state.plugins, isNull);
+    expect(controller.state.plugins?.single.id, 'plugin-1');
     expect(controller.state.pluginsError, isNull);
-    expect(repository.listPluginsCalls, 0);
+    expect(repository.listPluginsCalls, 1);
     controller.dispose();
   });
 

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:thingconnect/features/agents/plugin_editor.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:thingconnect/app/app_theme.dart';
 import 'package:thingconnect/core/ui/app_components.dart';
@@ -31,6 +32,11 @@ class _DevicePluginsPageState extends ConsumerState<DevicePluginsPage> {
         title: const Text('设备插件'),
         actions: <Widget>[
           IconButton(
+            tooltip: '新建设备插件',
+            onPressed: state.isLoading ? null : () => _edit(controller),
+            icon: const Icon(Icons.add),
+          ),
+          IconButton(
             tooltip: '刷新设备插件',
             onPressed: state.isLoading
                 ? null
@@ -59,8 +65,7 @@ class _DevicePluginsPageState extends ConsumerState<DevicePluginsPage> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: <Widget>[
                         const AppInlineNotice(
-                          message:
-                              '当前只开放插件查看与角色选择。写入参数合同仍需线上探针确认，因此不会在客户端猜测创建或编辑格式。',
+                          message: '修改插件会影响引用它的角色，请先核对输入和返回参数。',
                           tone: AppStatusTone.warning,
                         ),
                         if (!catalogConfirmed) ...<Widget>[
@@ -122,7 +127,7 @@ class _DevicePluginsPageState extends ConsumerState<DevicePluginsPage> {
                                               ),
                                         ),
                                         subtitle: Text(
-                                          '只读',
+                                          '查看说明',
                                           style: Theme.of(
                                             context,
                                           ).textTheme.bodySmall,
@@ -150,6 +155,18 @@ class _DevicePluginsPageState extends ConsumerState<DevicePluginsPage> {
     );
   }
 
+  Future<void> _edit(
+    DevicePluginsController controller, [
+    DevicePluginDetail? detail,
+  ]) async {
+    ++_detailGeneration;
+    final saved = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => PluginEditor(detail: detail)),
+    );
+    if (mounted && saved == true) await controller.load();
+  }
+
   Future<void> _showDetail(
     DevicePluginsController controller,
     DevicePluginSummary plugin,
@@ -159,10 +176,11 @@ class _DevicePluginsPageState extends ConsumerState<DevicePluginsPage> {
     if (!mounted || generation != _detailGeneration || detail == null) {
       return;
     }
-    await showDialog<void>(
+    final edit = await showDialog<bool>(
       context: context,
       builder: (context) => _DevicePluginDetailDialog(detail: detail),
     );
+    if (edit == true && mounted) await _edit(controller, detail);
   }
 }
 
@@ -202,6 +220,10 @@ class _DevicePluginDetailDialog extends StatelessWidget {
         ),
       ),
       actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.pop(context, true),
+          child: const Text('编辑设备插件'),
+        ),
         TextButton(
           onPressed: () => Navigator.pop(context),
           child: const Text('关闭'),

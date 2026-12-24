@@ -61,6 +61,8 @@ void main() {
     await tester.ensureVisible(find.byKey(const Key('agent-bind-action')));
     await tester.tap(find.byKey(const Key('agent-bind-action')));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('切换'));
+    await tester.pumpAndSettle();
 
     expect(find.text('已绑定到当前设备'), findsOneWidget);
     expect(harness.binding.roleId, 'role-new');
@@ -321,6 +323,8 @@ void main() {
       await tester.ensureVisible(find.byKey(const Key('agent-save-action')));
       await tester.tap(find.byKey(const Key('agent-save-action')));
       await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, '保存').last);
+      await tester.pumpAndSettle();
 
       final input =
           verify(
@@ -359,9 +363,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('missing-mcp（已失效，可移除）'), findsOneWidget);
-      expect(find.text('设备插件'), findsNothing);
+      expect(find.text('设备插件'), findsOneWidget);
       expect(find.text('查看设备插件'), findsNothing);
-      expect(find.text('missing-plugin（已失效，可移除）'), findsNothing);
+      expect(find.text('missing-plugin（已失效，可移除）'), findsOneWidget);
       expect(find.text('missing-knowledge（已失效，可清除）'), findsOneWidget);
       await tester.ensureVisible(
         find.byKey(const Key('agent-clear-missing-knowledge-action')),
@@ -377,6 +381,8 @@ void main() {
       );
       await tester.ensureVisible(find.byKey(const Key('agent-save-action')));
       await tester.tap(find.byKey(const Key('agent-save-action')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, '保存').last);
       await tester.pumpAndSettle();
 
       final input =
@@ -427,9 +433,9 @@ void main() {
 
     expect(find.text('knowledge-kept（目录未确认，已保留）'), findsOneWidget);
     expect(find.text('mcp-kept（目录未确认，已保留）'), findsOneWidget);
-    expect(find.text('设备插件'), findsNothing);
+    expect(find.text('设备插件'), findsOneWidget);
     expect(find.text('查看设备插件'), findsNothing);
-    expect(find.text('plugin-kept（目录未确认，已保留）'), findsNothing);
+    expect(find.text('plugin-kept（目录未确认，已保留）'), findsOneWidget);
     expect(find.textContaining('已失效'), findsNothing);
     expect(
       find.byKey(const Key('agent-clear-missing-knowledge-action')),
@@ -438,6 +444,8 @@ void main() {
 
     await tester.ensureVisible(find.byKey(const Key('agent-save-action')));
     await tester.tap(find.byKey(const Key('agent-save-action')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, '保存').last);
     await tester.pumpAndSettle();
 
     final input =
@@ -495,7 +503,7 @@ void main() {
 
     expect(find.text('knowledge-stale（已失效，可清除）'), findsOneWidget);
     expect(find.text('mcp-stale（已失效，可移除）'), findsOneWidget);
-    expect(find.text('plugin-stale（已失效，可移除）'), findsNothing);
+    expect(find.text('plugin-stale（已失效，可移除）'), findsOneWidget);
 
     final catalog = container.read(
       aiResourceCatalogControllerProvider.notifier,
@@ -534,6 +542,8 @@ void main() {
 
     await tester.ensureVisible(find.byKey(const Key('agent-save-action')));
     await tester.tap(find.byKey(const Key('agent-save-action')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, '保存').last);
     await tester.pumpAndSettle();
 
     final input =
@@ -623,6 +633,8 @@ void main() {
     await tester.pump();
     await tester.ensureVisible(find.byKey(const Key('agent-save-action')));
     await tester.tap(find.byKey(const Key('agent-save-action')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, '保存').last);
     await tester.pumpAndSettle();
 
     final input =
@@ -798,6 +810,8 @@ void main() {
     );
     await tester.ensureVisible(find.byKey(const Key('agent-save-action')));
     await tester.tap(find.byKey(const Key('agent-save-action')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, '保存').last);
     await tester.pump();
 
     final editorKey = const AgentEditorKey(
@@ -897,6 +911,8 @@ void main() {
     );
     await tester.ensureVisible(find.byKey(const Key('agent-save-action')));
     await tester.tap(find.byKey(const Key('agent-save-action')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, '保存').last);
     await tester.pump();
 
     expect(

@@ -82,7 +82,11 @@ class AiResourceCatalogController
   var _pluginsGeneration = 0;
 
   Future<void> load() async {
-    await Future.wait<void>(<Future<void>>[refreshKnowledge(), refreshMcp()]);
+    await Future.wait<void>(<Future<void>>[
+      refreshKnowledge(),
+      refreshMcp(),
+      refreshPlugins(),
+    ]);
   }
 
   Future<void> refreshKnowledge() async {

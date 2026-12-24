@@ -676,6 +676,68 @@ class _AgentEditorPaneState extends ConsumerState<AgentEditorPane>
                           label: const Text('管理 MCP 工具'),
                         ),
                       ),
+                      Text(
+                        '设备插件',
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          color: AppColors.inkSoft,
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      AgentMultiSelect(
+                        key: const Key('agent-plugin-selector'),
+                        emptyLabel: catalog.isLoadingPlugins
+                            ? '加载中…'
+                            : catalog.pluginsError ?? '暂无可用 设备插件',
+                        options: {
+                          for (final tool in catalog.plugins ?? const [])
+                            tool.id: tool.name,
+                        },
+                        optionsLoaded:
+                            catalog.plugins != null &&
+                            !catalog.isLoadingPlugins &&
+                            catalog.pluginsError == null,
+                        selectedIds: draft.devicePluginIds.toSet(),
+                        canChange: (id, listed) {
+                          final latest = ref.read(catalogProvider);
+                          final confirmed =
+                              latest.plugins != null &&
+                              !latest.isLoadingPlugins &&
+                              latest.pluginsError == null;
+                          final isListed =
+                              latest.plugins?.any((tool) => tool.id == id) ??
+                              false;
+                          return confirmed && isListed == listed;
+                        },
+                        enabled: draftControlsEnabled,
+                        onChanged: (ids) => _updateDraft(
+                          editorController,
+                          (current) => current.copyWith(
+                            devicePluginIds: ids.toList(growable: false),
+                          ),
+                        ),
+                      ),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          key: const Key('agent-manage-plugin-action'),
+                          onPressed: draftControlsEnabled
+                              ? () async {
+                                  await editorController?.stopVoicePreview();
+                                  if (!context.mounted) {
+                                    return;
+                                  }
+                                  await context.push<void>(
+                                    AppRoutes.agentPluginsPath(widget.deviceId),
+                                  );
+                                  if (mounted) {
+                                    await catalogController.refreshPlugins();
+                                  }
+                                }
+                              : null,
+                          icon: const Icon(Icons.extension_outlined),
+                          label: const Text('管理 设备插件'),
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -721,6 +783,16 @@ class _AgentEditorPaneState extends ConsumerState<AgentEditorPane>
                                   editorState.createQuotaReached
                               ? null
                               : () async {
+                                  if (editorState.savedRoleId != null &&
+                                      (!await showAppConfirmDialog(
+                                            context,
+                                            title: '保存角色',
+                                            message:
+                                                '保存会替换现有角色的配置及关联资源，并影响正在使用它的设备。',
+                                            confirmLabel: '保存',
+                                          ) ||
+                                          !context.mounted))
+                                    return;
                                   final saved = await editorController!.save();
                                   if (!context.mounted || saved == null) {
                                     return;
@@ -762,8 +834,8 @@ class _AgentEditorPaneState extends ConsumerState<AgentEditorPane>
                               : () async {
                                   final confirmed = await showAppConfirmDialog(
                                     context,
-                                    title: '删除？',
-                                    message: '删除后客户端会重新读取设备绑定事实，已绑定角色会尝试恢复默认。',
+                                    title: '删除角色',
+                                    message: '删除后不能恢复，未保存的修改也会丢弃。已绑定设备会尝试恢复默认。',
                                     confirmLabel: '删除',
                                     destructive: true,
                                   );
@@ -799,6 +871,14 @@ class _AgentEditorPaneState extends ConsumerState<AgentEditorPane>
                               AppSnackbar.showError(context, '请先保存角色修改');
                               return;
                             }
+                            if (!await showAppConfirmDialog(
+                                  context,
+                                  title: '切换 AI 角色',
+                                  message: '为此设备使用“${draft.name}”？',
+                                  confirmLabel: '切换',
+                                ) ||
+                                !context.mounted)
+                              return;
                             final ok = await workspaceController.bindRole(
                               editorState.savedRoleId!,
                             );

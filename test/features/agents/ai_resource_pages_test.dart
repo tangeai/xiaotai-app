@@ -404,12 +404,12 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('当前只开放插件查看与角色选择'), findsOneWidget);
+    expect(find.byTooltip('新建设备插件'), findsOneWidget);
     expect(find.text('新建'), findsNothing);
     final pluginTitle = tester.widget<Text>(find.text('设备控制'));
     expect(pluginTitle.style?.fontSize, 14);
     expect(pluginTitle.style?.color, AppColors.inkSoft);
-    final readOnlySubtitle = tester.widget<Text>(find.text('只读'));
+    final readOnlySubtitle = tester.widget<Text>(find.text('查看说明'));
     expect(readOnlySubtitle.style?.fontSize, 12);
     await tester.tap(find.text('设备控制'));
     await tester.pumpAndSettle();

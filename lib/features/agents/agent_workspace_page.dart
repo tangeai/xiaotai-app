@@ -1,3 +1,8 @@
+import 'dart:convert';
+import 'package:file_picker/file_picker.dart';
+import 'package:thingconnect/core/network/api_client.dart';
+import 'package:thingconnect/core/network/service_kind.dart';
+import 'package:thingconnect/features/agents/role_import.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -376,6 +381,14 @@ class _AgentRoleList extends StatelessWidget {
                               ),
                           ],
                         ),
+                        trailing: navigationEnabled && !state.isMutating
+                            ? _RoleFiles(
+                                role: role,
+                                deviceId: deviceId,
+                                taken: roles.map((e) => e.name).toSet(),
+                                key: ValueKey(role.id),
+                              )
+                            : null,
                         subtitle: Text(
                           description,
                           maxLines: 2,
@@ -393,4 +406,87 @@ class _AgentRoleList extends StatelessWidget {
       ],
     );
   }
+}
+
+class _RoleFiles extends ConsumerStatefulWidget {
+  const _RoleFiles({
+    required this.role,
+    required this.deviceId,
+    required this.taken,
+    super.key,
+  });
+  final AgentRole role;
+  final String deviceId;
+  final Set<String> taken;
+  @override
+  ConsumerState<_RoleFiles> createState() => _RoleFilesState();
+}
+
+class _RoleFilesState extends ConsumerState<_RoleFiles> {
+  bool busy = false;
+  Future<void> run(bool copy) async {
+    if (busy) return;
+    if (!copy &&
+        (!await showAppConfirmDialog(
+              context,
+              title: '导出角色配置',
+              message: '文件保留角色配置及关联资源设置。长期记忆只迁移配置，已保存的记忆、设备绑定、会话和密钥不包含在文件中。',
+              confirmLabel: '导出',
+            ) ||
+            !mounted))
+      return;
+    setState(() => busy = true);
+    try {
+      final response = await ref
+          .read(apiClientProvider)
+          .get(
+            '/v1/ai/roles/${Uri.encodeComponent(widget.role.id)}/export',
+            serviceKind: ServiceKind.ai,
+            decode: (raw) => (raw as Map)['document'] as String,
+          );
+      if (!mounted) return;
+      final document = response.data;
+      roleCredentials(document);
+      if (copy) {
+        final result = await Navigator.push<String>(
+          context,
+          MaterialPageRoute(
+            builder: (_) => RoleImport(taken: widget.taken, source: document),
+          ),
+        );
+        if (mounted && result != null)
+          await ref
+              .read(agentWorkspaceControllerProvider(widget.deviceId).notifier)
+              .refresh();
+      } else {
+        final file = await FilePicker.platform.saveFile(
+          fileName: 'role-${DateTime.now().millisecondsSinceEpoch}.json',
+          bytes: utf8.encode(document),
+        );
+        if (mounted && file != null)
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(const SnackBar(content: Text('已导出')));
+      }
+    } catch (_) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('角色文件操作失败，请检查权限、版本和网络后重试')),
+        );
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => busy
+      ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator())
+      : PopupMenuButton<bool>(
+          tooltip: '配置操作',
+          onSelected: run,
+          itemBuilder: (_) => const [
+            PopupMenuItem(value: true, child: Text('创建副本')),
+            PopupMenuItem(value: false, child: Text('导出角色配置')),
+          ],
+        );
 }

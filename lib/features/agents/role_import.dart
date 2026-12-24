@@ -46,9 +46,10 @@ String copyName(String name, Set<String> taken) {
 }
 
 class RoleImport extends ConsumerStatefulWidget {
-  const RoleImport({super.key, required this.taken, this.id});
+  const RoleImport({super.key, required this.taken, this.id, this.source});
   final Set<String> taken;
   final String? id;
+  final String? source;
   @override
   ConsumerState<RoleImport> createState() => _ImportState();
 }
@@ -65,6 +66,17 @@ class _ImportState extends ConsumerState<RoleImport> {
   bool busy = false, completed = false;
   String get path =>
       '/v1/ai/roles${widget.id == null ? '' : '/${segment(widget.id)}'}/import';
+  @override
+  void initState() {
+    super.initState();
+    if (widget.source case final String source) {
+      document = source;
+      for (final key in roleCredentials(source)) {
+        credentials[key] = TextEditingController();
+      }
+    }
+  }
+
   void clearSecrets() {
     for (final field in credentials.values) {
       field.clear();
@@ -115,6 +127,15 @@ class _ImportState extends ConsumerState<RoleImport> {
       setState(() => error = '请填写全部服务凭据');
       return;
     }
+    if (remove &&
+        (!await showAppConfirmDialog(
+              context,
+              title: '从草稿移除关联',
+              message: '仅移除已选的草稿关联。保存前，已有角色和设备配置保持原样。',
+              confirmLabel: '移除',
+            ) ||
+            !mounted))
+      return;
     if (save) {
       if (preview == null || issues.isNotEmpty) return;
       if (name.text.trim().isEmpty || name.text.trim().runes.length > 64) {
@@ -216,7 +237,7 @@ class _ImportState extends ConsumerState<RoleImport> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('导入角色配置')),
+    appBar: AppBar(title: Text(widget.source == null ? '导入角色配置' : '创建副本')),
     body: SafeArea(
       child: ListView(
         padding: const EdgeInsets.all(16),
@@ -227,7 +248,7 @@ class _ImportState extends ConsumerState<RoleImport> {
                 : '导入会覆盖当前角色配置，点击「保存」后生效。',
           ),
           const Text('仅选择可信文件。导入会校验并关联可用的父角色、MCP 工具、插件和知识库。服务凭据只用于本次导入。'),
-          if (!completed)
+          if (!completed && widget.source == null)
             OutlinedButton(
               onPressed: busy ? null : choose,
               child: const Text('选择 JSON 文件'),
