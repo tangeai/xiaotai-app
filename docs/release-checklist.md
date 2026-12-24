@@ -14,6 +14,9 @@
 | Flutter | `3.41.6` |
 | Dart | `3.11.4` |
 | TiRTC Flutter SDK | `2.5.0` |
+| TiRTC Android native SDK | `2.5.0` |
+| TiRTC iOS native SDK | `2.5.0` |
+| TiRTC 官方文档 | `sha256:add27fd3b5b3734cc8e8273cb18d481b41f174cc3c6635fc500f459f83649601`（2026-09-23 在线复核） |
 | App 配置 | `config/app_config.json` |
 | API Base URL | `https://xiaotai.chat` |
 | HTTP 元数据日志 | 开启，不记录 Header、Query 和 Body |
@@ -24,10 +27,13 @@
 
 ```bash
 flutter pub get
+dart run build_runner build
 dart format --output=none --set-exit-if-changed lib test integration_test tool
 flutter analyze
 flutter test
 dart run tool/release_check.dart
+(cd android && ./gradlew app:dependencyInsight --configuration releaseRuntimeClasspath --dependency com.tange.ai:tirtc > ../build/android-tirtc-dependency.txt)
+dart run tool/release_check.dart --android-dependency-report build/android-tirtc-dependency.txt
 flutter build apk --debug
 flutter build apk --release
 flutter build ios --debug --no-codesign

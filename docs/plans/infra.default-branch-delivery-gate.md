@@ -69,6 +69,23 @@
 - 对独立资源优先完成 best-effort cleanup，不能因一个未经证明的前置失败而默认跳过全部后续释放；同时也不能把未分类的非零结果静默当作完整成功。最终状态和错误传播以 outcome 表为准。
 - 不增加隐藏环境变量、测试专用产品分支或改变候选行为的 hook。若 host test 无法替换 native 对象，可增加一个最薄的内部 adapter/factory，但它必须表达现有 ownership 边界，生产路径仍调用同一公开 TiRTC API。
 
+#### 2026-09-23 执行 outcome 表
+
+来源为执行当日解析的 `tirtc_flutter 2.5.0` README 与公开 Dart 源码；`0` 是唯一可确认的成功码，`6026` 是 `in-use`。除 VideoOutput 的 Flutter 层异步 texture/view 释放外，包未给出通用“任意非零均可重试”的合同，因此未知结果只记录，不由 host test 外推成 native 成功。
+
+| 操作 | `0` 后状态 | `6026` / 其它非零后的已知边界 | 本工程策略与对外结果 |
+|---|---|---|---|
+| AudioInput `stop` | capture/transmission 停止，binding 保留，可再次 `start` | 非零时包不更新 stopped 状态；是否可重试属 native-only | 单次 best-effort，记录 code；仍继续 detach 与其它独立 cleanup，session dispose 不向 UI 抛出 native code |
+| AudioInput `detach` | 对应 connection binding 移除；未绑定按成功处理 | 仍 running 时包明确返回 `6026`，对象与 binding 仍有效；应先成功 stop 再重试，不盲重试 | 当前顺序固定为 stop 后 detach；单次记录，随后 dispose 会再次以 `6026` 拒绝仍在使用的对象 |
+| AudioInput `dispose` | host 对象释放；重复 dispose 返回 `0` | running 或仍有 binding 时包明确返回 `6026`，对象仍有效 | 单次记录；未知/在用结果不阻断 Audio/VideoOutput 与 connection 的独立 cleanup，不宣称 native 已释放 |
+| VideoOutput `detach` | media source 解绑并启动异步 texture host 解绑 | 非零时对象仍由 wrapper 持有；包未声明通用重试合同 | 单次记录并继续 dispose；detach 失败不跳过其它资源 cleanup |
+| VideoOutput `dispose` | output/texture ownership 释放；重复 dispose 返回 `0` | snapshot、mounted view、texture bind/unbind/release 仍在进行时明确返回 `6026`，同时触发异步 release；稍后重试有效 | 仅对 `6026` 做 50 次、每次 20ms 的有界重试；其它非零不重试；最终 code 记录，随后仍清理 AudioOutput/connection，session 对外完成但不把非零写成成功 |
+| AudioOutput `detach` / `dispose` | detach 回到 idle；dispose 成功后对象标记 released | 返回 native code；包未公开分类后的对象有效性或重试规则 | 每项单次 best-effort、记录 code；继续后续独立 cleanup |
+| Conn `unsubscribeVideo` / `unsubscribeAudio` | 对应订阅解除 | 返回 native code；包未公开 `6026` 的专门语义 | 每项单次 best-effort、记录 code；继续 output detach 和 disconnect |
+| Conn `disconnect` / `dispose` | disconnect 断开；dispose 成功后对象标记 released | 返回 native code；包未公开通用重试规则 | 在媒体资源清理之后各尝试一次并记录；不调用 app-scope `TiRtc.shutdown()`，页面/session dispose 仍以 best-effort 完成 |
+
+测试只把上述已确认的 Dart ownership 决策冻结下来：`6026` 有界重试、其它非零不重试、并发/重复 dispose 单 owner、旧 callback generation 失效以及新 session 独立 ownership。Android/iOS native 对象在真实设备上的最终释放与下一会话重连仍属于资格阶段。
+
 ### Runtime shutdown 决策
 
 - 当前 `rtcRuntimeProvider` 是 App scope 的非 auto-dispose Provider；`TiRtcRuntime` 按单一 appId 初始化后供多个页面/会话复用，产品没有“运行时不再使用但进程继续运行”的既有 owner 边界。
@@ -259,8 +276,10 @@ Linux runner 执行 quality/Android，macOS runner执行 iOS；所有命令退�
 ## 当前状态
 
 - 状态：`ready`
-- 独立复核：前四轮 `changes_required` 已关闭；第五轮新低上下文 reviewer 对内容版本 SHA-256 `11bb3669e6666b99876c4d9a6ea11da35e2157dc274453c9978a15fe0d099b2b` 给出 `ready`，未发现会导致冷启动误实施或无法验收的 high/medium finding。该 verdict 后只回写状态与本条复核证据，实施范围未改变。
-- 已完成：只读 SDLC 走查；确认 GitLab `master` 为权威交付入口、无 GitLab CI、2.5.0 当前事实漂移、测试证明边界；本轮 TiRTC 官方资料刷新为 `HIT_304`。
-- 尚未实施：所有 GitLab CI、checker、lock/docs、RTC 测试、远端设置、MR/pipeline 和资格验证变更。
-- 剩余：用户后续明确授权执行；执行前完成 GitLab 能力、runner、权限和当日 TiRTC 资料预检。
+- 独立复核：计划形成阶段前四轮 `changes_required` 已关闭；第五轮新低上下文 reviewer 对内容版本 SHA-256 `11bb3669e6666b99876c4d9a6ea11da35e2157dc274453c9978a15fe0d099b2b` 给出 `ready`，未发现会导致冷启动误实施或无法验收的 high/medium finding。实现稳定后仍需对最终 change set 重新独立复核。
+- TiRTC 资料预检：按 `$tirtc` 在线复核为 `HIT_304`，`docset_version=sha256:add27fd3b5b3734cc8e8273cb18d481b41f174cc3c6635fc500f459f83649601`；官方 Flutter 2.5.0 Release Notes 与本地解析包均声明 Android、iOS/macOS、OpenHarmony/HarmonyOS 原生依赖统一为 2.5.0。
+- 本地依赖闭包：干净 `flutter pub get` 后，app/lock/package metadata、Android 声明、iOS podspec、更新后的 `ios/Podfile.lock` 与发布清单均为 2.5.0；真实 Gradle Release `dependencyInsight` 选中 `com.tange.ai:tirtc:2.5.0`。
+- 本地验证（2026-09-23）：`flutter analyze` 通过；`flutter test` 共 214 项通过；checker fixture 10 项与 RTC 目录 12 项均通过；`flutter build ios --release --no-codesign` 通过并产出 53.4MB Runner.app；`flutter build apk --release --no-tree-shake-icons` 通过并产出 101.8MB APK。标准 Android Release 的 icon tree shaker 子进程在本机两次以 exit `-9` 被终止，未验证标准命令通过。
+- 已完成：本地依赖版本检查及测试、发布文档迁移、RTC 释放行为记录与测试。
+- 尚未实施：GitLab CI、远端设置、MR/pipeline 和资格验证变更。
 - 人工接受：Plan 接受不等于实施授权、远端写入授权、发布资格或最终产品接受。

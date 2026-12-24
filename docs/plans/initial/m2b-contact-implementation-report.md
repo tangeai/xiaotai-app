@@ -2,7 +2,7 @@
 
 > 实施日期：2026-08-21
 >
-> 对应范围：[架构设计与开发需求清单 18.6 M2-B](./thingconnect-flutter-architecture-and-checklist.md#186-m2-b-联系人)
+> 对应范围：[架构设计与开发需求清单 18.6 M2-B](../../thingconnect-flutter-architecture-and-checklist.md#186-m2-b-联系人)
 
 ## 1. 实施结论
 

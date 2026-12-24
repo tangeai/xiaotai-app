@@ -2,7 +2,7 @@
 
 > 实施日期：2026-08-20
 >
-> 对应范围：[架构设计与开发需求清单 18.3 M1-B](./thingconnect-flutter-architecture-and-checklist.md#183-m1-b-设备模块)
+> 对应范围：[架构设计与开发需求清单 18.3 M1-B](../../thingconnect-flutter-architecture-and-checklist.md#183-m1-b-设备模块)
 
 ## 1. 实施结论
 

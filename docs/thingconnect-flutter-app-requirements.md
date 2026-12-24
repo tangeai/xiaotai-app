@@ -5,6 +5,8 @@
 > 梳理日期：2026-08-20
 >
 > 目标：以 ThingConnect Web 体验平台为基准，建设功能等价的 Flutter 移动端 App，供产品、UI、Flutter、服务端和测试共同评审与开发。
+>
+> 版本说明：本文中的 SDK 版本数字是 2026-08-20 的设计基线；当前候选身份统一以[发布检查表](./release-checklist.md)为准。
 
 ## 1. 调研依据与结论
 
@@ -24,8 +26,8 @@
   - `thing-connect/user-server/handler/*`
   - `thing-connect/ai-server/handler/*`
   - `thing-connect/call-server/handler/*`
-- TiRTC 官方文档版本：`sha256:862b33204f0e37ee56f95fd416cc4d788b2e4e968751fee223d13ac562c72e91`
-- TiRTC Flutter SDK 当前官方版本：`tirtc_flutter: 2.3.1`
+- TiRTC 官方文档调研基线：`sha256:862b33204f0e37ee56f95fd416cc4d788b2e4e968751fee223d13ac562c72e91`
+- TiRTC Flutter SDK 调研基线：`tirtc_flutter: 2.3.1`
 
 ### 1.2 核心结论
 
@@ -67,7 +69,7 @@ Flutter 实现应以当前后端 handler 和 `api-reference.md` 为准，不要�
 
 首期建议：
 
-- Android 5.0 / API 21 及以上。
+- Android API 24 及以上。
 - iOS 13.0 及以上。
 - 手机竖屏为主，兼容平板和横屏实时视频页。
 
@@ -776,12 +778,14 @@ Flutter 模型应保留服务端返回的全部媒体能力字段，即使实时
 
 ### 11.1 SDK 基线
 
+以下依赖是 2026-08-20 的原始设计输入，不是当前候选声明；当前精确版本及 Android/iOS native 闭包见[发布检查表](./release-checklist.md)。
+
 ```yaml
 dependencies:
   tirtc_flutter: 2.3.1
 ```
 
-要求 Flutter `>=3.13.0`、Dart `>=3.1.0 <4.0.0`。Android 工程还需按官方文档配置 TiRTC Maven 仓库。SDK 包内 README、当前版本依赖和官方示例是实现时的最终运行合同。
+要求 Flutter `>=3.13.0`、Dart `>=3.1.0 <4.0.0`。Android 工程还需按官方文档配置 TiRTC Maven 仓库。执行时以 lock 解析到的 SDK 包内 README、平台依赖声明和同版本官方示例作为运行合同。
 
 ### 11.2 固定媒体契约
 
@@ -1153,7 +1157,7 @@ lib/
 
 ### 17.3 实时音视频
 
-- `DOCS_READY`：SDK 2.3.1 文档、依赖和示例可定位。
+- `DOCS_READY`：当前候选对应的官方文档、lock 解析依赖、包内 README 和同版本示例可定位，版本身份与[发布检查表](./release-checklist.md)一致。
 - `INTEGRATED`：SDK、权限、Token 接口和页面代码完成。
 - `BUILT`：Android/iOS 目标构建通过。
 - `INITIALIZED`：真实设备上 `TiRtc.initialize` 成功。
@@ -1205,7 +1209,8 @@ lib/
 ### 19.1 已验证事实
 
 - 线上 `/devices`、`/bind`、`/contacts` 和智能体编辑页面与本地源码结构一致。
-- Flutter SDK 2.3.1 提供连接、远端音视频播放、媒体订阅、视频视图和麦克风对讲能力。
+- 2026-08-20 调研基线的 Flutter SDK 2.3.1 已提供连接、远端音视频播放、媒体订阅、视频视图和麦克风对讲能力；当前候选版本见[发布检查表](./release-checklist.md)。
+- 2026-09-23 已从 `pubspec.lock` 解析 `tirtc_flutter 2.5.0`，其包内 Android/iOS 声明与 iOS Pod lock 均为 native 2.5.0；该机械闭包仍不替代真机媒体资格。
 - 当前 ThingConnect 媒体契约为 stream 10/11/14，视频 H.264，音频 G.711A，对讲默认 8 kHz。
 - App 需要调用 user-server、ai-server、call-server，不需要调用设备端 API 或直连 MQTT。
 - 当前 Web 智能体头像上传按钮没有实现，不应误列为已有后端能力。
@@ -1214,7 +1219,7 @@ lib/
 
 - 使用真实账号、在线设备完成 Android/iOS 的 `CONNECTED` 和 `MEDIA_PLAYING` 验证。
 - 确认生产环境易盾是否提供 Flutter 原生 SDK；若没有，评审使用平台原生桥接还是受控 WebView。
-- 核对 `tirtc_flutter` 2.3.1 包内 README、Android Maven 配置、iOS Pod 配置和权限声明。
+- Android/iOS 真机初始化、连接、首帧、声音、对讲与释放结果。
 - 验证当前设备固件对 stream 14 的 G.711A 8 kHz 解码和扬声器播放。
 - 确认 AI 文件上传的实际网关大小限制和允许 MIME。
 - 确认是否将 `in_call=true` 提示纳入首期，以及 App 后台时断开还是保活。

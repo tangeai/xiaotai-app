@@ -2,7 +2,7 @@
 
 > 实施日期：2026-08-20
 >
-> 对应范围：[架构设计与开发需求清单 18.1 M0](./thingconnect-flutter-architecture-and-checklist.md#181-m0-工程基础)
+> 对应范围：[架构设计与开发需求清单 18.1 M0](../../thingconnect-flutter-architecture-and-checklist.md#181-m0-工程基础)
 
 ## 1. 实施结论
 

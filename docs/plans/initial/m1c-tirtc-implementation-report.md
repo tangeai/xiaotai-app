@@ -4,7 +4,7 @@
 >
 > 稳定性修正与模拟器复验：2026-08-21
 >
-> 对应范围：[架构设计与开发需求清单 18.4 M1-C](./thingconnect-flutter-architecture-and-checklist.md#184-m1-c-tirtc-实时模块)
+> 对应范围：[架构设计与开发需求清单 18.4 M1-C](../../thingconnect-flutter-architecture-and-checklist.md#184-m1-c-tirtc-实时模块)
 
 ## 1. 实施结论
 

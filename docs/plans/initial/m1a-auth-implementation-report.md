@@ -2,7 +2,7 @@
 
 > 实施日期：2026-08-20
 >
-> 对应范围：[架构设计与开发需求清单 18.2 M1-A](./thingconnect-flutter-architecture-and-checklist.md#182-m1-a-账号模块)
+> 对应范围：[架构设计与开发需求清单 18.2 M1-A](../../thingconnect-flutter-architecture-and-checklist.md#182-m1-a-账号模块)
 
 ## 1. 实施结论
 

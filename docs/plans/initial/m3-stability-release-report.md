@@ -2,7 +2,7 @@
 
 > 实施日期：2026-08-21
 >
-> 对应范围：[架构设计与开发需求清单 18.7 M3](./thingconnect-flutter-architecture-and-checklist.md#187-m3-稳定性与发布)
+> 对应范围：[架构设计与开发需求清单 18.7 M3](../../thingconnect-flutter-architecture-and-checklist.md#187-m3-稳定性与发布)
 
 ## 1. 实施结论
 
@@ -59,7 +59,7 @@ M3 的代码稳定性、自动化测试、单一配置、安全预检、CI 和 A
 
 1. Android 负责人提供正式 keystore，执行 AAB 签名、证书指纹和升级安装验证。
 2. iOS 负责人提供 Team/Provisioning Profile，执行 Archive 和 Validate App。
-3. 测试负责人准备 Android/iOS 真机、测试账号和在线设备，按 [发布检查表](./release-checklist.md) 执行真实媒体、弱网、前后台和 20 次进出。
+3. 测试负责人准备 Android/iOS 真机、测试账号和在线设备，按 [发布检查表](../../release-checklist.md) 执行真实媒体、弱网、前后台和 20 次进出。
 4. 只有设备端实际播放 stream 14 后，才能将 `TALKBACK` 标记为通过。
 
 ## 6. 已知限制

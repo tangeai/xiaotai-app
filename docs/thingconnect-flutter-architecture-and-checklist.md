@@ -7,6 +7,8 @@
 > 输入文档：[ThingConnect Flutter App 需求文档](./thingconnect-flutter-app-requirements.md)
 >
 > 目标：给出可直接用于 Flutter 工程初始化、任务拆分、代码评审和验收的务实架构。首期面向 Android/iOS，不做与当前业务规模不匹配的过度设计。
+>
+> 版本说明：本文中的具体 SDK 版本是编制时设计基线；当前候选身份统一以[发布检查表](./release-checklist.md)为准。
 
 ## 1. 架构目标
 
@@ -69,10 +71,10 @@
 | 权限 | `permission_handler` | 麦克风权限检查和系统设置跳转 |
 | 文件选择 | `file_picker` | 知识库文件上传 |
 | 日期格式 | `intl` | 绑定时间、申请时间显示 |
-| RTC | `tirtc_flutter: 2.3.1` | 连接、音视频播放和语音对讲 |
+| RTC | `tirtc_flutter`（精确版本见发布检查表） | 连接、音视频播放和语音对讲 |
 | 测试 | `flutter_test`、`integration_test`、`mocktail` | 单元、组件和集成测试 |
 
-依赖版本除 TiRTC 外在建仓时使用团队当前稳定版本并锁定到 `pubspec.lock`。不在架构文档中写死易过期的第三方包版本。
+所有依赖解析结果锁定到 `pubspec.lock`；TiRTC 还由发布预检核对 Flutter 包、Android/iOS native 声明、平台解析结果与当前发布事实。本架构文档不平行维护易过期的当前版本号。
 
 ### 3.2 暂不引入的常用包
 
@@ -434,7 +436,7 @@ stateDiagram-v2
 ### 11.5 静音
 
 - 静音只控制本地 AudioOutput，不取消视频订阅。
-- Flutter SDK 2.3.1 已公开 `AudioOutput.setVolume(0/100)`，使用音量接口实现静音/恢复，避免反复 detach/attach。
+- Flutter SDK 已公开 `AudioOutput.setVolume(0/100)`，使用音量接口实现静音/恢复，避免反复 detach/attach；当前候选版本见发布检查表。
 - 调整声音前确认 Session 仍为 connected；调用失败进入可提示错误，不影响视频显示。
 
 ### 11.6 释放流程
@@ -706,7 +708,7 @@ M2-A 和 M2-B 可在 M1-B 后并行开发。实时链路应尽早在 M1-C 前半
 
 ### 18.2 M1-A 账号模块
 
-> 实施状态（2026-08-20）：AUTH-001、AUTH-003 至 AUTH-008 已完成；AUTH-002 已完成 Android/iOS 共用的 WebView Gateway，Android 线上易盾运行验证通过，iOS device build 通过，易盾交互仍需 iOS 真机补验。详见 [M1-A 实施记录](./m1a-auth-implementation-report.md)。
+> 实施状态（2026-08-20）：AUTH-001、AUTH-003 至 AUTH-008 已完成；AUTH-002 已完成 Android/iOS 共用的 WebView Gateway，Android 线上易盾运行验证通过，iOS device build 通过，易盾交互仍需 iOS 真机补验。详见 [M1-A 实施记录](./plans/initial/m1a-auth-implementation-report.md)。
 
 | ID | 优先级 | 开发需求 | 完成标准 |
 |---|---|---|---|
@@ -721,7 +723,7 @@ M2-A 和 M2-B 可在 M1-B 后并行开发。实时链路应尽早在 M1-C 前半
 
 ### 18.3 M1-B 设备模块
 
-> 实施状态（2026-08-20）：DEV-001 至 DEV-011 已完成。设备全部用户侧接口、四态列表、下拉刷新、配额门禁、两种绑定、命名、重置、能力展示和自动化测试均已实现。详见 [M1-B 实施记录](./m1b-device-implementation-report.md)。
+> 实施状态（2026-08-20）：DEV-001 至 DEV-011 已完成。设备全部用户侧接口、四态列表、下拉刷新、配额门禁、两种绑定、命名、重置、能力展示和自动化测试均已实现。详见 [M1-B 实施记录](./plans/initial/m1b-device-implementation-report.md)。
 
 | ID | 优先级 | 开发需求 | 完成标准 |
 |---|---|---|---|
@@ -739,7 +741,7 @@ M2-A 和 M2-B 可在 M1-B 后并行开发。实时链路应尽早在 M1-C 前半
 
 ### 18.4 M1-C TiRTC 实时模块
 
-> 实施状态（2026-08-21）：RTC-001 至 RTC-018 已完成代码、自动化测试和 Android/iOS 构建验证；Android 模拟器真实链路已达到 INITIALIZED、CONNECTED、MEDIA_PLAYING。RTC-004 的真机权限弹窗、RTC-019 的真机对讲以及 RTC-020 的连续 20 次稳定性测试仍待真机验收。详见 [M1-C 实施记录](./m1c-tirtc-implementation-report.md)。
+> 实施状态（2026-08-21）：RTC-001 至 RTC-018 已完成代码、自动化测试和 Android/iOS 构建验证；Android 模拟器真实链路已达到 INITIALIZED、CONNECTED、MEDIA_PLAYING。RTC-004 的真机权限弹窗、RTC-019 的真机对讲以及 RTC-020 的连续 20 次稳定性测试仍待真机验收。详见 [M1-C 实施记录](./plans/initial/m1c-tirtc-implementation-report.md)。
 
 | ID | 优先级 | 开发需求 | 完成标准 |
 |---|---|---|---|
@@ -788,7 +790,7 @@ M2-A 和 M2-B 可在 M1-B 后并行开发。实时链路应尽早在 M1-C 前半
 
 ### 18.6 M2-B 联系人
 
-> 实施状态（2026-08-21）：CON-001 至 CON-011 已完成代码、自动化测试、Android/iOS 构建和 Android 模拟器真实只读接口验证。跨账号申请、审批及线上写操作仍需使用双测试账号完成一次端到端联调。详见 [M2-B 实施记录](./m2b-contact-implementation-report.md)。
+> 实施状态（2026-08-21）：CON-001 至 CON-011 已完成代码、自动化测试、Android/iOS 构建和 Android 模拟器真实只读接口验证。跨账号申请、审批及线上写操作仍需使用双测试账号完成一次端到端联调。详见 [M2-B 实施记录](./plans/initial/m2b-contact-implementation-report.md)。
 
 | ID | 优先级 | 开发需求 | 完成标准 |
 |---|---|---|---|
@@ -833,7 +835,7 @@ M2-A 和 M2-B 可在 M1-B 后并行开发。实时链路应尽早在 M1-C 前半
 | REL-001 | P0 | 固化单一 App 配置与发布检查 | 发布包读取 `config/app_config.json`，服务地址和 HTTP 日志开关可追踪 |
 | REL-002 | P0 | 固化版本号和发布检查表 | SDK/服务环境/App 版本可追踪 |
 
-M3 已于 2026-08-21 完成代码、自动化、安全预检、单一配置、CI 和 Android/iOS 未签名 Debug/Release 构建。正式签名与真机弱网/媒体/对讲仍需外部凭据和设备，详见 [M3 实施记录](./m3-stability-release-report.md) 与 [发布检查表](./release-checklist.md)。
+M3 已于 2026-08-21 完成代码、自动化、安全预检、单一配置、CI 和 Android/iOS 未签名 Debug/Release 构建。正式签名与真机弱网/媒体/对讲仍需外部凭据和设备，详见 [M3 实施记录](./plans/initial/m3-stability-release-report.md) 与 [发布检查表](./release-checklist.md)。
 
 ## 19. 阶段验收门禁
 
@@ -866,7 +868,7 @@ M1 发布最低门禁：BUILT + Android/iOS 真机完成 CONNECTED、MEDIA_PLAYI
 
 ### 21.1 已验证事实
 
-- 当前官方 TiRTC Flutter SDK 为 `tirtc_flutter: 2.3.1`。
+- 当前候选 TiRTC Flutter/native 身份统一由[发布检查表](./release-checklist.md)维护；2026-09-23 执行预检解析结果为 Flutter 2.5.0、Android/iOS native 2.5.0。
 - Flutter SDK 要求 Flutter `>=3.13.0`、Dart `>=3.1.0 <4.0.0`。
 - TiRTC Android 最低支持 API 21；当前 Flutter 3.41 工具链最低支持 API 24，因此 App 实际最低版本为 Android API 24、iOS 13.0。
 - SDK 提供连接、音视频输出、视频 View、订阅、麦克风输入和显式 dispose 能力。
@@ -876,7 +878,7 @@ M1 发布最低门禁：BUILT + Android/iOS 真机完成 CONNECTED、MEDIA_PLAYI
 ### 21.2 待联调项
 
 - 易盾在 Android/iOS 的最终接入方式。
-- `tirtc_flutter` 2.3.1 包内 README 与创建工程后的实际 Gradle/Pod 依赖。
+- 核对当前候选版本的 `tirtc_flutter` 包内 README 与 Gradle/Pod 实际解析的依赖。
 - 真实设备 G.711A 8 kHz stream 14 播放。
 - Android/iOS 真机初始化、连接、首帧、声音和对讲。
 - AI 文件上传网关大小和允许 MIME。
@@ -890,9 +892,9 @@ M1 发布最低门禁：BUILT + Android/iOS 真机完成 CONNECTED、MEDIA_PLAYI
 
 ## 22. 当前实施状态与下一步
 
-M0、M1-A 账号、M1-B 设备、M1-C TiRTC 代码、M2-B 联系人与 M3 稳定性/发布自动化已完成实施，并形成对应实施记录。M2-A 智能体与 AI 资源已恢复入口并进入实现收口，设备插件写入仍受线上合同探针停线；M2-C 多人对讲也处于独立实施计划中。二者在真实账号/设备资格完成前均不得宣称产品完成。
+M0、M1-A 账号、M1-B 设备、M1-C TiRTC 代码、M2-A 智能体与 AI 资源、M2-B 联系人、M2-C 多人对讲及 M3 稳定性/发布自动化已完成工程实施并形成对应记录。设备插件写入仍受线上合同探针停线；在真实账号、设备与真机资格完成前不得把自动化或构建结论改写为产品发布资格。
 
-下一步是完成当前候选的自动化、双端未签名构建与独立复核，并准备签名凭据、专用测试账号、在线设备和 Android/iOS 真机，执行 AI 资源 CRUD/上传清理、音色试听后实时音频与按住说话，以及 M3 发布检查表中的真实媒体、弱网、20 次进出与正式签名门禁；同时可补充 M2-B 双账号跨账号申请和审批联调。
+下一步是完成当前候选的自动化、双端未签名构建与独立复核，并准备签名凭据、专用测试账号、在线设备和 Android/iOS 真机，执行发布检查表中的生产 CRUD/清理、真实媒体、弱网、20 次进出与正式签名门禁；同时可补充 M2-B 双账号跨账号申请和审批联调。
 
 ## 23. 资料依据
 
