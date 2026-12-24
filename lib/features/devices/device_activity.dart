@@ -158,6 +158,8 @@ class _ActivityState extends ConsumerState<ActivityPage> {
                   trailing: const CloseButton(),
                 ),
                 const Text('内容由 AI 生成，请注意核实。'),
+                if (task?['question'] case final String question)
+                  SelectableText('提问 · $question'),
                 if (!widget.history)
                   RecognitionMedia(
                     path: '$recordsPath/${segment(entry['public_id'])}',
@@ -178,9 +180,30 @@ class _ActivityState extends ConsumerState<ActivityPage> {
                     if (item['result'] case {'labels': final List labels})
                       Text(labels.whereType<String>().join(' · ')),
                     if (item['result'] case {'alarm': true}) const Text('异常告警'),
+                    if (item['summary_stage'] case {
+                      'structured_result': final Map data,
+                      'output_schema': final Map schema,
+                    })
+                      _ResultText(
+                        label: '复制总结',
+                        value: summaryText(schema, data),
+                      ),
                     if (item['result'] case final Map value)
-                      SelectableText(
-                        '${value['summary'] ?? value['speech_text'] ?? ''}',
+                      _ResultText(
+                        label: '复制结果',
+                        value: [
+                          if (value['summary'] case final String summary)
+                            summary,
+                          if (value['details'] case final Map details)
+                            for (final e in details.entries)
+                              '${e.key} · ${readable(e.value)}',
+                          if (value['speech_text'] case final String speech)
+                            '设备播报 · $speech',
+                          if (value['alarm'] case {
+                            'reason': final String reason,
+                          })
+                            '异常告警 · $reason',
+                        ].join('\n'),
                       ),
                   ],
                 ],
@@ -662,4 +685,53 @@ class _TranscriptState extends ConsumerState<_Transcript> {
         const Text('暂无转写内容'),
     ],
   );
+}
+
+String readable(Object? value) => switch (value) {
+  List items => items.map(readable).join('\n'),
+  Map fields =>
+    fields.entries
+        .where(
+          (e) =>
+              !const ['type', 'mode', 'style', 'color', 'icon'].contains(e.key),
+        )
+        .map((e) => readable(e.value))
+        .join('\n'),
+  null => '',
+  _ => value.toString().replaceAll('**', ''),
+};
+String summaryText(Map schema, Map data) {
+  if (schema['fields'] case final List fields) {
+    return [
+      schema['title'] ?? '会议纪要',
+      for (final field in fields.whereType<Map>())
+        '【${field['label']}】\n${readable(data[field['key']])}',
+    ].join('\n');
+  }
+  return readable(data);
+}
+
+class _ResultText extends StatelessWidget {
+  const _ResultText({required this.label, required this.value});
+  final String label, value;
+  @override
+  Widget build(BuildContext context) => value.isEmpty
+      ? const SizedBox.shrink()
+      : Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SelectableText(value),
+            TextButton(
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: value));
+                if (context.mounted) {
+                  ScaffoldMessenger.of(
+                    context,
+                  ).showSnackBar(const SnackBar(content: Text('已复制')));
+                }
+              },
+              child: Text(label),
+            ),
+          ],
+        );
 }

@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'dart:ui' as ui;
+import 'package:file_picker/file_picker.dart';
+import 'package:thingconnect/core/network/api_failure.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -35,18 +38,73 @@ Future<void> scanShare(
     confirmLabel: '接收分享',
   );
   if (!yes || !context.mounted) return;
-  try {
-    await ref.read(deviceServicesProvider).claim(token);
-    if (context.mounted) {
-      await ref.read(deviceListControllerProvider.notifier).load();
-    }
-  } catch (e) {
-    if (context.mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(operationFailure(e))));
+  final claimed = await Navigator.push<bool>(
+    context,
+    MaterialPageRoute(builder: (_) => ClaimPage(token: token)),
+  );
+  if (context.mounted && claimed == true)
+    await ref.read(deviceListControllerProvider.notifier).load();
+}
+
+class ClaimPage extends ConsumerStatefulWidget {
+  const ClaimPage({required this.token, super.key});
+  final String token;
+  @override
+  ConsumerState<ClaimPage> createState() => _ClaimState();
+}
+
+class _ClaimState extends ConsumerState<ClaimPage> {
+  String? message;
+  bool retry = false;
+  @override
+  void initState() {
+    super.initState();
+    unawaited(claim());
+  }
+
+  Future<void> claim() async {
+    setState(() {
+      message = null;
+      retry = false;
+    });
+    try {
+      await ref.read(deviceServicesProvider).claim(widget.token);
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (!mounted) return;
+      final code = e is AppFailure ? e.businessCode : null;
+      setState(() {
+        retry = !const [40300, 40401, 409, 401].contains(code);
+        message = switch (code) {
+          40401 => '二维码已过期、被领取或取消，请向设备主人索取新码。',
+          40300 => '不能领取自己分享的设备。',
+          409 => '你已收到这台设备的分享，可在设备列表查看。',
+          _ => operationFailure(e),
+        };
+      });
     }
   }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('领取分享')),
+    body: ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        if (message == null) ...[
+          const LinearProgressIndicator(),
+          const Text('正在领取分享…'),
+        ] else ...[
+          Text(message!),
+          if (retry) FilledButton(onPressed: claim, child: const Text('重试')),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('返回设备列表'),
+          ),
+        ],
+      ],
+    ),
+  );
 }
 
 class SharePage extends ConsumerStatefulWidget {
@@ -126,6 +184,36 @@ class _ShareState extends ConsumerState<SharePage> {
     }
   }
 
+  bool saving = false;
+  Future<void> saveCode() async {
+    final current = image;
+    if (saving || current == null) return;
+    setState(() => saving = true);
+    try {
+      final recorder = ui.PictureRecorder();
+      _CodePainter(current).paint(Canvas(recorder), const Size.square(768));
+      final picture = recorder.endRecording();
+      final bitmap = picture.toImageSync(768, 768);
+      picture.dispose();
+      final bytes = await bitmap
+          .toByteData(format: ui.ImageByteFormat.png)
+          .whenComplete(bitmap.dispose);
+      if (!mounted || image != current || expiresAt!.isBefore(DateTime.now()))
+        return;
+      await FilePicker.platform.saveFile(
+        fileName: 'device-share.png',
+        bytes: bytes!.buffer.asUint8List(),
+      );
+    } catch (_) {
+      if (mounted)
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('保存失败，请检查文件权限后重试')));
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
   bool claimed(Json row) =>
       row['claimed'] as bool? ?? (row['recipient_email'] ?? '') != '';
   @override
@@ -195,6 +283,11 @@ class _ShareState extends ConsumerState<SharePage> {
               size: const Size.square(248),
               painter: _CodePainter(image!),
             ),
+          ),
+          const SizedBox(height: 12),
+          FilledButton(
+            onPressed: saving ? null : saveCode,
+            child: const Text('保存二维码'),
           ),
         ],
       ],

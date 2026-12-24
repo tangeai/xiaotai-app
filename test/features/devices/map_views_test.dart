@@ -81,7 +81,11 @@ void main() {
           };
           return (
             statusCode: 200,
-            body: {'code': 200, 'msg': 'ok', 'data': data},
+            body: {
+              'code': o.path.endsWith('/claim') ? 40401 : 200,
+              'msg': 'ok',
+              'data': data,
+            },
           );
         });
       Future<void> open(Widget page) async {
@@ -119,6 +123,9 @@ void main() {
       await tap('取消邀请');
       await tap('取消');
       expect(requests.length, 1);
+      await open(ClaimPage(token: 'A' * 43));
+      expect(find.textContaining('二维码已过期'), findsOneWidget);
+      expect(find.text('重试'), findsNothing);
       await open(const SharePage(deviceId: 'DEMO', manage: false));
       expect(find.textContaining('有效至'), findsOneWidget);
       await open(const ActivityPage.conversations('DEMO'));
@@ -156,6 +163,17 @@ void main() {
       await tap('DEMO · 已完成');
       await tap('转写原文');
       expect(find.text('示例发言'), findsOneWidget);
+      expect(
+        summaryText(
+          {
+            'fields': [
+              {'key': 'topic', 'label': '议题'},
+            ],
+          },
+          {'topic': '讨论'},
+        ),
+        contains('【议题】'),
+      );
     });
   }
 }
