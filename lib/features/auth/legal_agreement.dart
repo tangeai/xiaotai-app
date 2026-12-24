@@ -27,21 +27,24 @@ class AuthAgreementConsent extends StatelessWidget {
           child: Wrap(
             crossAxisAlignment: WrapCrossAlignment.center,
             children: <Widget>[
-              const Text(
-                '我已阅读并同意',
-                style: TextStyle(fontSize: 12, color: AppColors.muted),
+              InkWell(
+                onTap: () => onChanged(!value),
+                child: const Text(
+                  '我已阅读并同意',
+                  style: TextStyle(fontSize: 12, color: AppColors.muted),
+                ),
               ),
-              _AgreementLink(
-                label: '隐私政策',
-                assetPath: 'assets/legal/privacy_policy_v1.md',
+              AgreementLink(
+                label: '《用户协议》',
+                assetPath: 'assets/legal/terms_of_service_v1.md',
               ),
               const Text(
                 '和',
                 style: TextStyle(fontSize: 12, color: AppColors.muted),
               ),
-              _AgreementLink(
-                label: '用户服务协议',
-                assetPath: 'assets/legal/terms_of_service_v1.md',
+              AgreementLink(
+                label: '《隐私政策》',
+                assetPath: 'assets/legal/privacy_policy_v1.md',
               ),
             ],
           ),
@@ -51,8 +54,12 @@ class AuthAgreementConsent extends StatelessWidget {
   }
 }
 
-class _AgreementLink extends StatelessWidget {
-  const _AgreementLink({required this.label, required this.assetPath});
+class AgreementLink extends StatelessWidget {
+  const AgreementLink({
+    super.key,
+    required this.label,
+    required this.assetPath,
+  });
 
   final String label;
   final String assetPath;
@@ -60,7 +67,7 @@ class _AgreementLink extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return TextButton(
-      onPressed: () => _showAgreement(context),
+      onPressed: () => showAgreement(context),
       style: TextButton.styleFrom(
         minimumSize: const Size(0, 30),
         padding: const EdgeInsets.symmetric(horizontal: 3),
@@ -70,61 +77,49 @@ class _AgreementLink extends StatelessWidget {
     );
   }
 
-  Future<void> _showAgreement(BuildContext context) async {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (context) => FractionallySizedBox(
-        heightFactor: 0.88,
-        child: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                Text(label, style: Theme.of(context).textTheme.titleLarge),
-                const SizedBox(height: AppSpacing.md),
-                Expanded(
-                  child: FutureBuilder<String>(
-                    future: rootBundle.loadString(assetPath),
-                    builder: (context, snapshot) {
-                      if (!snapshot.hasData) {
-                        if (snapshot.hasError) {
-                          return const Center(child: Text('协议加载失败，请稍后重试'));
-                        }
-                        return const Center(child: CircularProgressIndicator());
-                      }
-                      return Markdown(
-                        data: _removeDocumentTitle(snapshot.data!),
-                        selectable: true,
-                        padding: EdgeInsets.zero,
-                        styleSheet:
-                            MarkdownStyleSheet.fromTheme(
-                              Theme.of(context),
-                            ).copyWith(
-                              p: Theme.of(context).textTheme.bodyMedium
-                                  ?.copyWith(
-                                    height: 1.65,
-                                    color: AppColors.inkSoft,
-                                  ),
-                              h1: Theme.of(context).textTheme.headlineSmall,
-                              h2: Theme.of(context).textTheme.titleLarge,
-                              h3: Theme.of(context).textTheme.titleMedium,
-                              tableHead: const TextStyle(
-                                color: AppColors.ink,
-                                fontWeight: FontWeight.w700,
-                              ),
-                              tableBody: const TextStyle(
-                                color: AppColors.inkSoft,
-                                fontSize: 13,
-                              ),
-                            ),
-                      );
-                    },
-                  ),
-                ),
-              ],
+  Future<void> showAgreement(BuildContext context) async {
+    final content = rootBundle.loadString(assetPath);
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (context) => Scaffold(
+          appBar: AppBar(title: Text(label.replaceAll(RegExp('[《》]'), ''))),
+          body: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: FutureBuilder<String>(
+                future: content,
+                builder: (context, snapshot) {
+                  if (!snapshot.hasData) {
+                    if (snapshot.hasError) {
+                      return const Center(child: Text('协议加载失败，请稍后重试'));
+                    }
+                    return const Center(child: CircularProgressIndicator());
+                  }
+                  return Markdown(
+                    data: _removeDocumentTitle(snapshot.data!),
+                    selectable: true,
+                    padding: EdgeInsets.zero,
+                    styleSheet: MarkdownStyleSheet.fromTheme(Theme.of(context))
+                        .copyWith(
+                          p: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                            height: 1.65,
+                            color: AppColors.inkSoft,
+                          ),
+                          h1: Theme.of(context).textTheme.headlineSmall,
+                          h2: Theme.of(context).textTheme.titleLarge,
+                          h3: Theme.of(context).textTheme.titleMedium,
+                          tableHead: const TextStyle(
+                            color: AppColors.ink,
+                            fontWeight: FontWeight.w700,
+                          ),
+                          tableBody: const TextStyle(
+                            color: AppColors.inkSoft,
+                            fontSize: 13,
+                          ),
+                        ),
+                  );
+                },
+              ),
             ),
           ),
         ),

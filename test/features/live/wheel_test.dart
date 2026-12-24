@@ -1,0 +1,193 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:thingconnect/features/live/control_editor.dart';
+import 'package:thingconnect/features/live/hardware_controls.dart';
+
+List<HardwareKey> mappings(String mode) =>
+    HardwareKey.parse(controlFixture(mode));
+Map<String, dynamic> controlFixture(String mode) => {
+  'dpad': {
+    'visible': true,
+    'field': 'motion',
+    'mode': mode,
+    'values': {
+      'up': 'north',
+      'right': 'east',
+      'left': 'west',
+      'down': 'south',
+      'stop': 'halt',
+    },
+  },
+  'center': {
+    'visible': true,
+    'label': '复位',
+    'field': 'center',
+    'value': 'reset',
+    'mode': 'click',
+  },
+  'keys': [
+    for (int i = 1; i <= 7; i++)
+      {
+        'slot': 'k$i',
+        'visible': true,
+        'label': 'K$i',
+        'field': 'k$i',
+        'value': '1',
+        'mode': 'click',
+      },
+  ],
+};
+void main() {
+  testWidgets('configuration and hardware confirmations allow cancellation', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final config = controlFixture('click');
+    config['center']['mode'] = 'confirm';
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: ControlEditor(
+            view: {'effective': config, 'can_edit': true},
+            device: 'demo',
+            current: () => true,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('恢复设备默认'));
+    await tester.tap(find.text('恢复设备默认'));
+    await tester.pumpAndSettle();
+    expect(find.text('确定恢复设备默认配置吗？'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    final sent = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: HardwarePanel(
+            keys: HardwareKey.parse(config),
+            enabled: true,
+            collapsed: false,
+            send: (k, a) {
+              sent.add(k.value);
+              return true;
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('复位'));
+    await tester.pumpAndSettle();
+    expect(find.text('确定执行「复位」吗？'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(sent, isEmpty);
+  });
+
+  for (final width in [320.0, 375.0, 430.0]) {
+    testWidgets('direction sectors and side keys map by slot at $width', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = Size(width, 640);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final events = <String>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: HardwarePanel(
+              keys: mappings('click'),
+              collapsed: false,
+              enabled: true,
+              send: (k, a) {
+                events.add(k.value);
+                return true;
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final wheel = tester.getRect(find.byKey(const Key('direction-wheel')));
+      expect(wheel.size, const Size.square(182));
+      expect(
+        tester.getSize(find.byKey(const Key('hardware-center'))),
+        const Size.square(84),
+      );
+      for (final offset in [
+        const Offset(0, -66),
+        const Offset(66, 0),
+        const Offset(0, 66),
+        const Offset(-66, 0),
+        Offset.zero,
+      ]) {
+        await tester.tapAt(wheel.center + offset);
+        await tester.pump();
+      }
+      expect(events, ['north', 'east', 'south', 'west', 'reset']);
+      expect(tester.getCenter(find.text('K4')).dx, lessThan(wheel.left));
+      expect(tester.getCenter(find.text('K7')).dx, greaterThan(wheel.right));
+      expect(tester.getCenter(find.text('K2')).dy, greaterThan(wheel.bottom));
+      expect(tester.takeException(), isNull);
+    });
+  }
+  testWidgets(
+    'pointer, keyboard and collapse stop holds without crossing sectors',
+    (tester) async {
+      final events = <String>[];
+      final keys = mappings('hold');
+      Widget panel(bool enabled) => MaterialApp(
+        home: Scaffold(
+          body: HardwarePanel(
+            keys: keys,
+            collapsed: false,
+            enabled: enabled,
+            send: (k, a) {
+              events.add('${k.id}:$a');
+              return true;
+            },
+          ),
+        ),
+      );
+      await tester.pumpWidget(panel(true));
+      await tester.pumpAndSettle();
+      final center = tester.getCenter(find.byKey(const Key('direction-wheel')));
+      final g = await tester.startGesture(center - const Offset(0, 67));
+      await tester.pump(const Duration(milliseconds: 251));
+      await g.moveTo(center);
+      await g.up();
+      await tester.pump(const Duration(seconds: 1));
+      expect(events, [
+        'dpad_up:hold_start',
+        'dpad_up:hold_ping',
+        'dpad_up:hold_stop',
+      ]);
+      final right = await tester.startGesture(center + const Offset(66, 0));
+      await right.cancel();
+      expect(events.last, 'dpad_right:hold_stop');
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.keyA);
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.keyA);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.keyA);
+      expect(events.skip(5), ['dpad_left:hold_start', 'dpad_left:hold_stop']);
+      final g2 = await tester.startGesture(center + const Offset(0, 67));
+      await tester.tap(find.text('收起控制'));
+      await tester.pumpAndSettle();
+      await g2.up();
+      expect(events.last, 'dpad_down:hold_stop');
+      await tester.tap(find.text('展开控制'));
+      await tester.pumpWidget(panel(false));
+      await tester.pumpAndSettle();
+      await tester.tapAt(center + const Offset(66, 0));
+      expect(events.length, 9);
+    },
+  );
+}

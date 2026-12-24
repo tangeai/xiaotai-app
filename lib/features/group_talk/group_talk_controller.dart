@@ -126,7 +126,7 @@ class GroupTalkController extends StateNotifier<GroupTalkPageState> {
       syncWarningMessage: null,
     );
     try {
-      final devices = await _deviceRepository.getDevices();
+      final devices = await _deviceRepository.includingReceived(_deviceId);
       if (!_isCurrent(request)) {
         return false;
       }

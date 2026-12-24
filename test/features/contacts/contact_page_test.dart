@@ -70,6 +70,22 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    final previousSize = tester.view.physicalSize;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    for (final width in [320.0, 390.0, 430.0]) {
+      tester.view.physicalSize = Size(width, 844);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(
+        tester.getTopLeft(find.text('添加')).dy,
+        greaterThan(tester.getTopLeft(find.text('全部')).dy),
+      );
+    }
+    tester.view.physicalSize = previousSize;
+    tester.platformDispatcher.clearTextScaleFactorTestValue();
+    await tester.pumpAndSettle();
     expect(find.text('设备联系人'), findsOneWidget);
     expect(find.text('添加'), findsOneWidget);
     expect(find.text('待审批'), findsOneWidget);
@@ -107,6 +123,16 @@ void main() {
     expect(onlineStatus.center.dy, closeTo(idRow.center.dy, 1));
     expect(onlineStatus.right, closeTo(idRow.right, 1));
 
+    await tester.tap(find.text('我的设备'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('contact-menu-11')), findsNothing);
+    await tester.tap(find.text('全部'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '门铃');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('contact-menu-12')), findsNothing);
+    await tester.enterText(find.byType(TextField), '');
+    await tester.pumpAndSettle();
     await tester.tap(find.text('添加'));
     await tester.pumpAndSettle();
     expect(find.text('添加联系人'), findsOneWidget);
@@ -121,6 +147,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('修改备注'), findsOneWidget);
     expect(find.text('删除联系人'), findsOneWidget);
+    await tester.tap(find.text('删除联系人'));
+    await tester.pumpAndSettle();
+    expect(find.text('删除联系人？'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(find.text('修改备注'), findsOneWidget);
     Navigator.of(tester.element(find.text('修改备注'))).pop();
     await tester.pumpAndSettle();
 

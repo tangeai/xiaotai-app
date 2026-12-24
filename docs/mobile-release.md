@@ -1,5 +1,9 @@
 # 双端打包
 
+## 1.0.0+5 蒲公英更新说明
+
+登录、注册和找回密码可直接输入邮箱或手机号。设备绑定支持粘贴六位绑定码。优化设备分享、联系人和多人对讲页面，查找及切换 AI 角色更方便。新增识别记录筛选和会议纪要分段阅读，查看会话后返回可保留列表位置。
+
 ## 1.0.0+4 蒲公英更新说明
 
 Android 版使用新包名，需独立安装并重新登录，可与旧版并存。修复重新登录后偶尔被旧请求退出的问题。注册或找回密码时，短时间返回再进入仍可使用已收到的验证码。统一邮箱大小写处理，修正重发提示、后台返回后的倒计时和频繁请求后的等待时间。
@@ -10,7 +14,7 @@ Android 版使用新包名，需独立安装并重新登录，可与旧版并存
 
 ## 打包流程
 
-进入 [Actions → Mobile packages](https://github.com/tangeai/xiaotai-app/actions/workflows/mobile.yml)，选 main，点击 Run workflow。默认只做测试包，勾选 sign 才尝试正式签名。推送 v* 标签自动尝试签名，标签提交须已合入 main，名称须匹配 pubspec.yaml 的版本，例如 1.0.0+4 对应 v1.0.0 或 v1.0.0+4。发版前先递增构建号。
+进入 [Actions → Mobile packages](https://github.com/tangeai/xiaotai-app/actions/workflows/mobile.yml)，选 main，点击 Run workflow。默认只做测试包，勾选 sign 才尝试正式签名。推送 v* 标签自动尝试签名，标签提交须已合入 main，名称须匹配 pubspec.yaml 的版本，例如 1.0.0+5 对应 v1.0.0 或 v1.0.0+5。发版前先递增构建号。
 
 登录 GitHub，在运行详情的 Artifacts 中按版本和平台下载，保留 14 天。两端独立执行。流程不创建 Release，也不上架。公开仓库的产物可被外部用户下载，请勿打入私密数据。
 

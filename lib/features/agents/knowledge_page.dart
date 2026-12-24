@@ -65,11 +65,12 @@ class KnowledgePage extends ConsumerWidget {
                 onRefresh: controller.loadIndexes,
                 child: ListView(
                   physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(16, 18, 16, 40),
+                  padding: const EdgeInsets.fromLTRB(14, 14, 14, 40),
                   children: <Widget>[
                     AppPageHeader(
                       title: '知识库',
-                      subtitle: '管理检索索引和已关联文件；上传与关联是两个独立阶段',
+                      count: state.indexes!.length,
+                      subtitle: '上传文件后，关联到知识库即可供角色使用',
                       titleStyle: Theme.of(context).textTheme.titleLarge
                           ?.copyWith(fontSize: 18, color: AppColors.ink),
                       subtitleStyle: Theme.of(
@@ -89,6 +90,24 @@ class KnowledgePage extends ConsumerWidget {
                       ),
                     ],
                     const SizedBox(height: AppSpacing.md),
+                    if (state.indexes!.length > 1)
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          for (final index in state.indexes!)
+                            ChoiceChip(
+                              label: Text(index.name),
+                              selected: index.id == state.selectedIndexId,
+                              onSelected: state.isBusy || !catalogConfirmed
+                                  ? null
+                                  : (value) {
+                                      if (value) {
+                                        controller.selectIndex(index.id);
+                                      }
+                                    },
+                            ),
+                        ],
+                      ),
                     if (state.indexes!.isEmpty)
                       AppEmptyView(
                         title: '还没有知识库',
@@ -130,6 +149,12 @@ class KnowledgePage extends ConsumerWidget {
                                 }
                               },
                       ),
+                      if (selected != null &&
+                          selected.description.trim().isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Text(selected.description),
+                        ),
                       const SizedBox(height: AppSpacing.sm),
                       Wrap(
                         spacing: AppSpacing.xs,

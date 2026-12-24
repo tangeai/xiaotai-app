@@ -59,12 +59,27 @@ AuthAccount authAccount({required bool phone, required String input}) {
   );
 }
 
+// Classification is independent of the keyboard. A numeric local part may
+// become an email address as the user continues typing.
+AuthAccount enteredAccount(String input) => authAccount(
+  phone: RegExp(r'^[+\d][\d\s()+.-]*$').hasMatch(input.trim()),
+  input: input,
+);
+
 String? mainlandPhone(String input) {
   final match = RegExp(r'^(?:\+86)?(1[3-9][0-9]{9})$').firstMatch(input.trim());
   return match == null ? null : '+86${match[1]}';
 }
 
 extension AccountIdentity on AuthAccount {
+  String get masked {
+    if (phone && value.length >= 11) {
+      return '${value.substring(0, value.length - 8)}****${value.substring(value.length - 4)}';
+    }
+    final at = value.indexOf('@');
+    return at > 0 ? '${value[0]}***${value.substring(at)}' : '***';
+  }
+
   String get base => phone ? '/v1/user/phone' : '/v1/user';
 
   Map<String, String> get identity {

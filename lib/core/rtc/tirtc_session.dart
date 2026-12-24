@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
@@ -36,7 +37,7 @@ class TiRtcSessionFactory implements RtcSessionFactory {
   }
 }
 
-class TiRtcSession implements RtcSession {
+class TiRtcSession implements RtcSession, HardwareChannel {
   TiRtcSession()
     : _sessionId = ++_lastSessionId,
       _connection = TiRtcConn(),
@@ -109,7 +110,7 @@ class TiRtcSession implements RtcSession {
     _diagnostics.clear();
     final generation = _callbackGeneration.advance();
     _started = true;
-    _bindCallbacks(generation);
+    _bindCallbacks(generation, config.watchGrant, config.onReceipt);
     _emit(
       const RtcSessionState(phase: RtcSessionPhase.connecting),
       stage: 'session_start',
@@ -361,13 +362,54 @@ class TiRtcSession implements RtcSession {
     await _states.close();
   }
 
-  void _bindCallbacks(int generation) {
+  @override
+  bool sendHardware(Map<String, Object> command) {
+    if (!_connected ||
+        _disposeRequested ||
+        _isDisposed ||
+        _state.phase != RtcSessionPhase.connected) {
+      return false;
+    }
+    return _connection.sendCommand(
+          commandId: 0x18004,
+          data: Uint8List.fromList(utf8.encode(jsonEncode(command))),
+        ) ==
+        0;
+  }
+
+  void _bindCallbacks(
+    int generation,
+    String? grant,
+    void Function(List<int>)? receipt,
+  ) {
+    var connecting = true;
+    var waiting = false;
     bool acceptsCallback() {
       return _callbackGeneration.accepts(generation) &&
           !_disposeRequested &&
           !_isDisposed;
     }
 
+    _connection.onCommand = (id, bytes) {
+      if (!acceptsCallback()) return;
+      if (id == 0x18005 && _connected) {
+        receipt?.call(bytes);
+        return;
+      }
+
+      if (!waiting ||
+          !acceptsCallback() ||
+          id != 0x18001 ||
+          _state.phase != RtcSessionPhase.connecting) {
+        return;
+      }
+      waiting = false;
+      if (admissionAccepted(bytes)) {
+        _onConnected();
+      } else {
+        _fail('watch_admission', null, '设备拒绝观看，请重新连接');
+      }
+    };
     _connection.onStateChanged = (connectionState, errorCode) {
       if (!acceptsCallback()) {
         return;
@@ -385,8 +427,25 @@ class TiRtcSession implements RtcSession {
             stage: 'connecting',
           );
         case TiRtcConnState.connected:
-          _onConnected();
+          if (!connecting) return;
+          connecting = false;
+          if (grant == null) {
+            _onConnected();
+            return;
+          }
+          waiting = true;
+          final code = _connection.sendCommand(
+            commandId: 0x18000,
+            data: Uint8List.fromList(
+              utf8.encode(jsonEncode({'watch_grant': grant})),
+            ),
+          );
+          if (code != 0) {
+            waiting = false;
+            _fail('watch_admission', code, '观看授权发送失败');
+          }
         case TiRtcConnState.disconnected:
+          waiting = false;
           _connected = false;
           _fail(
             'disconnected',
@@ -742,3 +801,12 @@ class TiRtcSession implements RtcSession {
 final rtcSessionFactoryProvider = Provider<RtcSessionFactory>((ref) {
   return const TiRtcSessionFactory();
 });
+
+bool admissionAccepted(List<int> bytes) {
+  try {
+    final response = jsonDecode(utf8.decode(bytes));
+    return response is Map && response['ok'] == true;
+  } on FormatException {
+    return false;
+  }
+}

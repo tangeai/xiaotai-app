@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:thingconnect/features/agents/agent_workspace_page.dart';
@@ -14,6 +14,7 @@ import 'package:thingconnect/features/contacts/contact_page.dart';
 import 'package:thingconnect/features/devices/bind_device_page.dart';
 import 'package:thingconnect/features/devices/device_list_page.dart';
 import 'package:thingconnect/features/devices/device_models.dart';
+import 'package:thingconnect/features/devices/reminders.dart';
 import 'package:thingconnect/features/group_talk/group_talk_page.dart';
 import 'package:thingconnect/features/live/live_page.dart';
 
@@ -22,6 +23,7 @@ abstract final class AppRoutes {
   static const login = '/auth/login';
   static const register = '/auth/register';
   static const resetPassword = '/auth/reset-password';
+  static const changePassword = '/account/change-password';
   static const devices = '/devices';
   static const bindDevice = '/devices/bind';
   static const liveDevice = '/devices/:deviceId/live';
@@ -54,10 +56,47 @@ abstract final class AppRoutes {
 }
 
 final appRouterProvider = Provider<GoRouter>((ref) {
+  late final GoRouter router;
+  // Only restore an empty binding form. Never replay a scan, live session or edit.
+  String? bindingOwner;
+  ref.listen<SessionState>(sessionControllerProvider, (before, after) {
+    if (after.expired) {
+      bindingOwner =
+          router
+                  .routerDelegate
+                  .currentConfiguration
+                  .matches
+                  .lastOrNull
+                  ?.matchedLocation ==
+              AppRoutes.bindDevice
+          ? before?.credentials?.userId
+          : null;
+    } else if (after.status == SessionStatus.authenticated) {
+      final owner = bindingOwner;
+      bindingOwner = null;
+      if (owner == null ||
+          owner.isEmpty ||
+          after.credentials?.userId != owner) {
+        return;
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (ref.read(sessionControllerProvider) == after &&
+            router
+                    .routerDelegate
+                    .currentConfiguration
+                    .matches
+                    .lastOrNull
+                    ?.matchedLocation ==
+                AppRoutes.devices) {
+          router.push<void>(AppRoutes.bindDevice);
+        }
+      });
+    }
+  });
   final refreshNotifier = _RouterRefreshNotifier(ref);
   ref.onDispose(refreshNotifier.dispose);
 
-  return GoRouter(
+  router = GoRouter(
     initialLocation: AppRoutes.splash,
     refreshListenable: refreshNotifier,
     redirect: (context, routerState) {
@@ -73,6 +112,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           AppRoutes.register,
           AppRoutes.resetPassword,
         };
+        if (location == AppRoutes.splash && session.firstVisit) {
+          return AppRoutes.register;
+        }
         return publicRoutes.contains(location) ? null : AppRoutes.login;
       }
       if (location == AppRoutes.splash ||
@@ -101,12 +143,23 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const ResetPasswordPage(),
       ),
       GoRoute(
+        path: AppRoutes.changePassword,
+        builder: (context, state) => const ResetPasswordPage(fromProfile: true),
+      ),
+      GoRoute(
+        path: '/notifications',
+        builder: (context, state) =>
+            AlertPage(reference: state.uri.queryParameters['ref'] ?? ''),
+      ),
+      GoRoute(
         path: AppRoutes.devices,
         builder: (context, state) => const DeviceListPage(),
       ),
       GoRoute(
         path: AppRoutes.bindDevice,
-        builder: (context, state) => const BindDevicePage(),
+        builder: (context, state) => BindDevicePage(
+          scannedId: state.extra is String ? state.extra as String : null,
+        ),
       ),
       GoRoute(
         path: AppRoutes.liveDevice,
@@ -176,6 +229,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
     ],
   );
+  return router;
 });
 
 class _RouterRefreshNotifier extends ChangeNotifier {

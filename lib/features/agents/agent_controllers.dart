@@ -272,6 +272,13 @@ class AgentDraft {
     required List<String> mcpToolIds,
     required List<String> devicePluginIds,
     required this.avatar,
+    this.typeId = '',
+    this.revision = 0,
+    this.custom = false,
+    this.voiceModel = '',
+    this.region = 'cn01',
+    this.randomWelcome = false,
+    this.video,
     required this.source,
   }) : mcpToolIds = List<String>.unmodifiable(mcpToolIds),
        devicePluginIds = List<String>.unmodifiable(devicePluginIds);
@@ -280,7 +287,7 @@ class AgentDraft {
     name: '',
     description: '',
     prompt: '',
-    welcomeText: '',
+    welcomeText: '你好呀，今天过得怎么样？',
     voiceId: '',
     rate: 1,
     pitch: 1,
@@ -298,30 +305,53 @@ class AgentDraft {
     final serviceConfig = _mapAt(role.serviceConfig, 'config');
     final llmParams = _mapAt(_mapAt(serviceConfig, 'llm'), 'provider_params');
     final ttsParams = _mapAt(_mapAt(serviceConfig, 'tts'), 'provider_params');
+    final seed = _mapAt(serviceConfig, 'tts')['provider'] == 've-seed-tts-2';
+    final audio = _mapAt(ttsParams, 'audio');
     final memory = _mapAt(agentConfig, 'ali_memory');
     final rag = _mapAt(agentConfig, 'ali_rag');
     return AgentDraft(
       name: role.name,
       description: role.userParams['description']?.toString() ?? '',
       prompt: agentConfig['prompt']?.toString() ?? '',
-      welcomeText: agentConfig['welcome_text']?.toString() ?? '',
+      welcomeText:
+          (agentConfig['welcome_prompt']?.toString().trim() ?? '').isNotEmpty
+          ? agentConfig['welcome_prompt'].toString()
+          : agentConfig['welcome_text']?.toString() ?? '',
       voiceId:
-          ttsParams['voice']?.toString() ??
+          (seed ? audio['voice_type'] : ttsParams['voice'])?.toString() ??
           role.userParams['voice']?.toString() ??
           '',
-      rate: _doubleValue(ttsParams['rate']) ?? 1,
-      pitch: _doubleValue(ttsParams['pitch']) ?? 1,
-      model: llmParams['model']?.toString() ?? AgentDraft.supportedModels.first,
+      rate: seed
+          ? _doubleValue(audio['speech_rate']) ?? 0
+          : _doubleValue(ttsParams['rate']) ?? 1,
+      pitch: seed
+          ? _doubleValue(audio['pitch_rate']) ?? 0
+          : _doubleValue(ttsParams['pitch']) ?? 1,
+      model: llmParams['model']?.toString() ?? '',
       longTermMemoryEnabled: memory['enable'] == true,
       knowledgeIndexId: _nullableString(rag['index_id']),
       mcpToolIds: _stringList(agentConfig['mcp_tools']),
       devicePluginIds: _stringList(agentConfig['device_plugins']),
       avatar: role.avatar,
+      typeId: role.userParams['role_type_id']?.toString() ?? '',
+      revision: role.userParams['role_type_revision'] as int? ?? 0,
+      custom: role.userParams['role_type_custom'] == true,
+      voiceModel: seed ? 'seed-tts-2.0' : ttsParams['model']?.toString() ?? '',
+      region: role.region,
+      randomWelcome:
+          (agentConfig['welcome_prompt']?.toString().trim() ?? '').isNotEmpty,
+      video: _mapAt(agentConfig, 'video')['enable'] as bool?,
       source: role.toInput(),
     );
   }
 
-  static const supportedModels = <String>['qwen3.5-flash', 'qwen3.7-plus'];
+  static const supportedModels = <String>[
+    'qwen3.5-flash',
+    'qwen3.7-flash',
+    'qwen3.7-plus',
+    'doubao-seed-2-0-mini-260428',
+    '',
+  ];
 
   final String name;
   final String description;
@@ -336,6 +366,13 @@ class AgentDraft {
   final List<String> mcpToolIds;
   final List<String> devicePluginIds;
   final String avatar;
+  final String typeId;
+  final int revision;
+  final bool custom;
+  final String voiceModel;
+  final String region;
+  final bool randomWelcome;
+  final bool? video;
   final RoleInput? source;
 
   Map<String, String> validate() {
@@ -346,11 +383,23 @@ class AgentDraft {
     if (prompt.trim().isEmpty) {
       errors['prompt'] = '请输入角色设定';
     }
-    if (!_validSpeechValue(rate)) {
-      errors['rate'] = '语速必须为 0.5 到 2.0，步进为 0.1';
+    if (randomWelcome && welcomeText.trim().isEmpty) {
+      errors['welcome'] = '请输入 AI 欢迎语提示词';
     }
-    if (!_validSpeechValue(pitch)) {
-      errors['pitch'] = '音调必须为 0.5 到 2.0，步进为 0.1';
+    if (voiceModel == 'seed-tts-2.0') {
+      if (rate % 1 != 0 || rate < -50 || rate > 100) {
+        errors['rate'] = '语速应为 -50 至 100 的整数';
+      }
+      if (pitch % 1 != 0 || pitch < -12 || pitch > 12) {
+        errors['pitch'] = '音调应为 -12 至 12 的整数';
+      }
+    } else {
+      if (!_validSpeechValue(rate)) {
+        errors['rate'] = '语速必须为 0.5 到 2.0，步进为 0.1';
+      }
+      if (!_validSpeechValue(pitch)) {
+        errors['pitch'] = '音调必须为 0.5 到 2.0，步进为 0.1';
+      }
     }
     if (!supportedModels.contains(model)) {
       errors['model'] = '请选择支持的模型';
@@ -367,7 +416,13 @@ class AgentDraft {
     final root = source?.toJson() ?? <String, Object?>{};
     final agentConfig = _mutableMap(root['agent_config']);
     agentConfig['prompt'] = prompt.trim();
-    agentConfig['welcome_text'] = welcomeText.trim();
+    agentConfig['welcome_text'] = randomWelcome ? '' : welcomeText.trim();
+    if (randomWelcome || agentConfig.containsKey('welcome_prompt')) {
+      agentConfig['welcome_prompt'] = randomWelcome ? welcomeText.trim() : '';
+    }
+    if (video != null) {
+      agentConfig['video'] = {..._mapAt(agentConfig, 'video'), 'enable': video};
+    }
     final memory = _mutableMap(agentConfig['ali_memory']);
     memory['enable'] = longTermMemoryEnabled;
     agentConfig['ali_memory'] = memory;
@@ -389,26 +444,63 @@ class AgentDraft {
     serviceConfig.putIfAbsent('type', () => 'custom-compose');
     final service = _mutableMap(serviceConfig['config']);
     final llm = _mutableMap(service['llm']);
-    llm.putIfAbsent('provider', () => 'ali-llm');
+    final provider = model.startsWith('doubao-') ? 'doubao' : 'ali-llm';
+    if (llm['provider'] != null &&
+        llm['provider'] != provider &&
+        const ['doubao', 'ali-llm'].contains(llm['provider'])) {
+      llm.clear();
+    }
+    llm.putIfAbsent('provider', () => provider);
     final llmParams = _mutableMap(llm['provider_params']);
     llmParams['model'] = model;
     llm['provider_params'] = llmParams;
-    service['llm'] = llm;
-    final tts = _mutableMap(service['tts']);
-    tts.putIfAbsent('provider', () => 'ali-tts');
-    final ttsParams = _mutableMap(tts['provider_params']);
-    if (voiceId.trim().isEmpty) {
-      ttsParams.remove('voice');
+    final oldModel = _mapAt(_mapAt(service, 'llm'), 'provider_params')['model'];
+    if (source != null && (oldModel ?? '') == model) {
+      // Leave inherited configuration and credentials untouched.
+    } else if (model.isEmpty) {
+      service.remove('llm');
     } else {
-      ttsParams['voice'] = voiceId.trim();
+      service['llm'] = llm;
     }
-    ttsParams['rate'] = rate;
-    ttsParams['pitch'] = pitch;
+    final tts = _mutableMap(service['tts']);
+    final seed = voiceModel == 'seed-tts-2.0';
+    final ttsProvider = seed ? 've-seed-tts-2' : 'ali-tts';
+    if (const ['ali-tts', 've-seed-tts-2'].contains(tts['provider']) &&
+        tts['provider'] != ttsProvider) {
+      tts.clear();
+    }
+    tts.putIfAbsent('provider', () => ttsProvider);
+    final ttsParams = _mutableMap(tts['provider_params']);
+    if (seed) {
+      ttsParams['model'] = voiceModel;
+      ttsParams['audio'] = {
+        ..._mutableMap(ttsParams['audio']),
+        'voice_type': voiceId.trim(),
+        'speech_rate': rate.toInt(),
+        'pitch_rate': pitch.toInt(),
+      };
+    } else {
+      if (voiceId.trim().isEmpty) {
+        ttsParams.remove('voice');
+      } else {
+        ttsParams['voice'] = voiceId.trim();
+        if (voiceModel.isNotEmpty) ttsParams['model'] = voiceModel;
+      }
+      ttsParams['rate'] = rate;
+      ttsParams['pitch'] = pitch;
+    }
     tts['provider_params'] = ttsParams;
-    service['tts'] = tts;
+    if (tts['provider'] == ttsProvider) service['tts'] = tts;
     serviceConfig['config'] = service;
 
     final userParams = _mutableMap(root['user_params']);
+    if (typeId.isNotEmpty) {
+      userParams.addAll({
+        'role_type_id': typeId,
+        'role_type_revision': revision,
+        'role_type_custom': custom,
+      });
+    }
     userParams['description'] = description.trim();
     if (voiceId.trim().isEmpty) {
       userParams.remove('voice');
@@ -417,6 +509,7 @@ class AgentDraft {
     }
 
     return RoleInput(
+      region: source == null ? region : '',
       name: name.trim(),
       avatar: avatar,
       agentConfig: agentConfig,
@@ -429,6 +522,13 @@ class AgentDraft {
     String? name,
     String? description,
     String? prompt,
+    String? typeId,
+    int? revision,
+    bool? custom,
+    String? voiceModel,
+    String? region,
+    bool? randomWelcome,
+    bool? video,
     String? welcomeText,
     String? voiceId,
     double? rate,
@@ -444,6 +544,13 @@ class AgentDraft {
       name: name ?? this.name,
       description: description ?? this.description,
       prompt: prompt ?? this.prompt,
+      typeId: typeId ?? this.typeId,
+      revision: revision ?? this.revision,
+      custom: custom ?? this.custom,
+      voiceModel: voiceModel ?? this.voiceModel,
+      region: region ?? this.region,
+      randomWelcome: randomWelcome ?? this.randomWelcome,
+      video: video ?? this.video,
       welcomeText: welcomeText ?? this.welcomeText,
       voiceId: voiceId ?? this.voiceId,
       rate: rate ?? this.rate,
@@ -467,6 +574,13 @@ class AgentDraft {
         other.name == name &&
         other.description == description &&
         other.prompt == prompt &&
+        other.typeId == typeId &&
+        other.revision == revision &&
+        other.custom == custom &&
+        other.voiceModel == voiceModel &&
+        other.region == region &&
+        other.randomWelcome == randomWelcome &&
+        other.video == video &&
         other.welcomeText == welcomeText &&
         other.voiceId == voiceId &&
         other.rate == rate &&
@@ -484,6 +598,13 @@ class AgentDraft {
     name,
     description,
     prompt,
+    typeId,
+    revision,
+    custom,
+    voiceModel,
+    region,
+    randomWelcome,
+    video,
     welcomeText,
     voiceId,
     rate,

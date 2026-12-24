@@ -40,6 +40,13 @@ class ContactState {
   final String? pendingError;
   final String? actionError;
 
+  bool get guest =>
+      devices?.any((d) => d.deviceId == selectedDeviceId && d.shared) ?? false;
+  bool get owner =>
+      !isLoadingDevices &&
+      devicesError == null &&
+      (devices?.any((d) => d.deviceId == selectedDeviceId && !d.shared) ??
+          false);
   bool get isMutating => mutationKey != null;
   bool get hasDevices => devices?.isNotEmpty ?? false;
 
@@ -108,34 +115,40 @@ class ContactController extends StateNotifier<ContactState> {
 
   var _contactsGeneration = 0;
 
+  bool get canManage => state.owner;
   String? get actionError => state.actionError;
 
   Future<void> loadInitial() async {
-    final initialDeviceId = state.selectedDeviceId;
-    await Future.wait<void>(<Future<void>>[
-      _loadDevices(),
-      loadContacts(),
-      loadPending(),
-    ]);
-    if (mounted &&
-        state.selectedDeviceId.isNotEmpty &&
-        state.selectedDeviceId != initialDeviceId) {
-      await loadContacts(clearPrevious: true);
-    }
+    await _loadDevices();
+    if (!mounted) return;
+    await Future.wait([loadContacts(clearPrevious: true), loadPending()]);
   }
 
   Future<void> _loadDevices() async {
     state = state.copyWith(isLoadingDevices: true, devicesError: null);
     try {
-      final devices = (await _deviceRepository.getDevices())
-          .where((device) => device.status == 1)
-          .toList(growable: false);
+      final devices = (await _deviceRepository.includingReceived(
+        state.selectedDeviceId,
+      )).where((device) => device.status == 1).toList(growable: false);
       if (!mounted) {
         return;
       }
       final currentStillExists = devices.any(
         (device) => device.deviceId == state.selectedDeviceId,
       );
+      if (!currentStillExists &&
+          state.selectedDeviceId.isNotEmpty &&
+          _deviceRepository.services != null) {
+        state = state.copyWith(
+          devices: devices,
+          selectedDeviceId: '',
+          contacts: null,
+          pendingContacts: null,
+          devicesError: '设备不可用，请返回设备列表刷新',
+          isLoadingDevices: false,
+        );
+        return;
+      }
       state = state.copyWith(
         devices: devices,
         selectedDeviceId: currentStillExists
@@ -196,6 +209,14 @@ class ContactController extends StateNotifier<ContactState> {
   }
 
   Future<void> loadPending() async {
+    if (!state.owner) {
+      state = state.copyWith(
+        pendingContacts: null,
+        isLoadingPending: false,
+        pendingError: null,
+      );
+      return;
+    }
     state = state.copyWith(isLoadingPending: true, pendingError: null);
     try {
       final pending = await _contactRepository.getPendingContacts();
@@ -233,7 +254,10 @@ class ContactController extends StateNotifier<ContactState> {
       contactsError: null,
       actionError: null,
     );
-    await loadContacts(clearPrevious: true);
+    await Future.wait([
+      loadContacts(clearPrevious: true),
+      if (state.owner && state.pendingContacts == null) loadPending(),
+    ]);
   }
 
   Future<bool> refresh() async {
@@ -241,17 +265,9 @@ class ContactController extends StateNotifier<ContactState> {
       return false;
     }
     state = state.copyWith(isRefreshing: true);
-    final selectedBeforeRefresh = state.selectedDeviceId;
-    await Future.wait<void>(<Future<void>>[
-      _loadDevices(),
-      loadContacts(),
-      loadPending(),
-    ]);
-    if (mounted &&
-        state.selectedDeviceId.isNotEmpty &&
-        state.selectedDeviceId != selectedBeforeRefresh) {
-      await loadContacts(clearPrevious: true);
-    }
+    await _loadDevices();
+    if (!mounted) return false;
+    await Future.wait([loadContacts(clearPrevious: true), loadPending()]);
     if (mounted) {
       state = state.copyWith(isRefreshing: false);
     }
@@ -259,6 +275,7 @@ class ContactController extends StateNotifier<ContactState> {
   }
 
   Future<ContactRequestResult?> requestContact(String targetDeviceId) async {
+    if (!state.owner) return null;
     final target = targetDeviceId.trim();
     final self = state.selectedDeviceId;
     if (self.isEmpty) {
@@ -294,7 +311,7 @@ class ContactController extends StateNotifier<ContactState> {
     PendingContact pending,
     ContactResponseAction action,
   ) async {
-    if (!_beginMutation('pending:${pending.id}')) {
+    if (!state.owner || !_beginMutation('pending:${pending.id}')) {
       return false;
     }
     try {
@@ -309,6 +326,7 @@ class ContactController extends StateNotifier<ContactState> {
   }
 
   Future<bool> updateRemark(Contact contact, String remark) async {
+    if (!state.owner && (!state.guest || contact.isVoip)) return false;
     final value = remark.trim();
     if (value.runes.length > 64) {
       _setActionError('备注最多 64 个字符');
@@ -333,7 +351,7 @@ class ContactController extends StateNotifier<ContactState> {
   }
 
   Future<bool> deleteContact(Contact contact) async {
-    if (!contact.canDelete) {
+    if (!state.owner || !contact.canDelete) {
       _setActionError(contact.isAuto ? '同账号联系人受保护，不能删除' : '该联系人不能在 App 内删除');
       return false;
     }

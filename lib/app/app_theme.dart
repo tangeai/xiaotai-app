@@ -6,21 +6,21 @@ import 'package:flutter/material.dart';
 /// clear instead of reading as grey. Emerald green carries primary actions
 /// and selected states, while white remains the dominant content surface.
 abstract final class AppColors {
-  static const ink = Color(0xFF111827);
+  static const ink = Color(0xFF191919);
   static const inkSoft = Color(0xFF283548);
-  static const muted = Color(0xFF5F6C7B);
+  static const muted = Color(0xFF758078);
   static const subtle = Color(0xFF8994A5);
   static const disabled = Color(0xFFB5BECC);
 
-  static const line = Color(0xFFE7EBF2);
+  static const line = Color(0xFFEDEDED);
   static const lineStrong = Color(0xFFD8DFEA);
-  static const background = Color(0xFFF7F9FC);
+  static const background = Color(0xFFF7F7F7);
   static const surface = Color(0xFFFFFFFF);
   static const controlSurface = Color(0xFFFBFCFE);
   static const surfaceMuted = Color(0xFFF1F4F9);
   static const surfaceStrong = Color(0xFFE9EEF7);
 
-  static const primary = Color(0xFF10B981);
+  static const primary = Color(0xFF07C160);
   static const primaryPressed = Color(0xFF059669);
   static const primarySoft = Color(0xFFECFDF5);
   static const info = Color(0xFF3867A6);
@@ -52,7 +52,7 @@ abstract final class AppSpacing {
 abstract final class AppRadii {
   static const small = 8.0;
   static const control = 10.0;
-  static const card = 14.0;
+  static const card = 12.0;
   static const large = 20.0;
   static const authCard = 18.0;
   static const pill = 999.0;
@@ -146,7 +146,7 @@ abstract final class AppTheme {
             height: 1.5,
           ),
           bodyMedium: baseTheme.textTheme.bodyMedium?.copyWith(
-            color: AppColors.muted,
+            color: AppColors.ink,
             fontSize: 14,
             height: 1.5,
           ),

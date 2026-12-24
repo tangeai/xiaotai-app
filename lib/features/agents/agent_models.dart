@@ -3,6 +3,7 @@ class AgentRole {
     required this.id,
     required this.name,
     required this.avatar,
+    this.region = '',
     required Map<String, Object?> agentConfig,
     required Map<String, Object?> serviceConfig,
     required Map<String, Object?> userParams,
@@ -23,6 +24,7 @@ class AgentRole {
     return AgentRole(
       id: _requiredString(map['id'], 'AgentRole.id'),
       name: _requiredString(map['name'], 'AgentRole.name'),
+      region: map['region']?.toString() ?? '',
       avatar: map['avatar']?.toString() ?? '',
       agentConfig: _optionalObject(map['agent_config'], 'agent_config'),
       serviceConfig: _optionalObject(map['service_config'], 'service_config'),
@@ -33,6 +35,7 @@ class AgentRole {
   final String id;
   final String name;
   final String avatar;
+  final String region;
   final Map<String, Object?> agentConfig;
   final Map<String, Object?> serviceConfig;
   final Map<String, Object?> userParams;
@@ -40,6 +43,7 @@ class AgentRole {
   RoleInput toInput() => RoleInput(
     name: name,
     avatar: avatar,
+    region: region,
     agentConfig: agentConfig,
     serviceConfig: serviceConfig,
     userParams: userParams,
@@ -50,6 +54,7 @@ class RoleInput {
   RoleInput({
     required this.name,
     this.avatar = '',
+    this.region = '',
     required Map<String, Object?> agentConfig,
     required Map<String, Object?> serviceConfig,
     required Map<String, Object?> userParams,
@@ -66,6 +71,7 @@ class RoleInput {
     final map = _requiredObject(json, 'RoleInput');
     return RoleInput(
       name: _requiredString(map['name'], 'RoleInput.name'),
+      region: map['region']?.toString() ?? '',
       avatar: map['avatar']?.toString() ?? '',
       agentConfig: _optionalObject(map['agent_config'], 'agent_config'),
       serviceConfig: _optionalObject(map['service_config'], 'service_config'),
@@ -75,6 +81,7 @@ class RoleInput {
 
   final String name;
   final String avatar;
+  final String region;
   final Map<String, Object?> agentConfig;
   final Map<String, Object?> serviceConfig;
   final Map<String, Object?> userParams;
@@ -89,6 +96,7 @@ class RoleInput {
     return RoleInput(
       name: name ?? this.name,
       avatar: avatar ?? this.avatar,
+      region: region,
       agentConfig: agentConfig ?? this.agentConfig,
       serviceConfig: serviceConfig ?? this.serviceConfig,
       userParams: userParams ?? this.userParams,
@@ -119,6 +127,7 @@ class RoleInput {
     return <String, Object?>{
       'name': name,
       'avatar': avatar,
+      if (region.isNotEmpty) 'region': region,
       'agent_config': serializedAgentConfig,
       'service_config': _mutableMap(serviceConfig),
       'user_params': _mutableMap(userParams),
@@ -187,6 +196,7 @@ class AgentVoice {
     required this.name,
     required List<String> languages,
     required this.sampleUrl,
+    this.model = '',
   }) : languages = List<String>.unmodifiable(languages) {
     if (id.isEmpty) {
       throw const FormatException('AgentVoice.id is required');
@@ -208,6 +218,7 @@ class AgentVoice {
       languages: rawLanguages is List
           ? rawLanguages.map((value) => value.toString()).toList()
           : const <String>[],
+      model: map['model']?.toString() ?? '',
       sampleUrl: _nullableString(map['sample_url']),
     );
   }
@@ -216,6 +227,7 @@ class AgentVoice {
   final String name;
   final List<String> languages;
   final String? sampleUrl;
+  final String model;
 
   bool get hasHttpsSample {
     final uri = Uri.tryParse(sampleUrl ?? '');

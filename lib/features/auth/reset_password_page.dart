@@ -9,9 +9,11 @@ import 'package:thingconnect/features/auth/auth_models.dart';
 import 'package:thingconnect/features/auth/auth_repository.dart';
 import 'package:thingconnect/features/auth/auth_shell.dart';
 import 'package:thingconnect/features/auth/captcha_gateway.dart';
+import 'package:thingconnect/features/auth/session_controller.dart';
 
 class ResetPasswordPage extends ConsumerStatefulWidget {
-  const ResetPasswordPage({super.key});
+  const ResetPasswordPage({super.key, this.fromProfile = false});
+  final bool fromProfile;
 
   @override
   ConsumerState<ResetPasswordPage> createState() => _ResetPasswordPageState();
@@ -26,22 +28,12 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
   final _confirmPasswordController = TextEditingController();
   var _isVerifyingCode = false;
 
-  bool _phone = false;
-  AuthAccount get _account =>
-      authAccount(phone: _phone, input: _accountController.text);
+  AuthAccount get _account => enteredAccount(_accountController.text);
 
   void _edited() {
     ref.invalidate(passwordResetControllerProvider);
     _codeController.clear();
     _codes.select(_account);
-  }
-
-  void _switch() {
-    setState(() => _phone = !_phone);
-    _accountController.clear();
-    _passwordController.clear();
-    _confirmPasswordController.clear();
-    _edited();
   }
 
   VerificationCodeController get _codes => ref.read(
@@ -112,10 +104,12 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
       return;
     }
     FocusScope.of(context).unfocus();
-    if (_phone && !_codes.wasSentTo(_account)) {
+    if (_account.phone && !_codes.wasSentTo(_account)) {
       AppSnackbar.showError(context, '请先获取当前账号的验证码');
       return;
     }
+    final session = ref.read(sessionControllerProvider.notifier);
+    final generation = session.authorization.generation;
     final succeeded = await ref
         .read(passwordResetControllerProvider.notifier)
         .submit(
@@ -125,7 +119,11 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
         );
     if (succeeded && mounted) {
       AppSnackbar.showMessage(context, '密码已重置，请使用新密码登录');
-      context.go('/auth/login');
+      if (widget.fromProfile) {
+        await session.handleUnauthorized(generation);
+      } else {
+        context.go('/auth/login');
+      }
     }
   }
 
@@ -151,11 +149,15 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
     final errorMessage = action.errorMessage ?? codeState.errorMessage;
 
     return AuthShell(
-      title: '找回密码',
-      subtitle: '验证账号后设置新密码',
+      screen: AuthScreen.recovery,
+      busy: isBusy,
       footerAction: TextButton(
-        onPressed: isBusy ? null : () => context.go('/auth/login'),
-        child: const Text('返回登录'),
+        onPressed: isBusy
+            ? null
+            : () => widget.fromProfile
+                  ? context.pop()
+                  : context.go('/auth/login'),
+        child: Text(widget.fromProfile ? '返回我的' : '返回登录'),
       ),
       child: AutofillGroup(
         child: Form(
@@ -172,10 +174,9 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
               ],
               AccountField(
                 controller: _accountController,
-                phone: _phone,
                 busy: isBusy,
                 onEdit: _edited,
-                onSwitch: _switch,
+                recovery: true,
               ),
               const SizedBox(height: AppSpacing.md),
               VerificationCodeField(
@@ -192,16 +193,16 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
               const SizedBox(height: AppSpacing.md),
               AuthPasswordField(
                 controller: _passwordController,
-                label: '新密码',
-                hint: '至少 6 位',
+                label: '密码',
+                hint: '至少 6 位密码',
                 validator: AuthValidators.newPassword,
                 autofillHints: const <String>[AutofillHints.newPassword],
               ),
               const SizedBox(height: AppSpacing.md),
               AuthPasswordField(
                 controller: _confirmPasswordController,
-                label: '确认新密码',
-                hint: '请再次输入新密码',
+                label: '确认密码',
+                hint: '再次输入密码',
                 validator: _confirmPasswordValidator,
                 autofillHints: const <String>[AutofillHints.newPassword],
                 textInputAction: TextInputAction.done,
@@ -213,7 +214,9 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
                   _codes.wasSentTo(_account)) ...<Widget>[
                 const SizedBox(height: AppSpacing.md),
                 AuthInlineMessage(
-                  message: _phone ? '如该号码已注册，请留意短信' : '如该邮箱已注册，验证码将发送至该邮箱',
+                  message: _account.phone
+                      ? '如该号码已注册，请留意短信'
+                      : '如该邮箱已注册，验证码将发送至该邮箱',
                   isSuccess: true,
                 ),
               ],

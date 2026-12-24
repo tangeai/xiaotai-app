@@ -156,7 +156,45 @@ class _McpToolsPageState extends ConsumerState<McpToolsPage> {
       );
       return;
     }
-    await _openEditor(context, controller, detail: detail);
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const ListTile(title: Text('管理工具')),
+            for (final label in ['编辑工具', '删除工具', '取消'])
+              ListTile(
+                title: Text(label),
+                onTap: () => Navigator.pop(context, label),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || generation != _detailGeneration) return;
+    if (action == '编辑工具') {
+      await _openEditor(context, controller, detail: detail);
+      return;
+    }
+    if (action == '删除工具' &&
+        await showAppConfirmDialog(
+          context,
+          title: '删除 MCP 工具？',
+          message: '该工具将不再可用于智能体配置。',
+          confirmLabel: '删除',
+          destructive: true,
+        ) &&
+        mounted &&
+        generation == _detailGeneration) {
+      final ok = await controller.delete(detail.id);
+      if (mounted) {
+        AppSnackbar.showMessage(
+          context,
+          ok ? 'MCP 工具已删除' : controller.actionError ?? '删除失败，请刷新后重试',
+        );
+      }
+    }
   }
 
   Future<void> _openEditor(
@@ -278,6 +316,7 @@ class _McpDetailDialog extends StatelessWidget {
               style: Theme.of(context).textTheme.bodySmall,
             ),
             const SizedBox(height: AppSpacing.md),
+            SelectableText('工具 ID · ${detail.id}'),
             SelectableText(
               '地址：${config['url'] ?? '未提供'}',
               style: Theme.of(context).textTheme.bodySmall,

@@ -12,6 +12,9 @@ DeviceSummary deviceFixture({
     'mac': 'AA:BB:CC:DD:EE:FF',
     'bind_time': '2026-06-18T12:00:00',
     'online': online,
+    'profiles': {
+      'stream': {'up_video_mt': 'h264'},
+    },
     'up_video_mt': 'h264',
     'down_video_mt': 'mjpeg',
     'down_audio_mt': 'amr',

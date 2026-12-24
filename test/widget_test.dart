@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:thingconnect/app/app.dart';
 import 'package:thingconnect/app/app_config.dart';
+import 'package:thingconnect/app/app_router.dart';
 import 'package:thingconnect/app/app_theme.dart';
 import 'package:thingconnect/core/network/api_failure.dart';
 import 'package:thingconnect/core/network/service_kind.dart';
@@ -16,6 +19,7 @@ import 'package:thingconnect/features/auth/auth_controllers.dart';
 import 'package:thingconnect/features/auth/auth_models.dart';
 import 'package:thingconnect/features/auth/auth_repository.dart';
 import 'package:thingconnect/features/auth/captcha_gateway.dart';
+import 'package:thingconnect/features/auth/session_controller.dart';
 import 'package:thingconnect/features/contacts/contact_models.dart';
 import 'package:thingconnect/features/contacts/contact_repository.dart';
 import 'package:thingconnect/features/devices/bind_device_page.dart';
@@ -102,6 +106,138 @@ MockAgentRepository _agentRepositoryWith({String? roleId = 'role-current'}) {
 }
 
 void main() {
+  for (final guest in [false, true]) {
+    testWidgets('device removal requires confirmation, guest=$guest', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final device = DeviceSummary.fromJson({
+        'device_id': 'TIRZ00000001',
+        'device_name': '示例设备',
+        'online': true,
+        if (guest) 'share_id': 'guest',
+      });
+      const credentials = SessionCredentials(token: 'demo', userId: 'demo');
+      final devices = _deviceRepositoryWith([device]);
+      final token = Completer<RtcToken>();
+      when(
+        () => devices.getRtcToken(device.deviceId),
+      ).thenAnswer((_) => token.future);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appConfigProvider.overrideWithValue(_config),
+            _captchaConfigOverride(),
+            sessionStoreProvider.overrideWithValue(
+              InMemorySessionStore(credentials: credentials),
+            ),
+            deviceRepositoryProvider.overrideWithValue(devices),
+            groupTalkRepositoryProvider.overrideWithValue(
+              _groupTalkRepositoryWith(),
+            ),
+            agentRepositoryProvider.overrideWithValue(_agentRepositoryWith()),
+          ],
+          child: const ThingConnectApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(ThingConnectApp)),
+      );
+      if (guest) {
+        await tester.tap(find.byKey(const Key('device-agent-summary')));
+        await tester.pumpAndSettle();
+        expect(find.text('当前使用的角色'), findsOneWidget);
+        expect(find.byKey(const Key('agent-new-action')), findsNothing);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.byTooltip('更多设备操作'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(guest ? '退出分享' : '解绑设备'));
+      await tester.pumpAndSettle();
+      expect(find.text('取消'), findsOneWidget);
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(find.text('示例设备'), findsWidgets);
+      final router = container.read(appRouterProvider);
+      final session = container.read(sessionControllerProvider.notifier);
+      unawaited(router.push<void>(AppRoutes.bindDevice));
+      await tester.pumpAndSettle();
+      await session.handleUnauthorized(session.authorization.generation);
+      await tester.pumpAndSettle();
+      expect(find.text('会话已失效，请重新登录'), findsOneWidget);
+      await session.completeSignIn(
+        guest
+            ? const SessionCredentials(token: 'demo2', userId: 'another')
+            : credentials,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byType(BindDevicePage),
+        guest ? findsNothing : findsOneWidget,
+      );
+      if (!guest) {
+        router.pop();
+        await tester.pumpAndSettle();
+        unawaited(
+          router.push<void>(
+            AppRoutes.liveDevicePath(device.deviceId),
+            extra: device,
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.byKey(const Key('live-video-stage')), findsOneWidget);
+        await session.handleUnauthorized(session.authorization.generation);
+        await tester.pumpAndSettle();
+        expect(find.text('会话已失效，请重新登录'), findsOneWidget);
+        await session.completeSignIn(credentials);
+        await tester.pumpAndSettle();
+        expect(find.text('我的设备'), findsOneWidget);
+        verify(() => devices.getRtcToken(device.deviceId)).called(1);
+      }
+    });
+  }
+
+  testWidgets('English registration accepts email only and never calls SMS', (
+    tester,
+  ) async {
+    tester.platformDispatcher.localeTestValue = const Locale('en', 'US');
+    addTearDown(tester.platformDispatcher.clearLocaleTestValue);
+    final repository = MockAuthRepository();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appConfigProvider.overrideWithValue(_config),
+          sessionStoreProvider.overrideWithValue(InMemorySessionStore()),
+          authRepositoryProvider.overrideWithValue(repository),
+          _captchaConfigOverride(),
+        ],
+        child: const ThingConnectApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('注册'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextFormField, '邮箱'),
+      '+8613800138000',
+    );
+    await tester.tap(find.text('我已阅读并同意'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, '发送验证码'));
+    await tester.pumpAndSettle();
+    expect(find.text('请使用邮箱注册'), findsOneWidget);
+    verifyNever(
+      () => repository.sendRegistrationCode(
+        account: (phone: true, value: '+8613800138000'),
+      ),
+    );
+  });
   testWidgets('phone registration binds codes, retries and signs in', (
     tester,
   ) async {
@@ -167,27 +303,42 @@ void main() {
       await tester.pump();
     }
 
-    await tap('免费注册');
-    await tap('用手机号');
-    await enter('大陆手机号', '13800138000');
-    await tap('获取验证码');
+    await tap('注册');
+    await tester.tap(find.text('我已阅读并同意'));
+    await tester.pumpAndSettle();
+
+    await enter('账号', '13800138000');
+    await tap('发送验证码');
     expect(gateway.calls, 1);
-    await tap('获取验证码');
+    await tap('发送验证码');
     expect(gateway.calls, 2);
     await enter('验证码', '123456');
-    await tap('用邮箱');
+    await tap('更换账号');
     expect(find.text('123456'), findsNothing);
-    await tap('用手机号');
-    await enter('大陆手机号', '+8613800138000');
+
+    await enter('账号', '13800138000');
+    final accountFinder = find.widgetWithText(TextFormField, '账号');
+    final editable = find.descendant(
+      of: accountFinder,
+      matching: find.byType(EditableText),
+    );
+    final original = tester.state<EditableTextState>(editable);
+    expect(original.widget.focusNode.hasFocus, isTrue);
+    await enter('账号', '13800138000@example.org');
+    expect(tester.state<EditableTextState>(editable), same(original));
+    expect(original.widget.focusNode.hasFocus, isTrue);
+    expect(find.textContaining('后重试'), findsNothing);
+    expect(find.widgetWithText(TextFormField, '验证码'), findsNothing);
+    await enter('账号', '+8613800138000');
     expect(find.textContaining('后重试'), findsOneWidget);
     await enter('验证码', '000001');
-    await tap('下一步');
+    await tap('验证并继续');
     expect(find.text('验证码错误或已过期'), findsOneWidget);
     await enter('验证码', '000002');
-    await tap('下一步');
+    await tap('验证并继续');
     await enter('密码', 'password');
     await enter('确认密码', 'password');
-    await tester.tap(find.widgetWithText(FilledButton, '创建账号'));
+    await tester.tap(find.widgetWithText(FilledButton, '注册并登录'));
     await tester.pumpAndSettle();
     expect(find.text('我的设备'), findsOneWidget);
   });
@@ -282,10 +433,12 @@ void main() {
         }
 
         Future<void> open(bool recovery, {bool initial = false}) async {
-          await tap(recovery ? '忘记密码' : '免费注册');
-          if (phone) await tap('用手机号');
+          await tap(recovery ? '忘记密码？' : '注册');
+          if (!recovery) await tester.tap(find.text('我已阅读并同意'));
+          await tester.pumpAndSettle();
+
           await enter(
-            phone ? '大陆手机号' : '邮箱',
+            '账号',
             initial
                 ? (phone ? '13800138000' : 'User@Example.org')
                 : account.value,
@@ -293,23 +446,23 @@ void main() {
         }
 
         await open(reset, initial: true);
-        await tap('获取验证码');
+        await tap(reset ? '获取验证码' : '发送验证码');
         expect(find.text('60s 后重试'), findsOneWidget);
-        await tap('返回登录');
+        await tap(reset ? '返回登录' : '登录');
         await open(!reset);
-        expect(find.text('获取验证码'), findsOneWidget);
-        await tap('返回登录');
+        expect(find.text(!reset ? '获取验证码' : '发送验证码'), findsOneWidget);
+        await tap(!reset ? '返回登录' : '登录');
         now = now.add(const Duration(seconds: 10));
         await open(reset);
         expect(find.text('50s 后重试'), findsOneWidget);
         await enter('验证码', '111111');
         if (!reset) {
-          await tap('下一步');
-          expect(find.text('更换账号 · ${account.value}'), findsOneWidget);
+          await tap('验证并继续');
+          expect(find.text('更换账号 · ${account.masked}'), findsOneWidget);
           return;
         }
-        await enter('新密码', 'abcdef');
-        await enter('确认新密码', 'abcdef');
+        await enter('密码', 'abcdef');
+        await enter('确认密码', 'abcdef');
         Future<void> submit() async {
           await tester.tap(find.widgetWithText(FilledButton, '重置密码'));
           await tester.pumpAndSettle();
@@ -341,7 +494,7 @@ void main() {
         );
         await enter('验证码', '222222');
         await submit();
-        expect(find.text('免费注册'), findsOneWidget);
+        expect(find.text('注册'), findsOneWidget);
       });
     }
   }
@@ -400,13 +553,14 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('欢迎回来'), findsOneWidget);
-    expect(find.text('XiaoTai.Chat'), findsOneWidget);
+    expect(find.text('连接设备，随时相伴'), findsOneWidget);
+    expect(find.text('小钛'), findsOneWidget);
     expect(find.byKey(const Key('auth-brand')), findsOneWidget);
-    expect(find.text('邮箱'), findsOneWidget);
+    expect(find.text('用手机号'), findsNothing);
+    expect(find.text('账号'), findsOneWidget);
     expect(find.text('密码'), findsOneWidget);
 
-    final emailField = find.widgetWithText(TextFormField, '邮箱');
+    final emailField = find.widgetWithText(TextFormField, '账号');
     await tester.tap(emailField);
     await tester.pump();
     expect(tester.state<FormFieldState<String>>(emailField).errorText, isNull);
@@ -424,6 +578,8 @@ void main() {
       isNull,
     );
 
+    await tester.tap(find.text('我已阅读并同意'));
+    await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, '登录'));
     await tester.pump();
     expect(find.text('请输入正确的邮箱地址'), findsOneWidget);
@@ -433,16 +589,14 @@ void main() {
       isNull,
     );
 
-    await tester.tap(find.text('免费注册'));
+    await tester.tap(find.text('注册'));
     await tester.pumpAndSettle();
-    expect(find.text('创建账号'), findsOneWidget);
-    expect(find.text('下一步'), findsOneWidget);
-    expect(find.text('验证码'), findsOneWidget);
-    expect(find.text('获取验证码'), findsOneWidget);
-
-    await tester.tap(find.text('返回登录'));
+    expect(find.text('注册'), findsOneWidget);
+    expect(find.text('发送验证码'), findsOneWidget);
+    expect(find.text('验证码'), findsNothing);
+    await tester.tap(find.text('登录'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('忘记密码'));
+    await tester.tap(find.text('忘记密码？'));
     await tester.pumpAndSettle();
     expect(find.text('找回密码'), findsOneWidget);
     expect(find.text('重置密码'), findsOneWidget);
@@ -450,9 +604,14 @@ void main() {
 
   testWidgets('routes an authenticated session to devices', (tester) async {
     final deviceRepository = _deviceRepositoryWith(<DeviceSummary>[]);
+    final auth = MockAuthRepository();
+    when(() => auth.currentAccount()).thenAnswer(
+      (_) async => authAccount(phone: false, input: 'user@example.org'),
+    );
     await tester.pumpWidget(
       ProviderScope(
         overrides: <Override>[
+          authRepositoryProvider.overrideWithValue(auth),
           appConfigProvider.overrideWithValue(_config),
           _captchaConfigOverride(),
           sessionStoreProvider.overrideWithValue(
@@ -471,61 +630,78 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('我的设备'), findsOneWidget);
-    expect(find.text('XiaoTai.Chat'), findsOneWidget);
+    expect(find.text('小钛'), findsOneWidget);
     expect(find.byKey(const Key('device-page-brand')), findsOneWidget);
-    expect(find.text('还没有设备'), findsOneWidget);
+    expect(find.text('添加第一台设备，开始使用小钛'), findsOneWidget);
     expect(find.text('添加设备'), findsOneWidget);
-    expect(find.byIcon(Icons.logout_rounded), findsOneWidget);
-
-    await tester.tap(find.byTooltip('退出登录'));
+    await tester.tap(find.text('我的'));
+    await tester.pumpAndSettle();
+    expect(find.text('user@example.org'), findsOneWidget);
+    await tester.tap(find.text('修改密码'));
+    await tester.pumpAndSettle();
+    expect(find.text('重置密码'), findsOneWidget);
+    await tester.tap(find.text('返回我的'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('退出登录'));
     await tester.pumpAndSettle();
     expect(find.text('确定退出登录'), findsOneWidget);
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
+    expect(find.text('我的账号'), findsOneWidget);
+    await tester.tap(find.text('设备'));
+    await tester.pumpAndSettle();
     expect(find.text('我的设备'), findsOneWidget);
   });
 
-  testWidgets('submits login and routes to devices', (tester) async {
-    final repository = MockAuthRepository();
-    final deviceRepository = _deviceRepositoryWith(<DeviceSummary>[]);
-    when(
-      () => repository.signIn(
-        account: (phone: false, value: 'user@example.com'),
-        password: 'password',
-        captchaToken: null,
-      ),
-    ).thenAnswer(
-      (_) async => const SessionCredentials(token: 'jwt', userId: 'user-1'),
-    );
+  for (final input in [
+    'user@example.com',
+    '13800138000@example.org',
+    '13800138000',
+    '+8613800138000',
+  ]) {
+    testWidgets('single field signs in with $input', (tester) async {
+      final repository = MockAuthRepository();
+      final deviceRepository = _deviceRepositoryWith(<DeviceSummary>[]);
+      when(
+        () => repository.signIn(
+          account: input.contains('@')
+              ? (phone: false, value: input)
+              : (phone: true, value: '+8613800138000'),
+          password: 'password',
+          captchaToken: null,
+        ),
+      ).thenAnswer(
+        (_) async => const SessionCredentials(token: 'jwt', userId: 'user-1'),
+      );
 
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: <Override>[
-          appConfigProvider.overrideWithValue(_config),
-          sessionStoreProvider.overrideWithValue(InMemorySessionStore()),
-          authRepositoryProvider.overrideWithValue(repository),
-          deviceRepositoryProvider.overrideWithValue(deviceRepository),
-          _captchaConfigOverride(),
-        ],
-        child: const ThingConnectApp(),
-      ),
-    );
-    await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: <Override>[
+            appConfigProvider.overrideWithValue(_config),
+            sessionStoreProvider.overrideWithValue(InMemorySessionStore()),
+            authRepositoryProvider.overrideWithValue(repository),
+            deviceRepositoryProvider.overrideWithValue(deviceRepository),
+            _captchaConfigOverride(),
+          ],
+          child: const ThingConnectApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
 
-    await tester.enterText(
-      find.widgetWithText(TextFormField, '邮箱'),
-      'user@example.com',
-    );
-    await tester.enterText(
-      find.widgetWithText(TextFormField, '密码'),
-      'password',
-    );
-    await tester.tap(find.widgetWithText(FilledButton, '登录'));
-    await tester.pumpAndSettle();
+      await tester.enterText(find.widgetWithText(TextFormField, '账号'), input);
+      await tester.enterText(
+        find.widgetWithText(TextFormField, '密码'),
+        'password',
+      );
+      await tester.tap(find.text('我已阅读并同意'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, '登录'));
+      await tester.pumpAndSettle();
 
-    expect(find.text('我的设备'), findsOneWidget);
-    expect(find.text('还没有设备'), findsOneWidget);
-  });
+      expect(find.text('我的设备'), findsOneWidget);
+      expect(find.text('添加第一台设备，开始使用小钛'), findsOneWidget);
+    });
+  }
 
   testWidgets('cancelled captcha blocks login until a successful retry', (
     tester,
@@ -561,13 +737,15 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.enterText(
-      find.widgetWithText(TextFormField, '邮箱'),
+      find.widgetWithText(TextFormField, '账号'),
       'user@example.com',
     );
     await tester.enterText(
       find.widgetWithText(TextFormField, '密码'),
       'password',
     );
+    await tester.tap(find.text('我已阅读并同意'));
+    await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, '登录'));
     await tester.pumpAndSettle();
 
@@ -583,9 +761,99 @@ void main() {
       ),
     ).called(1);
     expect(find.text('我的设备'), findsOneWidget);
-    expect(find.text('还没有设备'), findsOneWidget);
+    expect(find.text('添加第一台设备，开始使用小钛'), findsOneWidget);
   });
 
+  for (final width in [320.0, 375.0, 430.0]) {
+    testWidgets(
+      'device list handles a long name, tabs and rename errors at $width',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = Size(width, 640);
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final repository = _deviceRepositoryWith([
+          deviceFixture(deviceName: '家里书房靠窗的那台学习机器人'),
+        ]);
+        when(
+          () => repository.renameDevice(
+            deviceId: 'TIRZ00000001',
+            deviceName: '书房设备',
+          ),
+        ).thenAnswer((_) async {});
+        final auth = MockAuthRepository();
+        var attempts = 0;
+        when(() => auth.currentAccount()).thenAnswer((_) async {
+          if (++attempts == 1) throw const FormatException();
+          return authAccount(phone: true, input: '13800138000');
+        });
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              appConfigProvider.overrideWithValue(_config),
+              _captchaConfigOverride(),
+              authRepositoryProvider.overrideWithValue(auth),
+              sessionStoreProvider.overrideWithValue(
+                InMemorySessionStore(
+                  credentials: const SessionCredentials(
+                    token: 'jwt',
+                    userId: 'user-1',
+                  ),
+                ),
+              ),
+              deviceRepositoryProvider.overrideWithValue(repository),
+              groupTalkRepositoryProvider.overrideWithValue(
+                _groupTalkRepositoryWith(),
+              ),
+              agentRepositoryProvider.overrideWithValue(_agentRepositoryWith()),
+            ],
+            child: const ThingConnectApp(),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        await tester.tap(find.text('我的'));
+        await tester.pumpAndSettle();
+        expect(find.text('账号信息暂不可用'), findsOneWidget);
+        await tester.tap(find.text('重试'));
+        await tester.pumpAndSettle();
+        expect(find.text('13800138000'), findsOneWidget);
+        await tester.tap(find.text('设备'));
+        await tester.pumpAndSettle();
+        verify(() => repository.getDevices()).called(1);
+        await tester.tap(find.byTooltip('更多设备操作'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('修改设备名称'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), '12345678901234');
+        await tester.tap(find.text('保存名称'));
+        await tester.pumpAndSettle();
+        expect(find.text('设备名称最多 13 个字符'), findsOneWidget);
+        await tester.enterText(find.byType(TextField), '1234567890123');
+        await tester.pump();
+        expect(find.text('设备名称最多 13 个字符'), findsNothing);
+        await tester.tap(find.text('取消'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('继续编辑'));
+        await tester.pumpAndSettle();
+        expect(find.text('1234567890123'), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('放弃修改'));
+        await tester.pumpAndSettle();
+        expect(find.text('实时查看'), findsOneWidget);
+        await tester.tap(find.byTooltip('更多设备操作'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('修改设备名称'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), '书房设备');
+        await tester.tap(find.text('保存名称'));
+        await tester.pumpAndSettle();
+        expect(find.text('设备名称已保存'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
   testWidgets('renders device details and opens the bind flow', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
@@ -630,17 +898,17 @@ void main() {
     expect(find.textContaining('TIRZ00000001'), findsOneWidget);
     expect(find.text('在线'), findsOneWidget);
     expect(tester.widget<Text>(find.text('我的设备')).style?.fontSize, 18);
-    expect(tester.widget<Text>(find.text('客厅学习机')).style?.fontSize, 14);
+    expect(tester.widget<Text>(find.text('客厅学习机')).style?.fontSize, 16);
     expect(
       tester.widget<Text>(find.textContaining('TIRZ00000001')).style?.fontSize,
       12,
     );
-    expect(tester.widget<Text>(find.text('在线')).style?.fontSize, 12);
+    expect(tester.widget<Text>(find.text('在线')).style?.fontSize, 10);
     expect(
       tester.widget<Text>(find.text('在线')).style?.color,
-      AppColors.success,
+      const Color(0xff078544),
     );
-    expect(AppColors.primary, const Color(0xFF10B981));
+    expect(AppColors.primary, const Color(0xFF07C160));
     expect(AppColors.success, const Color(0xFF059669));
     expect(
       Theme.of(tester.element(find.text('我的设备'))).colorScheme.primary,
@@ -648,58 +916,18 @@ void main() {
     );
     expect(find.text('视频'), findsNothing);
     expect(find.text('带屏'), findsNothing);
-    expect(find.text('实时'), findsOneWidget);
+    expect(find.text('实时查看'), findsOneWidget);
     expect(
       tester.widget(find.byKey(const Key('device-live-action'))),
       isA<OutlinedButton>(),
     );
     expect(find.byKey(const Key('device-live-icon')), findsOneWidget);
-    expect(find.byKey(const Key('device-contacts-icon')), findsOneWidget);
-    expect(find.byKey(const Key('device-agent-summary')), findsOneWidget);
-    expect(find.byKey(const Key('device-group-talk-summary')), findsOneWidget);
-    expect(find.text('当前：哲学家'), findsOneWidget);
-    expect(find.text('当前未加入房间'), findsOneWidget);
-    final actionsSection = tester.widget<Container>(
-      find.byKey(const Key('device-actions-section')),
-    );
-    expect(
-      (actionsSection.decoration! as BoxDecoration).color,
-      AppColors.surface,
-    );
-    expect(
-      tester
-          .widget<OutlinedButton>(find.byKey(const Key('device-live-action')))
-          .style
-          ?.textStyle
-          ?.resolve(<WidgetState>{})
-          ?.fontSize,
-      12,
-    );
-    expect(
-      tester
-          .widget<OutlinedButton>(find.byKey(const Key('device-live-action')))
-          .style
-          ?.backgroundColor
-          ?.resolve(<WidgetState>{}),
-      AppColors.controlSurface,
-    );
-    expect(
-      tester
-          .widget<OutlinedButton>(
-            find.byKey(const Key('device-contacts-action')),
-          )
-          .style
-          ?.textStyle
-          ?.resolve(<WidgetState>{})
-          ?.fontSize,
-      12,
-    );
-    expect(find.text('1'), findsOneWidget);
-    expect(find.text('AI 角色'), findsOneWidget);
-    expect(find.byKey(const Key('device-agent-action')), findsNothing);
+    expect(find.text('角色：哲学家'), findsOneWidget);
+    expect(find.text('（1 台）'), findsOneWidget);
     expect(find.text('多人对讲'), findsOneWidget);
-    expect(find.byKey(const Key('device-group-talk-action')), findsNothing);
-
+    expect(find.byTooltip('扫一扫'), findsOneWidget);
+    expect(find.text('AI 角色'), findsOneWidget);
+    expect(find.text('AI 识别'), findsOneWidget);
     final headerActions = tester.getRect(
       find.byKey(const Key('device-header-actions')),
     );
@@ -719,8 +947,8 @@ void main() {
     final agentSummary = tester.getRect(
       find.byKey(const Key('device-agent-summary')),
     );
-    final groupTalkSummary = tester.getRect(
-      find.byKey(const Key('device-group-talk-summary')),
+    final recognition = tester.getRect(
+      find.byKey(const Key('device-recognition-action')),
     );
     final liveAction = tester.getRect(
       find.byKey(const Key('device-live-action')),
@@ -729,44 +957,89 @@ void main() {
       find.byKey(const Key('device-contacts-action')),
     );
     final deviceVisual = tester.getRect(find.byKey(const Key('device-visual')));
-    expect(moreButton.center.dy, closeTo(nameRow.center.dy, 1));
-    expect(onlineStatus.center.dy, closeTo(idRow.center.dy, 1));
-    expect(idRow.top - nameRow.bottom, closeTo(4, 1));
-    expect(moreButton.right, closeTo(nameRow.right, 1));
-    expect(onlineStatus.right, closeTo(idRow.right, 1));
-    expect(liveAction.left, closeTo(agentSummary.left, 1));
-    expect(contactsAction.right, closeTo(groupTalkSummary.right, 1));
-    expect(moreButton.right, closeTo(groupTalkSummary.right, 1));
-    expect(onlineStatus.right, closeTo(groupTalkSummary.right, 1));
-    expect(nameRow.top, closeTo(deviceVisual.top, 1));
-    expect(deviceVisual.bottom - idRow.bottom, lessThanOrEqualTo(8));
+    expect(deviceVisual.width, closeTo(44 * 390 / 375, 0.1));
+    expect(deviceVisual.contains(onlineStatus.center), isTrue);
+    expect(nameRow.bottom, lessThan(idRow.top));
+    expect(moreButton.height, greaterThanOrEqualTo(44));
+    expect(contactsAction.right, closeTo(moreButton.right, 1));
+    expect(agentSummary.right, closeTo(recognition.left, 0.01));
+    expect(recognition.right, closeTo(contactsAction.left, 0.01));
+    expect(liveAction.height, 44);
+    expect(agentSummary.height, 44);
+    expect(agentSummary.top - liveAction.bottom, closeTo(11.4, 0.1));
+    expect(
+      tester
+          .getSize(
+            find
+                .ancestor(of: find.text('我的'), matching: find.byType(InkWell))
+                .first,
+          )
+          .height,
+      49,
+    );
 
     await tester.tap(find.byTooltip('更多设备操作'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('设备信息'));
     await tester.pumpAndSettle();
-    expect(find.text('设备能力'), findsNothing);
+    expect(find.text('设备能力'), findsOneWidget);
+    await tester.ensureVisible(find.text('关闭'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('关闭'));
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('添加设备'));
     await tester.pumpAndSettle();
     expect(find.text('添加设备'), findsWidgets);
-    expect(find.text('验证码绑定'), findsOneWidget);
+    expect(find.text('使用绑定码'), findsOneWidget);
     await tester.tap(find.text('设备 ID 绑定'));
     await tester.pump();
     expect(find.widgetWithText(TextField, '设备 ID'), findsOneWidget);
     expect(find.byTooltip('扫描设备 ID'), findsOneWidget);
-    await tester.tap(find.text('验证码绑定'));
+    await tester.tap(find.text('使用绑定码'));
     await tester.pump();
-    expect(find.widgetWithText(TextField, '6 位数字验证码'), findsOneWidget);
-
-    await tester.enterText(
-      find.widgetWithText(TextField, '6 位数字验证码'),
-      '123456',
+    expect(find.byKey(const Key('bind-code')), findsOneWidget);
+    expect(find.text('给已安装小钛固件的设备通电。'), findsNothing);
+    expect(find.byKey(const Key('bind-digit-5')), findsOneWidget);
+    await tester.tap(find.text('如何获取绑定码？'));
+    await tester.pumpAndSettle();
+    expect(find.text('给已安装小钛固件的设备通电。'), findsOneWidget);
+    await tester.tap(find.text('如何获取绑定码？'));
+    await tester.pumpAndSettle();
+    final input = find.byKey(const Key('bind-code'));
+    expect(find.bySemanticsLabel('设备绑定码（6 位数字）'), findsOneWidget);
+    final before = tester.view.physicalSize;
+    final ratio = tester.view.devicePixelRatio;
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    for (final width in [320.0, 390.0, 430.0]) {
+      tester.view.physicalSize = Size(width, 844);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(
+        tester.getRect(find.byKey(const Key('bind-digit-5'))).right,
+        lessThan(width),
+      );
+    }
+    tester.platformDispatcher.clearTextScaleFactorTestValue();
+    tester.view.devicePixelRatio = ratio;
+    tester.view.physicalSize = before;
+    await tester.pumpAndSettle();
+    await tester.enterText(input, '1 23-45x678');
+    await tester.pump();
+    expect(tester.widget<TextField>(input).controller!.text, '123456');
+    await tester.enterText(input, '12345');
+    await tester.pump();
+    expect(
+      tester
+          .widget<FilledButton>(find.widgetWithText(FilledButton, '绑定设备'))
+          .onPressed,
+      isNull,
     );
+
+    await tester.enterText(find.byKey(const Key('bind-code')), '123456');
     await tester.pump();
-    await tester.tap(find.widgetWithText(FilledButton, '添加设备'));
+    await tester.tap(find.widgetWithText(FilledButton, '绑定设备'));
     await tester.pumpAndSettle();
 
     expect(find.text('绑定成功'), findsOneWidget);
@@ -850,6 +1123,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    await tester.tap(find.byTooltip('更多设备操作'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('device-group-talk-summary')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('group-talk-page')), findsOneWidget);

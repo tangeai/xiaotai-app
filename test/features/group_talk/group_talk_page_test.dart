@@ -21,48 +21,57 @@ void main() {
     );
   });
 
-  testWidgets(
-    'renders create and join forms without compact large-text overflow',
-    (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(390, 844);
-      tester.platformDispatcher.textScaleFactorTestValue = 2;
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-      final repositories = _repositories(initial: snapshot());
+  for (final width in [320.0, 390.0, 430.0]) {
+    testWidgets(
+      'renders create and join forms without large-text overflow at $width',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = Size(width, 844);
+        tester.platformDispatcher.textScaleFactorTestValue = 2;
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final repositories = _repositories(initial: snapshot());
 
-      await tester.pumpWidget(
-        _testApp(
-          deviceRepository: repositories.device,
-          groupTalkRepository: repositories.groupTalk,
-        ),
-      );
-      await tester.pumpAndSettle();
+        await tester.pumpWidget(
+          _testApp(
+            deviceRepository: repositories.device,
+            groupTalkRepository: repositories.groupTalk,
+          ),
+        );
+        await tester.pumpAndSettle();
 
-      expect(find.text('创建房间'), findsNWidgets(2));
-      expect(find.text('加入房间'), findsNWidgets(2));
-      expect(
-        find.byKey(const Key('group-talk-room-code-field')),
-        findsOneWidget,
-      );
-      final roomCodeField = tester.widget<TextField>(
-        find.byKey(const Key('group-talk-room-code-field')),
-      );
-      expect(roomCodeField.style?.fontSize, 14);
-      expect(roomCodeField.decoration?.labelStyle?.fontSize, 14);
-      expect(roomCodeField.decoration?.hintStyle?.fontSize, 14);
-      final passwordField = tester.widget<TextField>(
-        find.byKey(const Key('group-talk-join-password-field')),
-      );
-      expect(passwordField.style?.fontSize, 14);
-      expect(passwordField.decoration?.labelStyle?.fontSize, 14);
-      expect(passwordField.decoration?.hintStyle?.fontSize, 14);
-      expect(find.textContaining('手机不加入房间'), findsNothing);
-      expect(tester.takeException(), isNull);
-    },
-  );
-
+        expect(find.text('创建房间'), findsNWidgets(2));
+        expect(
+          find.byKey(const Key('group-talk-room-code-field')),
+          findsNothing,
+        );
+        await tester.tap(find.byKey(const Key('room-join-tab')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('group-talk-create-action')), findsNothing);
+        expect(find.text('加入房间'), findsNWidgets(2));
+        expect(
+          find.byKey(const Key('group-talk-room-code-field')),
+          findsOneWidget,
+        );
+        final roomCodeField = tester.widget<TextField>(
+          find.byKey(const Key('group-talk-room-code-field')),
+        );
+        expect(roomCodeField.style?.fontSize, 14);
+        expect(roomCodeField.decoration?.labelStyle?.fontSize, 14);
+        expect(roomCodeField.decoration?.hintStyle?.fontSize, 14);
+        final passwordField = tester.widget<TextField>(
+          find.byKey(const Key('group-talk-join-password-field')),
+        );
+        expect(find.text('4 位密码（无密码则留空）'), findsOneWidget);
+        expect(passwordField.style?.fontSize, 14);
+        expect(passwordField.decoration?.labelStyle?.fontSize, 14);
+        expect(passwordField.decoration?.hintStyle?.fontSize, 14);
+        expect(find.textContaining('手机不加入房间'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
   testWidgets('top refresh retries device ownership after initial failure', (
     tester,
   ) async {
@@ -404,9 +413,15 @@ void main() {
     await tester.tap(find.byKey(const Key('group-talk-leave-action')));
     await tester.pumpAndSettle();
 
-    expect(find.text('退出多人对讲房间'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('退出房间'),
+      ),
+      findsNWidgets(2),
+    );
     expect(find.textContaining('654321'), findsWidgets);
-    await tester.tap(find.text('确认退出'));
+    await tester.tap(find.widgetWithText(FilledButton, '退出房间').last);
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('group-talk-create-action')), findsOneWidget);

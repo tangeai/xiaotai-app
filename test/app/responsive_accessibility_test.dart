@@ -41,6 +41,30 @@ void main() {
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
   }
 
+  testWidgets('first launch opens registration and footer switches modes', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appConfigProvider.overrideWithValue(config),
+          sessionStoreProvider.overrideWithValue(
+            InMemorySessionStore(returning: false),
+          ),
+          captchaOverride(),
+        ],
+        child: const ThingConnectApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('验证账号'), findsNothing);
+    expect(find.text('发送验证码'), findsOneWidget);
+    await tester.tap(find.text('已有账号？ 去登录'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('去注册'));
+    await tester.pumpAndSettle();
+    expect(find.text('发送验证码'), findsOneWidget);
+  });
   testWidgets('login remains usable on a compact screen with large text', (
     tester,
   ) async {
@@ -58,8 +82,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('欢迎回来'), findsOneWidget);
-    expect(find.text('XiaoTai.Chat'), findsOneWidget);
+    expect(find.text('连接设备，随时相伴'), findsOneWidget);
+    expect(find.text('小钛'), findsOneWidget);
     final brandBottom = tester
         .getBottomLeft(find.byKey(const Key('auth-brand')))
         .dy;
@@ -67,10 +91,10 @@ void main() {
     final formTopLeft = tester.getTopLeft(find.byType(Form));
     expect(brandBottom, lessThan(formTopLeft.dy));
     expect(brandLeft, closeTo(formTopLeft.dx, 1));
-    final brandText = tester.widget<Text>(find.text('XiaoTai.Chat'));
-    final pageTitle = tester.widget<Text>(find.text('欢迎回来'));
+    final brandText = tester.widget<Text>(find.text('小钛'));
+    final pageTitle = tester.widget<Text>(find.text('连接设备，随时相伴'));
     expect(brandText.style?.fontSize, greaterThan(pageTitle.style!.fontSize!));
-    expect(find.widgetWithText(TextFormField, '邮箱'), findsOneWidget);
+    expect(find.widgetWithText(TextFormField, '账号'), findsOneWidget);
     expect(find.widgetWithText(TextFormField, '密码'), findsOneWidget);
     expect(find.widgetWithText(FilledButton, '登录'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -125,7 +149,7 @@ void main() {
       expect(find.text('客厅学习机'), findsOneWidget);
       expect(find.text('书房摄像头'), findsOneWidget);
       expect(find.byKey(const Key('device-page-brand')), findsOneWidget);
-      expect(find.bySemanticsLabel('退出登录'), findsWidgets);
+      expect(find.text('我的'), findsOneWidget);
       expect(find.bySemanticsLabel('添加设备'), findsOneWidget);
       expect(tester.takeException(), isNull);
       semantics.dispose();

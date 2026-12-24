@@ -13,6 +13,8 @@ import 'package:thingconnect/features/auth/auth_shell.dart';
 import 'package:thingconnect/features/auth/captcha_gateway.dart';
 import 'package:thingconnect/features/auth/legal_agreement.dart';
 
+import 'package:thingconnect/features/auth/session_controller.dart';
+
 class LoginPage extends ConsumerStatefulWidget {
   const LoginPage({super.key});
 
@@ -25,22 +27,12 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   final _accountController = TextEditingController();
   final _passwordController = TextEditingController();
   var _isVerifying = false;
-  var _agreedToLegal = true;
+  var _agreedToLegal = false;
 
-  bool _phone = false;
-  AuthAccount get _account =>
-      authAccount(phone: _phone, input: _accountController.text);
+  AuthAccount get _account => enteredAccount(_accountController.text);
 
   void _edited() {
     ref.invalidate(loginControllerProvider);
-  }
-
-  void _switch() {
-    setState(() => _phone = !_phone);
-    _accountController.clear();
-    _passwordController.clear();
-
-    _edited();
   }
 
   @override
@@ -53,7 +45,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   Future<void> _submit() async {
     if (_isVerifying || ref.read(loginControllerProvider).isLoading) return;
     if (!_agreedToLegal) {
-      AppSnackbar.showError(context, '请先同意隐私政策和用户服务协议');
+      AppSnackbar.showError(context, '请先阅读并同意用户协议和隐私政策');
       return;
     }
     final validationError =
@@ -109,14 +101,29 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     final isBusy = action.isLoading || _isVerifying;
 
     return AuthShell(
-      title: '欢迎回来',
-      subtitle: '管理设备并体验实时音视频能力',
+      screen: AuthScreen.login,
+      busy: isBusy,
+      footerAction: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        children: [
+          TextButton(
+            onPressed: isBusy ? null : () => context.go('/auth/reset-password'),
+            child: const Text('忘记密码？'),
+          ),
+          TextButton(
+            onPressed: isBusy ? null : () => context.go('/auth/register'),
+            child: const Text('去注册'),
+          ),
+        ],
+      ),
       child: AutofillGroup(
         child: Form(
           key: _formKey,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
+              if (ref.watch(sessionControllerProvider).expired)
+                const AuthInlineMessage(message: '会话已失效，请重新登录'),
               if (!captchaConfig.hasValue) ...<Widget>[
                 CaptchaConfigStatus(
                   value: captchaConfig,
@@ -126,10 +133,8 @@ class _LoginPageState extends ConsumerState<LoginPage> {
               ],
               AccountField(
                 controller: _accountController,
-                phone: _phone,
                 busy: isBusy,
                 onEdit: _edited,
-                onSwitch: _switch,
               ),
               const SizedBox(height: AppSpacing.md),
               AuthPasswordField(
@@ -139,18 +144,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                 validator: AuthValidators.requiredPassword,
                 textInputAction: TextInputAction.done,
                 onFieldSubmitted: (_) => unawaited(_submit()),
-              ),
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(
-                  onPressed: isBusy
-                      ? null
-                      : () => context.go('/auth/reset-password'),
-                  child: const Text(
-                    '忘记密码',
-                    style: TextStyle(color: AppColors.muted),
-                  ),
-                ),
               ),
               if (action.errorMessage case final message?) ...<Widget>[
                 const SizedBox(height: AppSpacing.xs),
@@ -165,14 +158,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                 label: '登录',
                 loadingLabel: _isVerifying ? '验证中...' : '登录中...',
                 isLoading: isBusy,
-                onPressed: captchaConfig.hasValue && _agreedToLegal
-                    ? _submit
-                    : null,
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              OutlinedButton(
-                onPressed: isBusy ? null : () => context.go('/auth/register'),
-                child: const Text('免费注册'),
+                onPressed: captchaConfig.hasValue ? _submit : null,
               ),
             ],
           ),

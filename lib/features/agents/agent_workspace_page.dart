@@ -1,8 +1,13 @@
+import 'dart:convert';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:thingconnect/app/app_router.dart';
 import 'package:thingconnect/app/app_theme.dart';
+import 'package:thingconnect/core/network/api_client.dart';
+import 'package:thingconnect/core/network/service_kind.dart';
 import 'package:thingconnect/core/ui/app_components.dart';
 import 'package:thingconnect/core/ui/app_confirm_dialog.dart';
 import 'package:thingconnect/core/ui/app_empty_view.dart';
@@ -10,6 +15,7 @@ import 'package:thingconnect/core/ui/app_error_view.dart';
 import 'package:thingconnect/features/agents/agent_controllers.dart';
 import 'package:thingconnect/features/agents/agent_editor_page.dart';
 import 'package:thingconnect/features/agents/agent_models.dart';
+import 'package:thingconnect/features/agents/role_import.dart';
 import 'package:thingconnect/features/devices/device_models.dart';
 
 class AgentWorkspacePage extends ConsumerWidget {
@@ -96,7 +102,38 @@ class AgentWorkspacePage extends ConsumerWidget {
                   ).select((editorState) => editorState.isSaving),
                 );
 
+            final dirty =
+                isWide &&
+                (createNew ||
+                    (selectedId != null &&
+                        selectedId != state.defaultRole?.id)) &&
+                ref.watch(
+                  agentEditorControllerProvider(
+                    AgentEditorKey(
+                      deviceId: deviceId,
+                      roleId: createNew ? null : selectedId,
+                    ),
+                  ).select((s) => s.isDirty),
+                );
             final list = _AgentRoleList(
+              onSwitch: dirty || editorNavigationLocked || state.isMutating
+                  ? null
+                  : (role) async {
+                      if (!await showAppConfirmDialog(
+                            context,
+                            title: '切换 AI 角色',
+                            message: '为此设备使用“${role.name}”？',
+                            confirmLabel: '切换',
+                          ) ||
+                          !context.mounted) {
+                        return;
+                      }
+                      if (role.id == state.defaultRole?.id) {
+                        await controller.restoreDefaultRole();
+                      } else {
+                        await controller.bindRole(role.id);
+                      }
+                    },
               deviceId: deviceId,
               deviceName: device?.displayName,
               state: state,
@@ -230,6 +267,7 @@ class _AgentRoleList extends StatelessWidget {
     required this.roles,
     required this.selectedRoleId,
     required this.navigationEnabled,
+    required this.onSwitch,
     required this.onSearch,
     required this.onSelectRole,
     required this.onCreate,
@@ -242,6 +280,7 @@ class _AgentRoleList extends StatelessWidget {
   final List<AgentRole> roles;
   final String? selectedRoleId;
   final bool navigationEnabled;
+  final ValueChanged<AgentRole>? onSwitch;
   final ValueChanged<String> onSearch;
   final ValueChanged<String> onSelectRole;
   final VoidCallback onCreate;
@@ -259,13 +298,21 @@ class _AgentRoleList extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 18, 16, 12),
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               AppPageHeader(
                 title: deviceName ?? '设备 $deviceId',
-                subtitle: '选择系统默认角色，或管理自己的智能体',
+                subtitle: '我的角色',
+                showSubtitle: false,
+                trailingInTitleRow: true,
+                trailing: FilledButton.icon(
+                  key: const Key('agent-new-action'),
+                  onPressed: navigationEnabled ? onCreate : null,
+                  icon: const Icon(Icons.add, size: 18),
+                  label: const Text('创建角色'),
+                ),
                 titleStyle: Theme.of(context).textTheme.titleLarge?.copyWith(
                   fontSize: 18,
                   color: AppColors.ink,
@@ -275,13 +322,47 @@ class _AgentRoleList extends StatelessWidget {
                 ).textTheme.bodySmall?.copyWith(color: AppColors.subtle),
               ),
               const SizedBox(height: AppSpacing.md),
-              TextField(
-                key: const Key('agent-search-field'),
-                onChanged: onSearch,
-                decoration: const InputDecoration(
-                  hintText: '按名称或描述搜索',
-                  prefixIcon: Icon(Icons.search_rounded),
+              if (state.effectiveRoleId != null &&
+                  roles.any((r) => r.id == state.effectiveRoleId))
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    icon: const Icon(Icons.check_circle_outline, size: 16),
+                    onPressed: navigationEnabled
+                        ? () => onSelectRole(state.effectiveRoleId!)
+                        : null,
+                    label: Text(
+                      '当前使用的角色 · ${roles.firstWhere((r) => r.id == state.effectiveRoleId).name}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
                 ),
+              Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      '我的角色（${filtered.length}）',
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    flex: 2,
+                    child: TextField(
+                      key: const Key('agent-search-field'),
+                      onChanged: onSearch,
+                      decoration: const InputDecoration(
+                        hintText: '搜索角色',
+                        isDense: true,
+                        prefixIcon: Icon(Icons.search_rounded),
+                      ),
+                    ),
+                  ),
+                ],
               ),
               if (state.loadError case final message?) ...<Widget>[
                 const SizedBox(height: AppSpacing.sm),
@@ -293,7 +374,7 @@ class _AgentRoleList extends StatelessWidget {
         Expanded(
           child: filtered.isEmpty
               ? const AppEmptyView(
-                  title: '没有匹配的智能体',
+                  title: '没有匹配的角色',
                   icon: Icons.smart_toy_outlined,
                 )
               : ListView.separated(
@@ -316,9 +397,10 @@ class _AgentRoleList extends StatelessWidget {
                           : null,
                       child: ListTile(
                         key: ValueKey<String>('agent-role-${role.id}'),
-                        leading: const CircleAvatar(
-                          child: Icon(Icons.smart_toy_outlined),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 10,
                         ),
+                        dense: true,
                         title: Row(
                           children: <Widget>[
                             Expanded(
@@ -344,11 +426,31 @@ class _AgentRoleList extends StatelessWidget {
                               ),
                           ],
                         ),
-                        subtitle: Text(
-                          description,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.bodySmall,
+                        trailing: inUse
+                            ? null
+                            : TextButton(
+                                onPressed: onSwitch == null
+                                    ? null
+                                    : () => onSwitch!(role),
+                                child: const Text('切换'),
+                              ),
+                        subtitle: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              description,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                            if (navigationEnabled && !state.isMutating)
+                              _RoleFiles(
+                                role: role,
+                                deviceId: deviceId,
+                                taken: roles.map((e) => e.name).toSet(),
+                                key: ValueKey(role.id),
+                              ),
+                          ],
                         ),
                         onTap: navigationEnabled
                             ? () => onSelectRole(role.id)
@@ -358,16 +460,129 @@ class _AgentRoleList extends StatelessWidget {
                   },
                 ),
         ),
-        Padding(
-          padding: const EdgeInsets.all(12),
-          child: FilledButton.icon(
-            key: const Key('agent-new-action'),
-            onPressed: navigationEnabled ? onCreate : null,
-            icon: const Icon(Icons.add_rounded),
-            label: const Text('新建智能体'),
-          ),
-        ),
       ],
     );
   }
+}
+
+class _RoleFiles extends ConsumerStatefulWidget {
+  const _RoleFiles({
+    required this.role,
+    required this.deviceId,
+    required this.taken,
+    super.key,
+  });
+  final AgentRole role;
+  final String deviceId;
+  final Set<String> taken;
+  @override
+  ConsumerState<_RoleFiles> createState() => _RoleFilesState();
+}
+
+class _RoleFilesState extends ConsumerState<_RoleFiles> {
+  bool busy = false;
+  Future<void> run(bool copy) async {
+    if (busy) return;
+    setState(() => busy = true);
+    try {
+      final guard = copy ? ref.read(copyGuardProvider) : null;
+      final provider = agentWorkspaceControllerProvider(widget.deviceId);
+      if (guard != null && await guard.pending()) {
+        if (!mounted) return;
+        if (!await ref.read(provider.notifier).refresh()) {
+          throw StateError('未能核对角色列表');
+        }
+        if (!mounted || ref.read(copyGuardProvider) != guard) return;
+        final names =
+            ref.read(provider).roles?.map((e) => e.name).join('、') ?? '';
+
+        if (!await showAppConfirmDialog(
+              context,
+              title: '确认已核对副本',
+              message: '已刷新列表，请核对上次创建结果。当前角色为 $names。若云端仍在处理，继续创建可能生成另一份副本。',
+              confirmLabel: '已核对',
+            ) ||
+            !mounted) {
+          return;
+        }
+        await guard.clear();
+      }
+      if (!mounted || copy && ref.read(copyGuardProvider) != guard) return;
+      if (!copy &&
+          (!await showAppConfirmDialog(
+                context,
+                title: '导出角色配置',
+                message: '文件保留角色配置及关联资源设置。长期记忆只迁移配置，已保存的记忆、设备绑定、会话和密钥不包含在文件中。',
+                confirmLabel: '导出',
+              ) ||
+              !mounted)) {
+        return;
+      }
+      final response = await ref
+          .read(apiClientProvider)
+          .get(
+            '/v1/ai/roles/${Uri.encodeComponent(widget.role.id)}/export',
+            serviceKind: ServiceKind.ai,
+            decode: (raw) => (raw as Map)['document'] as String,
+          );
+      if (!mounted) return;
+      final document = response.data;
+      roleCredentials(document);
+      if (copy) {
+        if (ref.read(copyGuardProvider) != guard) return;
+        final known =
+            ref.read(provider).roles?.map((r) => r.id).toSet() ?? <String>{};
+        final result = await Navigator.push<String>(
+          context,
+          MaterialPageRoute(
+            builder: (_) => RoleImport(
+              taken: widget.taken,
+              source: document,
+              knownIds: known,
+            ),
+          ),
+        );
+        if (mounted && result != null) {
+          await ref
+              .read(agentWorkspaceControllerProvider(widget.deviceId).notifier)
+              .refresh();
+        }
+      } else {
+        final file = await FilePicker.platform.saveFile(
+          fileName: 'role-${DateTime.now().millisecondsSinceEpoch}.json',
+          bytes: utf8.encode(document),
+        );
+        if (mounted && file != null) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(const SnackBar(content: Text('已导出')));
+        }
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('角色文件操作失败，请检查权限、版本和网络后重试')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => busy
+      ? const Icon(Icons.hourglass_top, semanticLabel: "处理中")
+      : Wrap(
+          children: [
+            for (final copy in [true, false])
+              TextButton(
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(48, 40),
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                ),
+                onPressed: () => run(copy),
+                child: Text(copy ? '创建副本' : '导出'),
+              ),
+          ],
+        );
 }

@@ -25,6 +25,7 @@ void main() {
                 'code': 200,
                 'msg': 'ok',
                 'data': {
+                  if (options.path == '/v1/user/me') 'phone': '+8613800138000',
                   'registration_token': 'grant',
                   'token': 'session',
                   'user_id': 42,
@@ -34,6 +35,15 @@ void main() {
           }),
       );
       repository = ApiAuthRepository(client, language: 'zh');
+    });
+    test('loads current account with no supplied user id', () async {
+      expect(await repository.currentAccount(), (
+        phone: true,
+        value: '+8613800138000',
+      ));
+      expect(requests.single.path, '/v1/user/me');
+      expect(requests.single.method, 'GET');
+      expect(requests.single.queryParameters, isEmpty);
     });
     const proof = CaptchaToken(captchaId: 'web', validate: 'proof');
     const mobile = (phone: true, value: '13800138000');

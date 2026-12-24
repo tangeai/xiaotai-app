@@ -104,6 +104,31 @@ void main() {
     final repository = MockDeviceRepository();
     when(() => repository.getRtcToken('TIRZ00000001')).thenAnswer(
       (_) async => const RtcToken(
+        controls: {
+          'dpad': {
+            'visible': true,
+            'field': 'dpad',
+            'mode': 'hold',
+            'values': {
+              'up': 'up',
+              'down': 'down',
+              'left': 'left',
+              'right': 'right',
+              'stop': 'stop',
+            },
+          },
+          'keys': [
+            {
+              'slot': 'k1',
+              'visible': true,
+              'label': '开关',
+              'field': 'led',
+              'value': 'on',
+              'mode': 'click',
+            },
+          ],
+        },
+        controlView: {'can_edit': false},
         token: 'short-lived-token',
         appId: 'app-1',
         endpoint: null,
@@ -157,6 +182,22 @@ void main() {
     expect(find.text('画面与声音已就绪'), findsOneWidget);
     expect(find.text('LIVE'), findsOneWidget);
 
+    for (final width in [320.0, 375.0, 430.0]) {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = Size(width, 640);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSize(find.byKey(const Key('live-talkback-control'))).height,
+        greaterThanOrEqualTo(44),
+      );
+      expect(find.text('关闭声音'), findsOneWidget);
+      expect(find.text('开关'), findsOneWidget);
+      expect(find.byTooltip('控制设置'), findsNothing);
+      expect(tester.takeException(), isNull);
+    }
+    tester.view.resetPhysicalSize();
+    tester.view.resetDevicePixelRatio();
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('静音'));
     await tester.pump();
     expect(session.calls, contains('setMuted:true'));
@@ -170,6 +211,23 @@ void main() {
     await tester.pump();
     expect(session.calls, contains('stopTalkback'));
 
+    final cancel = await tester.startGesture(
+      tester.getCenter(find.text('按住说话')),
+    );
+    await tester.pump();
+    await cancel.cancel();
+    await tester.pump();
+    expect(session.calls.where((call) => call == 'stopTalkback'), hasLength(2));
+    final slide = await tester.startGesture(
+      tester.getCenter(find.text('按住说话')),
+    );
+    await tester.pump();
+    await slide.moveBy(const Offset(-160, 0));
+    await tester.pump();
+    expect(session.calls.where((call) => call == 'stopTalkback'), hasLength(3));
+    await slide.up();
+    await tester.pump();
+    expect(session.calls.where((call) => call == 'stopTalkback'), hasLength(3));
     await tester.tap(find.byTooltip('更多'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('连接诊断'));
@@ -199,6 +257,31 @@ void main() {
     final repository = MockDeviceRepository();
     when(() => repository.getRtcToken('TIRZ00000001')).thenAnswer(
       (_) async => const RtcToken(
+        controls: {
+          'dpad': {
+            'visible': true,
+            'field': 'dpad',
+            'mode': 'hold',
+            'values': {
+              'up': 'up',
+              'down': 'down',
+              'left': 'left',
+              'right': 'right',
+              'stop': 'stop',
+            },
+          },
+          'keys': [
+            {
+              'slot': 'k1',
+              'visible': true,
+              'label': '开关',
+              'field': 'led',
+              'value': 'on',
+              'mode': 'click',
+            },
+          ],
+        },
+        controlView: {'can_edit': false},
         token: 'short-lived-token',
         appId: 'app-1',
         endpoint: null,

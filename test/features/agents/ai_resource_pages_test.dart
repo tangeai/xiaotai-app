@@ -17,6 +17,33 @@ import 'package:thingconnect/features/agents/mcp_tools_page.dart';
 import '../../helpers/mocks.dart';
 
 void main() {
+  testWidgets('global tool opens read only detail', (tester) async {
+    final repository = MockAiResourceRepository();
+    when(() => repository.listMcpTools()).thenAnswer(
+      (_) async => const [
+        McpToolSummary(id: 'demo', name: '公共查询', source: McpToolSource.global),
+      ],
+    );
+    when(() => repository.getMcpTool('demo', global: true)).thenAnswer(
+      (_) async => McpToolDetail(
+        id: 'demo',
+        source: McpToolSource.global,
+        name: '公共查询',
+        description: '演示查询工具',
+        enabled: true,
+        config: const {'type': 'sse'},
+      ),
+    );
+    await tester.pumpWidget(
+      _testApp(repository, const McpToolsPage(deviceId: 'device-1')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('查看'));
+    await tester.pumpAndSettle();
+    expect(find.text('演示查询工具'), findsOneWidget);
+    expect(find.text('管理工具'), findsNothing);
+  });
+
   setUpAll(() {
     registerFallbackValue(
       McpToolInput(
@@ -87,6 +114,8 @@ void main() {
     expect(toolTitle.style?.color, AppColors.inkSoft);
     await tester.tap(find.byTooltip('查看/管理'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('编辑工具'));
+    await tester.pumpAndSettle();
 
     final tokenField = tester.widget<TextField>(
       find.byKey(const Key('mcp-token-field')),
@@ -153,6 +182,8 @@ void main() {
     await tester.pump();
 
     secondDetail.complete(_writableMcpDetail('mcp-b', '工具 B'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('编辑工具'));
     await tester.pumpAndSettle();
     expect(
       tester
@@ -385,12 +416,13 @@ void main() {
       (_) async => DevicePluginDetail.fromJson(<String, Object?>{
         'id': 'plugin-1',
         'name': '设备控制',
-        'description': '只读合同样本',
+        'description': '只读合同样本。${'示例说明' * 31}',
         'action': 'future_action',
         'input_params': <Object?>[
           <String, Object?>{
             'name': 'mode',
             'type': 'future_type',
+            'description': '选择设备模式',
             'required': true,
             'unknown_field': 'preserved',
           },
@@ -404,17 +436,24 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('当前只开放插件查看与角色选择'), findsOneWidget);
+    expect(find.byTooltip('新建设备插件'), findsOneWidget);
     expect(find.text('新建'), findsNothing);
     final pluginTitle = tester.widget<Text>(find.text('设备控制'));
     expect(pluginTitle.style?.fontSize, 14);
     expect(pluginTitle.style?.color, AppColors.inkSoft);
-    final readOnlySubtitle = tester.widget<Text>(find.text('只读'));
+    final readOnlySubtitle = tester.widget<Text>(find.text('查看说明'));
     expect(readOnlySubtitle.style?.fontSize, 12);
     await tester.tap(find.text('设备控制'));
     await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsOneWidget);
+    expect(find.byType(Table), findsOneWidget);
+    expect(find.text('无返回字段'), findsOneWidget);
     expect(find.textContaining('future_action'), findsOneWidget);
-    expect(find.textContaining('mode · future_type · 必填'), findsOneWidget);
+    expect(find.textContaining('mode\nfuture_type · 必填'), findsOneWidget);
+    expect(find.textContaining('示例说明'), findsNothing);
+    await tester.tap(find.text('只读合同样本。'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('示例说明'), findsOneWidget);
   });
 
   testWidgets('only the latest device plugin detail opens', (tester) async {
@@ -447,7 +486,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       find.descendant(
-        of: find.byType(AlertDialog),
+        of: find.byType(BottomSheet),
         matching: find.text('插件 B'),
       ),
       findsOneWidget,
@@ -457,14 +496,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       find.descendant(
-        of: find.byType(AlertDialog),
+        of: find.byType(BottomSheet),
         matching: find.text('插件 B'),
       ),
       findsOneWidget,
     );
     expect(
       find.descendant(
-        of: find.byType(AlertDialog),
+        of: find.byType(BottomSheet),
         matching: find.text('插件 A'),
       ),
       findsNothing,
@@ -504,14 +543,14 @@ void main() {
 
     oldDetail.complete(_pluginDetail('plugin-old', '旧插件'));
     await tester.pump();
-    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byType(BottomSheet), findsNothing);
     verifyNever(() => repository.getPlugin('plugin-old'));
 
     refreshedPlugins.complete(const <DevicePluginSummary>[]);
     await tester.pumpAndSettle();
 
     expect(find.text('旧插件'), findsNothing);
-    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byType(BottomSheet), findsNothing);
     expect(find.text('暂无设备插件'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -762,6 +801,8 @@ void main() {
     );
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('查看/管理'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('编辑工具'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('mcp-save-action')));
     await tester.pumpAndSettle();

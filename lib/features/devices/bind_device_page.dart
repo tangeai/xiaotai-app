@@ -11,7 +11,8 @@ typedef DeviceIdScannerLauncher =
     Future<String?> Function(BuildContext context);
 
 class BindDevicePage extends ConsumerStatefulWidget {
-  const BindDevicePage({super.key, this.scannerLauncher});
+  const BindDevicePage({super.key, this.scannerLauncher, this.scannedId});
+  final String? scannedId;
 
   final DeviceIdScannerLauncher? scannerLauncher;
 
@@ -26,6 +27,16 @@ class _BindDevicePageState extends ConsumerState<BindDevicePage> {
   @override
   void initState() {
     super.initState();
+    if (widget.scannedId case final id?) {
+      _deviceIdController.text = id;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          ref
+              .read(bindDeviceControllerProvider.notifier)
+              .selectMode(DeviceBindMode.deviceId);
+        }
+      });
+    }
     _codeController.addListener(_rebuild);
     _deviceIdController.addListener(_rebuild);
   }
@@ -151,7 +162,7 @@ class _BindModeSelector extends StatelessWidget {
         children: <Widget>[
           Expanded(
             child: _BindModeTab(
-              label: '验证码绑定',
+              label: '使用绑定码',
               icon: Icons.pin_outlined,
               selected: selectedMode == DeviceBindMode.code,
               enabled: enabled,
@@ -252,47 +263,116 @@ class _CodeBindPanel extends StatelessWidget {
     final canSubmit = controller.text.length == 6 && !isSubmitting;
     return _BindTaskPanel(
       icon: Icons.pin_outlined,
-      title: '输入设备播报的验证码',
-      description: '设备联网后会播报 6 位数字，请在有效期内完成绑定。',
+      title: '绑定设备',
+      description: '设备联网后，输入屏幕显示或语音播报的绑定码。',
       steps: const <String>[
-        '给设备上电并接入 Wi-Fi',
-        '等待设备语音播报验证码',
-        '确认当前仅有一台设备处于激活状态',
+        '给已安装小钛固件的设备通电。',
+        'Wi-Fi 设备先配网，4G 设备插入可用的 SIM 卡，等待联网。',
       ],
-      footnote: '验证码有效期为 190 秒，超时后请重新触发设备。',
+      codeMode: true,
+
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          TextField(
-            controller: controller,
-            enabled: !isSubmitting,
-            autofocus: true,
-            keyboardType: TextInputType.number,
-            textInputAction: TextInputAction.done,
-            autofillHints: const <String>[AutofillHints.oneTimeCode],
-            inputFormatters: <TextInputFormatter>[
-              FilteringTextInputFormatter.digitsOnly,
-              LengthLimitingTextInputFormatter(6),
-            ],
-            onSubmitted: (_) {
-              if (canSubmit) {
-                onSubmit();
-              }
-            },
-            style: const TextStyle(
-              fontFamily: 'monospace',
-              fontSize: 16,
-              letterSpacing: 1.2,
+          const ExcludeSemantics(child: Text('设备绑定码（6 位数字）')),
+          const SizedBox(height: 6),
+          LayoutBuilder(
+            builder: (context, box) => Stack(
+              alignment: Alignment.center,
+              children: [
+                Semantics(
+                  label: '设备绑定码（6 位数字）',
+                  child: SizedBox(
+                    height: 52,
+                    child: TextField(
+                      controller: controller,
+                      enabled: !isSubmitting,
+                      autofocus: true,
+                      keyboardType: TextInputType.number,
+                      textInputAction: TextInputAction.done,
+                      autofillHints: const <String>[AutofillHints.oneTimeCode],
+                      inputFormatters: <TextInputFormatter>[
+                        FilteringTextInputFormatter.digitsOnly,
+                        LengthLimitingTextInputFormatter(6),
+                      ],
+                      onSubmitted: (_) {
+                        if (canSubmit) {
+                          onSubmit();
+                        }
+                      },
+                      key: const Key('bind-code'),
+                      showCursor: false,
+                      style: TextStyle(
+                        color: Colors.transparent,
+                        fontSize: 18,
+                        letterSpacing: box.maxWidth / 6 - 11,
+                        fontFamily: 'monospace',
+                      ),
+                      decoration: null,
+                    ),
+                  ),
+                ),
+                IgnorePointer(
+                  child: ExcludeSemantics(
+                    child: ValueListenableBuilder<TextEditingValue>(
+                      valueListenable: controller,
+                      builder: (context, value, _) => Row(
+                        children: [
+                          for (var i = 0; i < 6; i++)
+                            Expanded(
+                              child: Container(
+                                key: ValueKey('bind-digit-$i'),
+                                alignment: Alignment.center,
+                                margin: const EdgeInsets.symmetric(
+                                  horizontal: 2,
+                                ),
+                                height: 50,
+                                decoration: BoxDecoration(
+                                  color: AppColors.surfaceMuted,
+                                  borderRadius: BorderRadius.circular(7),
+                                  border: Border.all(
+                                    color:
+                                        !isSubmitting &&
+                                            i ==
+                                                (value.selection.isValid
+                                                        ? value
+                                                              .selection
+                                                              .extentOffset
+                                                        : value.text.length)
+                                                    .clamp(0, 5)
+                                        ? AppColors.primary
+                                        : AppColors.line,
+                                  ),
+                                ),
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    i < value.text.length ? value.text[i] : '',
+                                    style: const TextStyle(
+                                      fontSize: 22,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
-            decoration: const InputDecoration(
-              labelText: '6 位数字验证码',
-              hintText: '000000',
-            ),
+          ),
+
+          Text(
+            '绑定码默认 3 分钟内有效，过期后请获取新码。',
+            style: Theme.of(context).textTheme.bodySmall,
           ),
           const SizedBox(height: AppSpacing.md),
           FilledButton(
             onPressed: canSubmit ? onSubmit : null,
-            child: Text(isSubmitting ? '正在绑定...' : '添加设备'),
+            child: Text(isSubmitting ? '绑定中…' : '绑定设备'),
           ),
         ],
       ),
@@ -457,7 +537,8 @@ class _BindTaskPanel extends StatelessWidget {
     required this.title,
     required this.description,
     required this.steps,
-    required this.footnote,
+    this.footnote,
+    this.codeMode = false,
     required this.child,
   });
 
@@ -465,7 +546,8 @@ class _BindTaskPanel extends StatelessWidget {
   final String title;
   final String description;
   final List<String> steps;
-  final String footnote;
+  final String? footnote;
+  final bool codeMode;
   final Widget child;
 
   @override
@@ -505,6 +587,7 @@ class _BindTaskPanel extends StatelessWidget {
           ),
           const SizedBox(height: AppSpacing.xl),
           child,
+
           const SizedBox(height: AppSpacing.lg),
           const Divider(),
           Theme(
@@ -512,9 +595,9 @@ class _BindTaskPanel extends StatelessWidget {
             child: ExpansionTile(
               tilePadding: EdgeInsets.zero,
               childrenPadding: const EdgeInsets.only(bottom: AppSpacing.xs),
-              initiallyExpanded: true,
-              title: const Text(
-                '绑定前请确认',
+              initiallyExpanded: !codeMode,
+              title: Text(
+                codeMode ? '如何获取绑定码？' : '绑定前请确认',
                 style: TextStyle(
                   color: AppColors.inkSoft,
                   fontSize: 14,
@@ -556,11 +639,12 @@ class _BindTaskPanel extends StatelessWidget {
                       ],
                     ),
                   ),
-                AppInlineNotice(
-                  message: footnote,
-                  tone: AppStatusTone.neutral,
-                  icon: Icons.schedule_rounded,
-                ),
+                if (footnote case final note?)
+                  AppInlineNotice(
+                    message: note,
+                    tone: AppStatusTone.neutral,
+                    icon: Icons.schedule_rounded,
+                  ),
               ],
             ),
           ),
@@ -635,7 +719,7 @@ class _BindResultCard extends StatelessWidget {
               child: FilledButton(
                 onPressed: onRetry,
                 child: Text(
-                  state.mode == DeviceBindMode.code ? '重新输入验证码' : '重新输入设备 ID',
+                  state.mode == DeviceBindMode.code ? '重新输入绑定码' : '重新输入设备 ID',
                 ),
               ),
             ),

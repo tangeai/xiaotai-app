@@ -196,25 +196,24 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.enterText(
-      find.widgetWithText(TextFormField, '邮箱'),
+      find.widgetWithText(TextFormField, '账号'),
       'user@example.com',
     );
     await tester.enterText(
       find.widgetWithText(TextFormField, '密码'),
       'password',
     );
+    await tester.tap(find.text('我已阅读并同意'));
+    await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, '登录'));
     await tester.pumpAndSettle();
-    expect(find.text('还没有设备'), findsOneWidget);
+    expect(find.text('添加第一台设备，开始使用小钛'), findsOneWidget);
 
     await tester.tap(find.text('添加设备'));
     await tester.pumpAndSettle();
-    await tester.enterText(
-      find.widgetWithText(TextField, '6 位数字验证码'),
-      '123456',
-    );
+    await tester.enterText(find.byKey(const Key('bind-code')), '123456');
     await tester.pump();
-    await tester.tap(find.widgetWithText(FilledButton, '添加设备'));
+    await tester.tap(find.widgetWithText(FilledButton, '绑定设备'));
     await tester.pumpAndSettle();
     expect(find.text('绑定成功'), findsOneWidget);
 
@@ -250,9 +249,15 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
     expect(find.text('我的设备'), findsOneWidget);
+    await tester.runAsync(() async {
+      await Future<void>.delayed(Duration.zero);
+    });
+    await tester.pumpAndSettle();
     expect(rtcSession.calls, contains('dispose'));
 
-    await tester.tap(find.byKey(const Key('device-group-talk-action')));
+    await tester.tap(find.byTooltip('更多设备操作'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('device-group-talk-summary')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('group-talk-create-action')), findsOneWidget);
     await tester.tap(find.byKey(const Key('group-talk-create-action')));
@@ -262,7 +267,7 @@ void main() {
 
     await tester.tap(find.byKey(const Key('group-talk-leave-action')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('确认退出'));
+    await tester.tap(find.widgetWithText(FilledButton, '退出房间').last);
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('group-talk-create-action')), findsOneWidget);
     verify(
@@ -279,9 +284,10 @@ void main() {
     ).called(1);
     await tester.pageBack();
     await tester.pumpAndSettle();
-    expect(find.text('当前未加入房间'), findsOneWidget);
+    expect(find.text('我的设备'), findsOneWidget);
+    expect(roomSnapshot.desiredState, 'left');
 
-    await tester.tap(find.byKey(const Key('device-agent-action')));
+    await tester.tap(find.byKey(const Key('device-agent-summary')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('agent-new-action')));
     await tester.pumpAndSettle();
@@ -296,17 +302,33 @@ void main() {
     await tester.ensureVisible(find.byKey(const Key('agent-bind-action')));
     await tester.tap(find.byKey(const Key('agent-bind-action')));
     await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, '切换'));
+    await tester.pumpAndSettle();
     expect(binding.roleId, 'role-new');
 
     await tester.pageBack();
     await tester.pumpAndSettle();
-    await tester.pageBack();
-    await tester.pumpAndSettle();
+    if (find.byKey(const Key('agent-role-list')).evaluate().isNotEmpty) {
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+    }
     expect(find.text('我的设备'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('device-agent-action')));
+    await tester.tap(find.byKey(const Key('device-agent-summary')));
     await tester.pumpAndSettle();
-    expect(find.text('旅行助手'), findsOneWidget);
-    expect(find.text('使用中'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('agent-role-list')),
+        matching: find.text('旅行助手'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('agent-role-list')),
+        matching: find.text('使用中'),
+      ),
+      findsOneWidget,
+    );
   });
 }
 

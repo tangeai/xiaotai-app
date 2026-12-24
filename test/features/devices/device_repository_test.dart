@@ -33,7 +33,7 @@ void main() {
               'device_id': 'TIRZ00000001',
               'msg': 'bind success',
             },
-            '/v1/user/device/rtc-token' => <String, Object?>{
+            '/v1/user/device/watch' => <String, Object?>{
               'token': 'rtc-token',
               'app_id': 'app-id',
               'endpoint': 'wss://rtc.example.com',
@@ -90,7 +90,7 @@ void main() {
           'POST /v1/user/device/bind',
           'POST /v1/user/device/bind-by-id',
           'DELETE /v1/user/device/reset',
-          'GET /v1/user/device/rtc-token',
+          'POST /v1/user/device/watch',
         ],
       );
       expect(
@@ -101,7 +101,7 @@ void main() {
         Map<String, Object?>.from(requests[4].data! as Map)['device_id'],
         'TIRZ00000001',
       );
-      expect(requests.last.queryParameters['device_id'], 'TIRZ00000001');
+      expect((requests.last.data as Map)['device_id'], 'TIRZ00000001');
     },
   );
 

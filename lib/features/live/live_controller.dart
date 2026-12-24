@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,6 +11,7 @@ import 'package:thingconnect/core/rtc/rtc_session.dart';
 import 'package:thingconnect/core/rtc/rtc_session_state.dart';
 import 'package:thingconnect/core/rtc/tirtc_session.dart';
 import 'package:thingconnect/features/devices/device_repository.dart';
+import 'package:thingconnect/features/live/hardware_controls.dart';
 import 'package:thingconnect/features/live/live_state.dart';
 
 class LiveController extends StateNotifier<LiveState> {
@@ -38,6 +40,118 @@ class LiveController extends StateNotifier<LiveState> {
   final _timeline = <RtcDiagnosticEvent>[];
   Stopwatch _clock = Stopwatch();
   RtcSession? _session;
+  List<HardwareKey> hardware = const [];
+  bool collapsed = true;
+  Map<String, Object?>? controlView;
+  final _latest = <String, String>{};
+  final activeControls = <String, bool>{};
+  String? feedback;
+  bool warning = false;
+  Timer? _feedbackTimer;
+  void _clearControls() {
+    _feedbackTimer?.cancel();
+    feedback = null;
+    _latest.clear();
+    activeControls.clear();
+    controlView = null;
+  }
+
+  void updateControls(int epoch, Map<String, Object?> view) {
+    if (!_accept(epoch) ||
+        !state.isConnected ||
+        controlView?['can_edit'] != true) {
+      return;
+    }
+    _stopControl();
+    _clearControls();
+    controlView = view;
+    final config = view['effective'] as Map;
+    hardware = HardwareKey.parse(config);
+    collapsed = config['default_collapsed'] == true;
+    _setState(state.copyWith());
+  }
+
+  void _receipt(int epoch, List<int> bytes) {
+    if (!_accept(epoch) || !state.isConnected || bytes.length > 4096) return;
+    try {
+      final data = jsonDecode(utf8.decode(bytes));
+      if (data is! Map) return;
+      final id = data['control'], req = data['req_id'];
+      if (id is! String || req is! String || _latest[id] != req) return;
+      _latest.remove(id);
+      if (data['active'] case final bool active) activeControls[id] = active;
+      final message = data['message'], ok = data['ok'];
+      if ((message is String && message.isNotEmpty) || ok is bool) {
+        warning = ok == false;
+        feedback = message is String && message.isNotEmpty
+            ? String.fromCharCodes(message.runes.take(160))
+            : ok == true
+            ? '操作成功'
+            : '操作失败';
+        _feedbackTimer?.cancel();
+        _feedbackTimer = Timer(const Duration(milliseconds: 2500), () {
+          if (_accept(epoch)) {
+            feedback = null;
+            _setState(state.copyWith());
+          }
+        });
+      }
+      _setState(state.copyWith());
+    } on FormatException {
+      return;
+    }
+  }
+
+  int _seq = 0;
+  int get generation => _generation;
+  HardwareKey? _heldControl;
+  void _stopControl() {
+    final key = _heldControl;
+    if (key != null) sendControl(key, 'hold_stop');
+    _heldControl = null;
+  }
+
+  bool sendControl(HardwareKey key, String action) {
+    final channel = _session;
+    if (channel is! HardwareChannel ||
+        !hardware.contains(key) ||
+        !state.isConnected ||
+        _closed ||
+        _leaving ||
+        !_foreground) {
+      return false;
+    }
+    if (action != 'hold_stop' && (state.inCall || state.talking || _talkHeld)) {
+      return false;
+    }
+    if ((action == 'hold_ping' || action == 'hold_stop') &&
+        _heldControl != key) {
+      return false;
+    }
+    if (action == 'hold_start' && _heldControl != null) return false;
+    if (action == 'hold_stop') _heldControl = null;
+    final ts = DateTime.now().millisecondsSinceEpoch;
+    final seq = ++_seq;
+    _latest[key.id] = 'ctl-$seq-$ts';
+    bool sent;
+    try {
+      sent = (channel as HardwareChannel).sendHardware({
+        'req_id': 'ctl-$seq-$ts',
+        'control': key.id,
+        'field': key.field,
+        'action': action,
+        'value': action == 'hold_stop' ? key.stop : key.value,
+        'seq': seq,
+        'ts': ts,
+      });
+    } on Object {
+      sent = false;
+    }
+    if (!sent) _latest.remove(key.id);
+    if (sent && action == 'hold_start') _heldControl = key;
+    return sent;
+  }
+
   StreamSubscription<RtcSessionState>? _sessionSubscription;
   Future<void>? _connectOperation;
   Future<void>? _pauseOperation;
@@ -116,6 +230,9 @@ class LiveController extends StateNotifier<LiveState> {
       if (!_accept(generation)) {
         return;
       }
+      controlView = token.controlView;
+      hardware = HardwareKey.parse(token.controls);
+      collapsed = token.controls?['default_collapsed'] == true;
       _record('token_received');
       _setState(
         state.copyWith(
@@ -154,6 +271,8 @@ class LiveController extends StateNotifier<LiveState> {
         RtcSessionConfig(
           appId: token.appId,
           remoteId: deviceId,
+          watchGrant: token.watchGrant,
+          onReceipt: (bytes) => _receipt(generation, bytes),
           token: token.token,
         ),
       );
@@ -195,6 +314,7 @@ class LiveController extends StateNotifier<LiveState> {
     if (_talkHeld || _permissionRequestInFlight || !state.isConnected) {
       return;
     }
+    _stopControl();
     _talkHeld = true;
     _permissionRequestInFlight = true;
     final generation = _generation;
@@ -269,6 +389,7 @@ class LiveController extends StateNotifier<LiveState> {
   Future<RtcLogExportResult> exportAppLogs() => _runtime.exportAppLogs();
 
   Future<void> pause() {
+    _stopControl();
     _foreground = false;
     if (_closed || _leaving || state.phase == LivePhase.paused) {
       return Future<void>.value();
@@ -323,6 +444,7 @@ class LiveController extends StateNotifier<LiveState> {
     if (_leaving || _closed) {
       return;
     }
+    _stopControl();
     _leaving = true;
     _foreground = false;
     ++_generation;
@@ -462,6 +584,9 @@ class LiveController extends StateNotifier<LiveState> {
     final subscription = _sessionSubscription;
     final session = _session;
     _sessionSubscription = null;
+    _heldControl = null;
+    _clearControls();
+    hardware = const [];
     _session = null;
     try {
       await subscription?.cancel();
@@ -565,6 +690,7 @@ class LiveController extends StateNotifier<LiveState> {
 
   @override
   void dispose() {
+    _stopControl();
     _closed = true;
     _foreground = false;
     ++_generation;
