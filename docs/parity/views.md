@@ -1,12 +1,12 @@
 # 微信功能地图核对清单
 
-微信源版本为 `tangeai/xiaotai-server@0d44c5b3b3b263cdfba31f6bee0130fdf643574c`，核对 Taro weapp、编译 WXSS、事件和 player。对比 `main@64e46f84e7a974fa7c6dc3cc20a81e980b12d775` 的 10 个文件变化涉及说明文档、H5 离开确认、控制台 CSS、知识库文件组件及检查脚本。知识库文件组件受 H5 条件控制，微信路由和 player 未变化。App 起点为 `a1d00447575ee1a0578ca761d78e2c9d83272327`，页面实现截至 `90af42dfd36c38e50a1238ff722210abb7fa03f1`。
+微信源版本为 `tangeai/xiaotai-server@0d44c5b3b3b263cdfba31f6bee0130fdf643574c`，核对 Taro weapp、编译 WXSS、事件和 player。对比 `main@64e46f84e7a974fa7c6dc3cc20a81e980b12d775` 的 10 个文件变化涉及说明文档、H5 离开确认、控制台 CSS、知识库文件组件及检查脚本。知识库文件组件受 H5 条件控制，微信路由和 player 未变化。App 起点为 `a1d00447575ee1a0578ca761d78e2c9d83272327`，页面实现截至 b56f9c094b045c914eb16d3e8fa0afec395eed04。
 
 按原地图顺序记录 18 条路由的 77 个状态，含角色 24 项。定位相对 `lib/features/`，微信依据相对 `thing-connect-client/`。测试列指相关回归文件，路径相对 `test/`，并非整个状态已通过验收。所有真机、微信插件、生产版本和远端读写均未验收。未新增业务 WebView。实时保持原生 TiRTC，测试画面为占位。
 
 本轮按主要差距单列为仍有差异 7 项、缺前置 3 项、组件行为已对齐 28 项、待真机 28 项、平台差异 11 项。组件行为已对齐仅表示本行描述的核心流程已对照模板并在模拟数据下复现。页面样式没有微信实机像素基准，全部 77 项仍需真机同屏核验。离线证据覆盖 74 个 Flutter 状态，缺图为 login1、devices4、recognition3。另有 5 张未登录 H5 实拍，仅供本机对照。
 
-本次复核以账号输入与验码、会话页内返回、记录格式、默认展开状态和插件离开确认为范围。授权插件、微信来源参数和 H5 导航不纳入 App 组件通过项。插件离开另见 test/features/agents/role_map_test.dart。
+本轮另以微信 bind、room、contacts、roles、recognition、recognition-records 及本机实拍索引核对布局。对应组件图只在本机查看。原清单复核以账号输入与验码、会话页内返回、记录格式、默认展开状态和插件离开确认为范围。授权插件、微信来源参数和 H5 导航不纳入 App 组件通过项。插件离开另见 test/features/agents/role_map_test.dart。
 
 Seed 依据为 `src/domain/tts-config.ts`，副本重试依据为 `src/pages/roles/copy-attempt.ts` 与 `index.tsx`。图表和转写另见 `src/pages/recognition-record/summary.tsx` 与 `src/domain/recognition.ts`。App 的系统文件访问、账号安全存储、扫码与原声播放仍需隔离测试账号和真机。
 
@@ -30,7 +30,7 @@ Seed 依据为 `src/domain/tts-config.ts`，副本重试依据为 `src/pages/rol
 |devices6|pages/devices/index|名称已保存|devices/device_list_page.dart|设备名称已保存|【平台差异】局部提示代替微信来电名称提示，不具备微信授权上下文|widget_test.dart|src/pages/devices/index.tsx:171-175|
 |devices7|pages/devices/index|退出分享|devices/device_list_page.dart|退出分享|【待真机】受邀确认后按分享ID退出，缺失ID拒绝执行。端到端权限待验|widget_test.dart|src/pages/devices/index.tsx:182-207|
 |devices8|pages/devices/index|放弃修改|devices/device_list_page.dart|放弃修改|【组件行为已对齐】取消与系统返回均保护未保存名称，保存中禁退|widget_test.dart|src/components/use-sheet-dismiss.tsx:1-16|
-|bind0|pages/bind/index|绑定码|devices/bind_device_page.dart|_CodeBindPanel|【仍有差异】绑定码及额度检查保留。仅同账号会话失效重登后返回空表单，不缓存扫码结果|widget_test.dart|src/pages/bind/index.tsx:12-55|
+|bind0|pages/bind/index|绑定码|devices/bind_device_page.dart|_CodeBindPanel|【仍有差异】六格共用一个原生输入框，支持粘贴和删除，获取说明默认折叠，保留额度检查。仅同账号会话失效重登后返回空表单，不缓存扫码结果|widget_test.dart|src/pages/bind/index.tsx:12-55|
 |bind1|pages/bind/index|设备 ID|devices/bind_device_page.dart|_IdBindPanel|【待真机】设备ID及相机扫描，摄像头授权、拒绝和实际识别待验|features/devices/device_id_scanner_page_test.dart|src/pages/bind/index.tsx:16-48|
 |device-sharing0|pages/device-sharing/index|生成一次性二维码|devices/device_sharing.dart|saveCode|【待真机】更多菜单打开一次码底表，显示设备名及有效期。系统文件保存和跨端扫码待验|features/devices/map_views_test.dart|src/pages/devices/index.tsx:279-293|
 |device-sharing1|pages/device-sharing/index|管理分享|devices/device_sharing.dart|已分享给|【组件行为已对齐】更多菜单打开管理底表，按已领取和待领取分组，含空态与重载|features/devices/map_views_test.dart|src/pages/devices/index.tsx:280-293|
@@ -39,13 +39,13 @@ Seed 依据为 `src/domain/tts-config.ts`，副本重试依据为 `src/pages/rol
 |device-share0|pages/device-share/index|领取中与失效|devices/device_sharing.dart|ClaimPage|【平台差异】登录后扫码进入，领取失败按错误码重试或返回。无微信冷启动携参恢复|features/devices/map_views_test.dart|src/pages/device-share/index.tsx:24-124|
 |account0|pages/account/index|我的账号|devices/device_list_page.dart|_Profile|【组件行为已对齐】记录、改密、协议及退出顺序一致。账号请求失败可重试|widget_test.dart|src/pages/account/index.tsx:12-36|
 |account1|pages/account/index|退出登录|devices/device_list_page.dart|_signOut|【组件行为已对齐】确认保留绑定，清登录凭据，不清首次成功标记|widget_test.dart|src/pages/account/index.tsx:23-29|
-|contacts0|pages/contacts/index|联系人|contacts/contact_page.dart|_contactSlivers|【组件行为已对齐】名称和ID搜索、来源切换、联系人先于审批。访客不可申请、审核、删除和修改VoIP|features/contacts/contact_page_test.dart|src/pages/contacts/index.tsx:38-66|
+|contacts0|pages/contacts/index|联系人|contacts/contact_page.dart|_contactSlivers|【组件行为已对齐】搜索和来源切换在列表上方，计数旁可添加，来源在行右侧，联系人先于审批。访客不可申请、审核、删除和修改VoIP|features/contacts/contact_page_test.dart|src/pages/contacts/index.tsx:38-66|
 |contacts1|pages/contacts/index|添加联系人|contacts/contact_page.dart|_AddContactSheet|【组件行为已对齐】添加底表提交申请，保留App当前设备选择和刷新|features/contacts/contact_page_test.dart|src/pages/contacts/index.tsx:73-90|
 |contacts2|pages/contacts/index|备注与删除|contacts/contact_page.dart|_RemarkDialog|【组件行为已对齐】整行和更多均打开备注底表，保留 64 字限制，删除按管理和来源权限显示|features/contacts/contact_page_test.dart|src/pages/contacts/index.tsx:74-99|
 |contacts3|pages/contacts/index|删除联系人|contacts/contact_page.dart|删除联系人？|【待真机】手动联系人删除前确认，取消回备注底表，自动关联和访客禁删，双端同步待验|features/contacts/contact_page_test.dart|src/pages/contacts/index.tsx:93-98|
-|room0|pages/room/index|创建或加入|group_talk/group_talk_page.dart|_createRoom|【组件行为已对齐】创建、加入互斥切换，切换清除密码。手机不代替设备入房|features/group_talk/group_talk_page_test.dart|src/pages/room/index.tsx:12-44|
+|room0|pages/room/index|创建或加入|group_talk/group_talk_page.dart|_createRoom|【组件行为已对齐】浅灰分段栏，白色选中块。创建、加入互斥切换，切换清除密码。手机不代替设备入房|features/group_talk/group_talk_page_test.dart|src/pages/room/index.tsx:12-44|
 |room1|pages/room/index|当前房间|group_talk/group_talk_page.dart|房间号|【待真机】当前房号、设备状态与刷新，指令后校验，硬件同步待验|features/group_talk/group_talk_controller_test.dart|src/pages/room/index.tsx:16-40|
-|room2|pages/room/index|加入房间|group_talk/group_talk_page.dart|_joinRoom|【待真机】加入标签仅显示六位房号和可选四位密码。实机房间入会待验|features/group_talk/group_talk_page_test.dart|src/pages/room/index.tsx:17-43|
+|room2|pages/room/index|加入房间|group_talk/group_talk_page.dart|_joinRoom|【待真机】加入标签固定显示六位房号和可选四位密码。实机房间入会待验|features/group_talk/group_talk_page_test.dart|src/pages/room/index.tsx:17-43|
 |room3|pages/room/index|退出房间|group_talk/group_talk_page.dart|_confirmLeave|【待真机】冻结目标房间后确认退出，失败刷新，未实际退房|features/group_talk/group_talk_page_test.dart|src/pages/room/index.tsx:21-34|
 |history0|pages/history/index|会话列表|devices/device_activity.dart|ActivityPage.conversations|【组件行为已对齐】每页 10 条，刷新当前页，详情返回保留页码和滚动位置。时间使用本地年月日时分秒，标点随 App 格式|features/devices/map_views_test.dart|src/pages/history/index.tsx:16-31|
 |history1|pages/history/index|单条会话|devices/device_activity.dart|showEntry|【组件行为已对齐】会话页内切换，区分用户与助手。读失败可重试，取消删除留在详情，系统返回及返回列表保留原列表位置|features/devices/map_views_test.dart|src/pages/history/index.tsx:26-48|
@@ -56,21 +56,21 @@ Seed 依据为 `src/domain/tts-config.ts`，副本重试依据为 `src/pages/rol
 |playback3|pages/playback/index|控制配置|live/control_editor.dart|ControlEditor|【待真机】原生控制设置独立页，修改槽位与保存，真实设备能力待验|features/live/wheel_test.dart|player/control-drawer.tsx:1-181|
 |playback4|pages/playback/index|确认硬件动作|live/hardware_controls.dart|key.confirm|【待真机】硬件确认与按住互斥，扇区和松开回归不代表执行真实命令|features/live/wheel_test.dart|player/control-panel.tsx:1-178|
 |playback5|pages/playback/index|恢复设备默认|live/control_editor.dart|确定恢复设备默认配置|【待真机】恢复前确认，配置差异有回归，实际回执未验|features/live/wheel_test.dart|player/control-drawer.tsx:45-90|
-|recognition0|pages/recognition/index|识别设置|devices/device_activity.dart|RecognitionPage|【仍有差异】声音、会议和识图分组，固件提示、自动保存、版本冲突重载。受邀维持 App 声音权限，未放开微信可用的非主人识图|features/devices/map_views_test.dart|src/pages/recognition/index.tsx:23-78|
+|recognition0|pages/recognition/index|识别设置|devices/device_activity.dart|RecognitionPage|【仍有差异】记录入口与说明卡在声音、会议和识图分组上方，固件提示、自动保存、版本冲突重载。受邀维持 App 声音权限，未放开微信可用的非主人识图|features/devices/map_views_test.dart|src/pages/recognition/index.tsx:23-78|
 |recognition1|pages/recognition/index|声音类型排序|devices/device_activity.dart|上移一位|【待真机】可用声音类型支持拖动与点按移动，保留其他槽位。回归覆盖主人及受邀点按保存与冲突，拖动待真机|features/devices/map_views_test.dart|src/components/recognition-types.tsx:1-115|
 |recognition2|pages/recognition/index|微信提醒与接收人|devices/reminders.dart|ReminderSettings|【平台差异】支持间隔和1、5、10分钟快捷值。接收授权仍需微信|features/devices/map_views_test.dart|src/components/alarm-subscription.tsx:1-197|
 |recognition3|pages/recognition/index|替换接收微信|devices/reminders.dart|请在微信小程序|【缺前置】微信专属，无接收微信身份绑定能力，不能替换接收人|features/devices/map_views_test.dart|src/components/alarm-subscription.tsx:132-160|
 |notifications0|pages/notifications/index|提醒卡|devices/reminders.dart|AlertPage|【待真机】按引用展示提醒和设置入口。微信消息和系统推送唤起待接入|features/devices/map_views_test.dart|src/pages/notifications/index.tsx:18-63|
-|recognition-records0|pages/recognition-records/index|记录列表|devices/device_activity.dart|ActivityPage.records|【组件行为已对齐】记录摘要含类型、状态、设备、时间、告警及媒体信息。大小按 B、KB、MB 显示，后两者保留一位小数。统一本地日期时间和分秒、时分秒时长|features/devices/map_views_test.dart|src/pages/recognition-records/index.tsx:37-119|
-|recognition-records1|pages/recognition-records/index|展开筛选|devices/device_activity.dart|清空筛选|【组件行为已对齐】设备、状态、时长、起止日期，结束边界次日本地零点，实际时区待验|features/devices/map_views_test.dart|src/domain/recognition.ts:370-389|
+|recognition-records0|pages/recognition-records/index|记录列表|devices/device_activity.dart|ActivityPage.records|【组件行为已对齐】分类与筛选刷新后显示 AI 声明。记录摘要含类型、状态、设备、时间、告警及媒体信息。大小按 B、KB、MB 显示，后两者保留一位小数。统一本地日期时间和分秒、时分秒时长|features/devices/map_views_test.dart|src/pages/recognition-records/index.tsx:37-119|
+|recognition-records1|pages/recognition-records/index|展开筛选|devices/device_activity.dart|清空筛选|【组件行为已对齐】白卡内按设备、状态、起止日期排列，仅会议显示时长，结束边界次日本地零点，实际时区待验|features/devices/map_views_test.dart|src/domain/recognition.ts:370-389|
 |recognition-record0|pages/recognition-record/index|声音检测|devices/device_activity.dart|异常告警|【组件行为已对齐】声音结果和告警在底表，签名媒体按能力展示，真机播放未验|features/devices/map_views_test.dart|src/pages/recognition-record/index.tsx:29-74|
 |recognition-record1|pages/recognition-record/index|会议纪要|devices/device_activity.dart|class _Brief|【仍有差异】纪要按标题、分区、卡片、加粗、表格和指标条渲染。部分流程与层级图按文本展示，PDF 及原声导出待真机|features/devices/map_views_test.dart|src/pages/recognition-record/index.tsx:76-235|
 |recognition-record2|pages/recognition-record/index|逐字稿|devices/device_activity.dart|_Transcript|【待真机】逐句时间和发言人、分页复制，原声有权限且未过期时支持定位。真实音频定位待测|features/devices/map_views_test.dart|src/pages/recognition-record/transcript.tsx:1-94|
 |recognition-record3|pages/recognition-record/index|识图详情|devices/recognition_gallery.dart|RecognitionGallery|【待真机】识图详情显示提问、图片网格、过期状态和结果。图为未取签状态，未加载实拍媒体|features/devices/gallery_test.dart|src/pages/recognition-record/vision.tsx:1-531|
-|roles0|pages/roles/index|角色库|agents/agent_workspace_page.dart|_AgentRoleList|【组件行为已对齐】角色搜索、新建与列表直接切换，绑定需确认并再读设备状态，宽屏保留双栏|features/agents/agent_workspace_page_test.dart|src/pages/roles/index.tsx:35-63|
+|roles0|pages/roles/index|角色库|agents/agent_workspace_page.dart|_AgentRoleList|【组件行为已对齐】数量与搜索同排，行内副本、导出，右侧切换，绑定需确认并再读设备状态，宽屏保留双栏|features/agents/agent_workspace_page_test.dart|src/pages/roles/index.tsx:35-63|
 |roles1|pages/roles/index|访客角色|devices/device_list_page.dart|当前使用的角色|【待真机】访客仅显示当前角色摘要，不进入编辑器，真实受邀账号待测|widget_test.dart|src/pages/roles/index.tsx:35-38|
-|roles2|pages/roles/index|创建副本与导出|agents/role_import.dart|创建副本|【仍有差异】图为创建副本与导出操作菜单。复用导入凭据补填、预览及显式保存，未联调云端副本|features/agents/agent_workspace_page_test.dart|src/pages/roles/index.tsx:74-155|
-|roles3|pages/roles/index|角色编辑|agents/agent_editor_page.dart|AgentEditorPane|【组件行为已对齐】角色、模型与记忆、扩展能力三标签。语音和三类资源初始收起，跨标签保持草稿，底部保存|features/agents/agent_workspace_page_test.dart|src/pages/roles/index.tsx:157-226|
+|roles2|pages/roles/index|创建副本与导出|agents/role_import.dart|创建副本|【仍有差异】从角色行直接创建副本或导出。复用导入凭据补填、预览及显式保存，未联调云端副本|features/agents/agent_workspace_page_test.dart|src/pages/roles/index.tsx:74-155|
+|roles3|pages/roles/index|角色编辑|agents/agent_editor_page.dart|AgentEditorPane|【组件行为已对齐】角色、模型与记忆、扩展能力三标签。语音和三类资源初始收起，跨标签保持草稿，顶部保存，导入独占一行，名称地域并排|features/agents/agent_workspace_page_test.dart|src/pages/roles/index.tsx:157-226|
 |roles4|pages/roles/index|类型与语音|agents/role_types.dart|RoleTypes|【待真机】角色类型按音色与模型匹配，CosyVoice 与 Seed 分开读写及校验。Seed 音频参数和跨供应商清理有回归，实际试听待验|features/agents/role_map_test.dart|src/pages/roles/editor.tsx:40-79|
 |roles5|pages/roles/index|模型与记忆|agents/agent_controllers.dart|supportedModels|【待真机】沿用基础、通义及豆包模型、长期记忆，切供应商不复用原参数，线上可用性待验|features/agents/role_map_test.dart|src/pages/roles/editor.tsx:118-134|
 |roles6|pages/roles/index|扩展能力|agents/agent_editor_page.dart|视频识别|【仍有差异】扩展页集中视频、随机欢迎语及三类资源，折叠显示已选数。继续用独立资源管理页，不显示可能含密钥的原始配置|features/agents/agent_workspace_page_test.dart|src/pages/roles/editor.tsx:134-158|
@@ -78,7 +78,7 @@ Seed 依据为 `src/domain/tts-config.ts`，副本重试依据为 `src/pages/rol
 |roles8|pages/roles/index|知识库|agents/knowledge_page.dart|_KnowledgeIndexDialog|【仍有差异】名称描述和文档关联分步管理，保留上传重试，无直接多行ID输入|features/agents/ai_resource_pages_test.dart|src/pages/roles/resource-editor.tsx:1-116|
 |roles9|pages/roles/index|MCP 工具|agents/mcp_tools_page.dart|_McpEditorDialog|【待真机】传输、认证、启用和校验，令牌不回填。运行时开关与服务部署待核|features/agents/ai_resource_pages_test.dart|src/pages/roles/resources.tsx:117-169|
 |roles10|pages/roles/index|设备插件|agents/plugin_editor.dart|PluginEditor|【待真机】插件增改删、输入和返回参数及格式校验。修改离开确认及创建有组件测试，编辑删除待联调|features/agents/role_map_test.dart|src/pages/roles/resource-editor.tsx:35-115|
-|roles11|pages/roles/index|插件说明|agents/device_plugins_page.dart|_DevicePluginDetailDialog|【组件行为已对齐】只读插件说明可折叠，动作和输入返回参数独立展示，未知字段保留|features/agents/ai_resource_pages_test.dart|src/pages/roles/plugin-documentation.tsx:1-64|
+|roles11|pages/roles/index|插件说明|agents/device_plugins_page.dart|_DevicePluginDetailSheet|【组件行为已对齐】插件底板展示动作与可折叠长说明，输入与返回参数用两列表格展示，未知字段保留|features/agents/ai_resource_pages_test.dart|src/pages/roles/plugin-documentation.tsx:1-64|
 |roles12|pages/roles/index|切换 AI 角色|agents/agent_workspace_page.dart|切换 AI 角色|【组件行为已对齐】列表直接切换及保存后绑定共用控制器，确认后重读设备绑定。宽屏脏草稿禁止直接切换|features/agents/agent_workspace_page_test.dart|src/pages/roles/index.tsx:231-238|
 |roles13|pages/roles/index|导出角色配置|agents/agent_workspace_page.dart|导出角色配置|【待真机】确认范围后请求文件并走系统保存，未验证iOS与Android落盘|features/agents/agent_workspace_page_test.dart|src/pages/roles/index.tsx:240-255|
 |roles14|pages/roles/index|确认已核对副本|agents/agent_workspace_page.dart|确认已核对副本|【仍有差异】创建前用安全存储按账号标记，结果不明刷新列表并要求核对。未存名称或草稿，无法自动比名。重建实例有测试，系统冷启动待验|features/agents/agent_workspace_page_test.dart|src/pages/roles/index.tsx:134-155|
