@@ -45,10 +45,8 @@ class _RegisterPageState extends ConsumerState<RegisterPage>
   var _agreedToLegal = true;
 
   bool _phone = false;
-  AuthAccount get _account {
-    final raw = _accountController.text.trim();
-    return (phone: _phone, value: _phone ? mainlandPhone(raw) ?? raw : raw);
-  }
+  AuthAccount get _account =>
+      authAccount(phone: _phone, input: _accountController.text);
 
   String? _grant;
   String? _verificationError;

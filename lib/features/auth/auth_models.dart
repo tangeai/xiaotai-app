@@ -51,6 +51,11 @@ enum VerificationCodePurpose { registration, passwordReset }
 
 typedef AuthAccount = ({bool phone, String value});
 
+AuthAccount authAccount({required bool phone, required String input}) {
+  final raw = input.trim();
+  return (phone: phone, value: phone ? mainlandPhone(raw) ?? raw : raw);
+}
+
 String? mainlandPhone(String input) {
   final match = RegExp(r'^(?:\+86)?(1[3-9][0-9]{9})$').firstMatch(input.trim());
   return match == null ? null : '+86${match[1]}';

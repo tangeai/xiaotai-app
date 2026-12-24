@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -23,8 +25,11 @@ abstract final class AuthValidators {
     if (value == null || value.isEmpty) {
       return '请输入密码';
     }
-    if (value.length < 6) {
+    if (value.runes.length < 6) {
       return '密码至少需要 6 位';
+    }
+    if (utf8.encode(value).length > 72) {
+      return '密码不能超过 72 字节';
     }
     return null;
   }

@@ -141,10 +141,26 @@ void main() {
         expect(requests, isEmpty);
       }
     });
+    test('phone send and login require an enabled captcha service', () async {
+      await expectLater(
+        repository.sendRegistrationCode(account: mobile),
+        throwsA(isA<AppFailure>()),
+      );
+      await expectLater(
+        repository.signIn(account: mobile, password: 'abcdef'),
+        throwsA(isA<AppFailure>()),
+      );
+      expect(requests, isEmpty);
+    });
+
     test('English restricts registration only', () async {
       repository = ApiAuthRepository(client, language: 'en');
       await blocked(mobile);
-      await repository.signIn(account: mobile, password: 'abcdef');
+      await repository.signIn(
+        account: mobile,
+        password: 'abcdef',
+        captchaToken: proof,
+      );
       await repository.sendRegistrationCode(account: email);
       expect(requests.map((r) => r.path), [
         '/v1/user/phone/login',
@@ -309,5 +325,9 @@ void main() {
     expect(AuthErrorMessages.from(failure(40012)), '人机验证失败，请重试');
     expect(AuthErrorMessages.from(failure(40013)), '验证码错误或已过期');
     expect(AuthErrorMessages.from(failure(4090)), '该邮箱已注册，请直接登录');
+    expect(
+      AuthErrorMessages.from(failure(4090), phone: true),
+      '该手机号已注册，请直接登录或找回密码',
+    );
   });
 }

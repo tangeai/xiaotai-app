@@ -184,10 +184,16 @@ class ApiAuthRepository implements AuthRepository {
     AuthAccount account,
     CaptchaToken? token,
   ) {
-    if (token == null) {
-      return null;
-    }
     if (account.phone) {
+      // PhoneAuth.verifyHuman requires a Web or mini-program Yidun proof.
+      if (token == null || token.captchaId.isEmpty || token.validate.isEmpty) {
+        throw AppFailure.business(
+          code: 503,
+          message: '手机验证服务暂不可用，请稍后重试',
+          serviceKind: ServiceKind.user,
+        );
+      }
+
       return {
         'captcha': {
           'provider': 'yidun',
@@ -196,7 +202,7 @@ class ApiAuthRepository implements AuthRepository {
         },
       };
     }
-    return token.toJson();
+    return token?.toJson();
   }
 
   static SessionCredentials _decodeCredentials(Object? json) {

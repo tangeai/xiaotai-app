@@ -5,6 +5,8 @@ import 'package:mocktail/mocktail.dart';
 import 'package:thingconnect/app/app.dart';
 import 'package:thingconnect/app/app_config.dart';
 import 'package:thingconnect/app/app_theme.dart';
+import 'package:thingconnect/core/network/api_failure.dart';
+import 'package:thingconnect/core/network/service_kind.dart';
 import 'package:thingconnect/core/storage/session_store.dart';
 import 'package:thingconnect/core/ui/app_empty_view.dart';
 import 'package:thingconnect/core/ui/app_error_view.dart';
@@ -109,14 +111,21 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     final repository = MockAuthRepository();
+    final gateway = _RetryCaptcha();
     const account = (phone: true, value: '+8613800138000');
     when(
-      () =>
-          repository.sendRegistrationCode(account: account, captchaToken: null),
+      () => repository.sendRegistrationCode(
+        account: account,
+        captchaToken: _RetryCaptcha.proof,
+      ),
     ).thenAnswer((_) async {});
-    when(
-      () => repository.verifyRegistration(account, '000001'),
-    ).thenThrow(const FormatException());
+    when(() => repository.verifyRegistration(account, '000001')).thenThrow(
+      AppFailure.business(
+        code: 40013,
+        message: 'invalid',
+        serviceKind: ServiceKind.user,
+      ),
+    );
     when(
       () => repository.verifyRegistration(account, '000002'),
     ).thenAnswer((_) async => 'verified');
@@ -135,7 +144,10 @@ void main() {
           appConfigProvider.overrideWithValue(_config),
           sessionStoreProvider.overrideWithValue(InMemorySessionStore()),
           authRepositoryProvider.overrideWithValue(repository),
-          _captchaConfigOverride(),
+          captchaConfigProvider.overrideWith(
+            (ref) async => const CaptchaConfig(captchaId: 'web'),
+          ),
+          captchaGatewayProvider.overrideWithValue(gateway),
           deviceRepositoryProvider.overrideWithValue(
             _deviceRepositoryWith(<DeviceSummary>[]),
           ),
@@ -158,6 +170,9 @@ void main() {
     await tap('用手机号');
     await enter('大陆手机号', '13800138000');
     await tap('获取验证码');
+    expect(gateway.calls, 1);
+    await tap('获取验证码');
+    expect(gateway.calls, 2);
     await enter('验证码', '123456');
     await tap('用邮箱');
     expect(find.text('123456'), findsNothing);
@@ -166,7 +181,7 @@ void main() {
     expect(find.textContaining('后重试'), findsOneWidget);
     await enter('验证码', '000001');
     await tap('下一步');
-    expect(find.text('操作失败，请稍后重试'), findsOneWidget);
+    expect(find.text('验证码错误或已过期'), findsOneWidget);
     await enter('验证码', '000002');
     await tap('下一步');
     await enter('密码', 'password');

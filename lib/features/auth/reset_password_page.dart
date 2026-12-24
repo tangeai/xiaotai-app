@@ -27,10 +27,8 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
   var _isVerifyingCode = false;
 
   bool _phone = false;
-  AuthAccount get _account {
-    final raw = _accountController.text.trim();
-    return (phone: _phone, value: _phone ? mainlandPhone(raw) ?? raw : raw);
-  }
+  AuthAccount get _account =>
+      authAccount(phone: _phone, input: _accountController.text);
 
   void _edited() {
     ref.invalidate(passwordResetControllerProvider);
@@ -113,6 +111,10 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
       return;
     }
     FocusScope.of(context).unfocus();
+    if (_phone && !_codes.wasSentTo(_account)) {
+      AppSnackbar.showError(context, '请先获取当前账号的验证码');
+      return;
+    }
     final succeeded = await ref
         .read(passwordResetControllerProvider.notifier)
         .submit(
