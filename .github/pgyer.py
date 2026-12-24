@@ -115,9 +115,16 @@ def verify(apk, version, pin):
                               check=True, text=True, env={"PATH": os.environ["PATH"],
                                                           "JAVA_HOME": os.environ["JAVA_HOME"]}).stdout
     cert = run("apksigner", "verify", "--print-certs")
-    digests = re.findall(r"^Signer #\d+ certificate SHA-256 digest: (\w+)$", cert, re.M)
-    require(re.fullmatch("[a-f0-9]{64}", pin) and digests == [pin] and "android debug" not in cert.lower(),
-            "APK 证书不匹配或为调试签名")
+    # Build Tools 37 labels a single v2 signer "V2 Signer:".
+    # Reject unknown or extra certificate lines, even alongside a matching one.
+    lines = [line for line in cert.splitlines() if "certificate SHA-256 digest:" in line]
+    require(len(lines) == 1, "APK 签名证书数量异常，需且仅需一张正式证书")
+    match = re.fullmatch(r"(?:Signer #1|V2 Signer:) certificate SHA-256 digest: ([A-Fa-f0-9]{64})",
+                         lines[0])
+    require(match, "无法识别 apksigner 证书摘要格式")
+    require("android debug" not in cert.lower(), "拒绝 Android 调试签名")
+    require(re.fullmatch("[a-f0-9]{64}", pin) and match[1].lower() == pin,
+            "APK 证书与正式签名指纹不匹配")
     info = run("aapt", "dump", "badging")
     require("application-debuggable" not in info and
             info.startswith(f"package: name='{APP}' versionCode='{version[1]}' versionName='{version[0]}'"),
