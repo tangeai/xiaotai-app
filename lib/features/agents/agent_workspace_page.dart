@@ -338,21 +338,31 @@ class _AgentRoleList extends StatelessWidget {
                     ),
                   ),
                 ),
-              Text(
-                '我的角色（${filtered.length}）',
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                key: const Key('agent-search-field'),
-                onChanged: onSearch,
-                decoration: const InputDecoration(
-                  hintText: '搜索角色名称或描述',
-                  prefixIcon: Icon(Icons.search_rounded),
-                ),
+              Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      '我的角色（${filtered.length}）',
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    flex: 2,
+                    child: TextField(
+                      key: const Key('agent-search-field'),
+                      onChanged: onSearch,
+                      decoration: const InputDecoration(
+                        hintText: '搜索角色',
+                        isDense: true,
+                        prefixIcon: Icon(Icons.search_rounded),
+                      ),
+                    ),
+                  ),
+                ],
               ),
               if (state.loadError case final message?) ...<Widget>[
                 const SizedBox(height: AppSpacing.sm),
@@ -387,9 +397,10 @@ class _AgentRoleList extends StatelessWidget {
                           : null,
                       child: ListTile(
                         key: ValueKey<String>('agent-role-${role.id}'),
-                        leading: const CircleAvatar(
-                          child: Icon(Icons.smart_toy_outlined),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 10,
                         ),
+                        dense: true,
                         title: Row(
                           children: <Widget>[
                             Expanded(
@@ -415,29 +426,29 @@ class _AgentRoleList extends StatelessWidget {
                               ),
                           ],
                         ),
-                        trailing: navigationEnabled && !state.isMutating
-                            ? _RoleFiles(
-                                role: role,
-                                deviceId: deviceId,
-                                taken: roles.map((e) => e.name).toSet(),
-                                key: ValueKey(role.id),
-                              )
-                            : null,
+                        trailing: inUse
+                            ? null
+                            : TextButton(
+                                onPressed: onSwitch == null
+                                    ? null
+                                    : () => onSwitch!(role),
+                                child: const Text('切换'),
+                              ),
                         subtitle: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
                               description,
-                              maxLines: 2,
+                              maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: Theme.of(context).textTheme.bodySmall,
                             ),
-                            if (!inUse)
-                              TextButton(
-                                onPressed: onSwitch == null
-                                    ? null
-                                    : () => onSwitch!(role),
-                                child: const Text('切换'),
+                            if (navigationEnabled && !state.isMutating)
+                              _RoleFiles(
+                                role: role,
+                                deviceId: deviceId,
+                                taken: roles.map((e) => e.name).toSet(),
+                                key: ValueKey(role.id),
                               ),
                           ],
                         ),
@@ -561,12 +572,17 @@ class _RoleFilesState extends ConsumerState<_RoleFiles> {
   @override
   Widget build(BuildContext context) => busy
       ? const Icon(Icons.hourglass_top, semanticLabel: "处理中")
-      : PopupMenuButton<bool>(
-          tooltip: '配置操作',
-          onSelected: run,
-          itemBuilder: (_) => const [
-            PopupMenuItem(value: true, child: Text('创建副本')),
-            PopupMenuItem(value: false, child: Text('导出角色配置')),
+      : Wrap(
+          children: [
+            for (final copy in [true, false])
+              TextButton(
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(48, 40),
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                ),
+                onPressed: () => run(copy),
+                child: Text(copy ? '创建副本' : '导出'),
+              ),
           ],
         );
 }

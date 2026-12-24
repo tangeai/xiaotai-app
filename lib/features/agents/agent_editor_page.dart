@@ -199,6 +199,64 @@ class _AgentEditorPaneState extends ConsumerState<AgentEditorPane>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
+                if (readOnlyRole == null)
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          widget.roleId == null ? '新建角色' : '编辑角色',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                      ),
+                      Expanded(
+                        child: FilledButton.icon(
+                          key: const Key('agent-save-action'),
+                          onPressed:
+                              editorState!.isSaving ||
+                                  workspaceState.isMutating ||
+                                  editorState.createQuotaReached
+                              ? null
+                              : () async {
+                                  if (editorState.savedRoleId != null &&
+                                      (!await showAppConfirmDialog(
+                                            context,
+                                            title: '保存角色',
+                                            message:
+                                                '保存会替换现有角色的配置及关联资源，并影响正在使用它的设备。',
+                                            confirmLabel: '保存',
+                                          ) ||
+                                          !context.mounted)) {
+                                    return;
+                                  }
+                                  final saved = await editorController!.save();
+                                  if (!context.mounted || saved == null) {
+                                    return;
+                                  }
+                                  AppSnackbar.showMessage(context, '智能体已保存');
+                                  if (widget.roleId == null) {
+                                    context.replace(
+                                      AppRoutes.agentEditPath(
+                                        widget.deviceId,
+                                        saved.id,
+                                      ),
+                                    );
+                                  }
+                                },
+                          icon: editorState.isSaving
+                              ? const SizedBox.square(
+                                  dimension: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.save_outlined),
+                          label: Text(
+                            editorState.createQuotaReached ? '额度已用尽' : '保存',
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 if (readOnlyRole != null)
                   const AppInlineNotice(
                     message: '这是系统默认角色，只能查看。要自定义请新建角色。',
@@ -253,74 +311,111 @@ class _AgentEditorPaneState extends ConsumerState<AgentEditorPane>
                       label: Text(widget.roleId == null ? '从文件导入' : '导入角色配置'),
                     ),
                   ),
-                Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  children: [
-                    for (final tab in ['角色', '模型与记忆', '扩展能力'].indexed)
-                      ChoiceChip(
-                        label: Text(tab.$2),
-                        showCheckmark: false,
-                        selected: _tab == tab.$1,
-                        onSelected: (_) {
-                          FocusScope.of(context).unfocus();
-                          unawaited(editorController?.stopVoicePreview());
-                          setState(() => _tab = tab.$1);
-                        },
-                      ),
-                  ],
+                Container(
+                  padding: const EdgeInsets.all(3),
+                  decoration: BoxDecoration(
+                    color: AppColors.surfaceMuted,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Row(
+                    children: [
+                      for (final tab in ['角色', '模型与记忆', '扩展能力'].indexed)
+                        Expanded(
+                          flex: tab.$1 == 0 ? 3 : 5,
+                          child: Semantics(
+                            selected: _tab == tab.$1,
+                            child: TextButton(
+                              style: TextButton.styleFrom(
+                                backgroundColor: _tab == tab.$1
+                                    ? Colors.white
+                                    : null,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 3,
+                                ),
+                              ),
+                              onPressed: () {
+                                FocusScope.of(context).unfocus();
+                                unawaited(editorController?.stopVoicePreview());
+                                setState(() => _tab = tab.$1);
+                              },
+                              child: Text(tab.$2, textAlign: TextAlign.center),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
                 if (_tab == 0) ...[
                   AgentFormSection(
                     title: '基础与行为',
                     child: Column(
                       children: <Widget>[
-                        TextFormField(
-                          key: ValueKey<String>(
-                            'agent-name-${widget.roleId ?? 'new'}',
-                          ),
-                          controller: _nameController,
-                          style: AgentFormTextStyles.input(context),
-                          readOnly: !draftControlsEnabled,
-                          decoration: InputDecoration(
-                            labelText: '智能体名称 *',
-                            errorText: editorState?.validationErrors['name'],
-                          ),
-                          onChanged: (value) => _updateDraft(
-                            editorController,
-                            (current) => current.copyWith(name: value),
-                          ),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              flex: 3,
+                              child: TextFormField(
+                                key: ValueKey<String>(
+                                  'agent-name-${widget.roleId ?? 'new'}',
+                                ),
+                                controller: _nameController,
+                                style: AgentFormTextStyles.input(context),
+                                readOnly: !draftControlsEnabled,
+                                decoration: InputDecoration(
+                                  labelText: '智能体名称 *',
+                                  floatingLabelBehavior:
+                                      FloatingLabelBehavior.always,
+                                  errorText:
+                                      editorState?.validationErrors['name'],
+                                ),
+                                onChanged: (value) => _updateDraft(
+                                  editorController,
+                                  (current) => current.copyWith(name: value),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Flexible(
+                              flex: 2,
+                              child: widget.roleId == null
+                                  ? DropdownButtonFormField<String>(
+                                      isExpanded: true,
+                                      initialValue: draft.region,
+                                      decoration: const InputDecoration(
+                                        labelText: '地域',
+                                        floatingLabelBehavior:
+                                            FloatingLabelBehavior.always,
+                                      ),
+                                      items: const [
+                                        DropdownMenuItem(
+                                          value: 'cn01',
+                                          child: Text('国内'),
+                                        ),
+                                        DropdownMenuItem(
+                                          value: 'sg01',
+                                          child: Text('海外'),
+                                        ),
+                                      ],
+                                      onChanged: !draftControlsEnabled
+                                          ? null
+                                          : (s) => _updateDraft(
+                                              editorController,
+                                              (d) => d.copyWith(region: s),
+                                            ),
+                                    )
+                                  : Text(
+                                      '地域 · ${switch (draft.region) {
+                                        'cn01' => '国内',
+                                        'sg01' => '海外',
+                                        '' => '地域未标注',
+                                        _ => draft.region,
+                                      }}',
+                                    ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: AppSpacing.md),
-                        if (widget.roleId == null)
-                          DropdownButtonFormField<String>(
-                            initialValue: draft.region,
-                            decoration: const InputDecoration(labelText: '地域'),
-                            items: const [
-                              DropdownMenuItem(
-                                value: 'cn01',
-                                child: Text('国内'),
-                              ),
-                              DropdownMenuItem(
-                                value: 'sg01',
-                                child: Text('海外'),
-                              ),
-                            ],
-                            onChanged: !draftControlsEnabled
-                                ? null
-                                : (s) => _updateDraft(
-                                    editorController,
-                                    (d) => d.copyWith(region: s),
-                                  ),
-                          )
-                        else
-                          Text(
-                            '地域 · ${switch (draft.region) {
-                              'cn01' => '国内',
-                              'sg01' => '海外',
-                              '' => '地域未标注',
-                              _ => draft.region,
-                            }}',
-                          ),
+                        const SizedBox(height: 10),
                         TextFormField(
                           controller: _descriptionController,
                           style: AgentFormTextStyles.input(context),
@@ -1000,54 +1095,7 @@ class _AgentEditorPaneState extends ConsumerState<AgentEditorPane>
                 else ...<Widget>[
                   Row(
                     children: <Widget>[
-                      Expanded(
-                        child: FilledButton.icon(
-                          key: const Key('agent-save-action'),
-                          onPressed:
-                              editorState!.isSaving ||
-                                  workspaceState.isMutating ||
-                                  editorState.createQuotaReached
-                              ? null
-                              : () async {
-                                  if (editorState.savedRoleId != null &&
-                                      (!await showAppConfirmDialog(
-                                            context,
-                                            title: '保存角色',
-                                            message:
-                                                '保存会替换现有角色的配置及关联资源，并影响正在使用它的设备。',
-                                            confirmLabel: '保存',
-                                          ) ||
-                                          !context.mounted)) {
-                                    return;
-                                  }
-                                  final saved = await editorController!.save();
-                                  if (!context.mounted || saved == null) {
-                                    return;
-                                  }
-                                  AppSnackbar.showMessage(context, '智能体已保存');
-                                  if (widget.roleId == null) {
-                                    context.replace(
-                                      AppRoutes.agentEditPath(
-                                        widget.deviceId,
-                                        saved.id,
-                                      ),
-                                    );
-                                  }
-                                },
-                          icon: editorState.isSaving
-                              ? const SizedBox.square(
-                                  dimension: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Icon(Icons.save_outlined),
-                          label: Text(
-                            editorState.createQuotaReached ? '额度已用尽' : '保存',
-                          ),
-                        ),
-                      ),
-                      if (editorState.savedRoleId != null) ...<Widget>[
+                      if (editorState!.savedRoleId != null) ...<Widget>[
                         const SizedBox(width: AppSpacing.sm),
                         OutlinedButton.icon(
                           key: const Key('agent-delete-action'),

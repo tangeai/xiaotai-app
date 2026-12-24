@@ -416,12 +416,13 @@ void main() {
       (_) async => DevicePluginDetail.fromJson(<String, Object?>{
         'id': 'plugin-1',
         'name': '设备控制',
-        'description': '只读合同样本',
+        'description': '只读合同样本。${'示例说明' * 31}',
         'action': 'future_action',
         'input_params': <Object?>[
           <String, Object?>{
             'name': 'mode',
             'type': 'future_type',
+            'description': '选择设备模式',
             'required': true,
             'unknown_field': 'preserved',
           },
@@ -444,8 +445,15 @@ void main() {
     expect(readOnlySubtitle.style?.fontSize, 12);
     await tester.tap(find.text('设备控制'));
     await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsOneWidget);
+    expect(find.byType(Table), findsOneWidget);
+    expect(find.text('无返回字段'), findsOneWidget);
     expect(find.textContaining('future_action'), findsOneWidget);
-    expect(find.textContaining('mode · future_type · 必填'), findsOneWidget);
+    expect(find.textContaining('mode\nfuture_type · 必填'), findsOneWidget);
+    expect(find.textContaining('示例说明'), findsNothing);
+    await tester.tap(find.text('只读合同样本。'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('示例说明'), findsOneWidget);
   });
 
   testWidgets('only the latest device plugin detail opens', (tester) async {
@@ -478,7 +486,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       find.descendant(
-        of: find.byType(AlertDialog),
+        of: find.byType(BottomSheet),
         matching: find.text('插件 B'),
       ),
       findsOneWidget,
@@ -488,14 +496,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       find.descendant(
-        of: find.byType(AlertDialog),
+        of: find.byType(BottomSheet),
         matching: find.text('插件 B'),
       ),
       findsOneWidget,
     );
     expect(
       find.descendant(
-        of: find.byType(AlertDialog),
+        of: find.byType(BottomSheet),
         matching: find.text('插件 A'),
       ),
       findsNothing,
@@ -535,14 +543,14 @@ void main() {
 
     oldDetail.complete(_pluginDetail('plugin-old', '旧插件'));
     await tester.pump();
-    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byType(BottomSheet), findsNothing);
     verifyNever(() => repository.getPlugin('plugin-old'));
 
     refreshedPlugins.complete(const <DevicePluginSummary>[]);
     await tester.pumpAndSettle();
 
     expect(find.text('旧插件'), findsNothing);
-    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byType(BottomSheet), findsNothing);
     expect(find.text('暂无设备插件'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

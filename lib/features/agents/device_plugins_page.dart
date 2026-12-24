@@ -176,66 +176,90 @@ class _DevicePluginsPageState extends ConsumerState<DevicePluginsPage> {
     if (!mounted || generation != _detailGeneration || detail == null) {
       return;
     }
-    final edit = await showDialog<bool>(
+    final edit = await showModalBottomSheet<bool>(
+      useSafeArea: true,
+      isScrollControlled: true,
       context: context,
-      builder: (context) => _DevicePluginDetailDialog(detail: detail),
+      builder: (context) => _DevicePluginDetailSheet(detail: detail),
     );
     if (edit == true && mounted) await _edit(controller, detail);
   }
 }
 
-class _DevicePluginDetailDialog extends StatelessWidget {
-  const _DevicePluginDetailDialog({required this.detail});
+class _DevicePluginDetailSheet extends StatelessWidget {
+  const _DevicePluginDetailSheet({required this.detail});
 
   final DevicePluginDetail detail;
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(detail.name, style: Theme.of(context).textTheme.titleMedium),
-      content: SizedBox(
-        width: 560,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              ExpansionTile(
-                tilePadding: EdgeInsets.zero,
-                title: const Text('插件说明'),
-                initiallyExpanded: true,
-                children: [
-                  Text(
-                    detail.description.isEmpty ? '暂无描述' : detail.description,
-                    style: Theme.of(context).textTheme.bodySmall,
+    final summary = detail.description.length > 120
+        ? RegExp(
+            r'^.+?(?:[。！？]|[.!?](?=\s))(?=.)',
+            dotAll: true,
+          ).stringMatch(detail.description)
+        : null;
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    detail.name,
+                    style: Theme.of(context).textTheme.titleMedium,
                   ),
-                ],
-              ),
-              if (detail.action.isNotEmpty) ...<Widget>[
-                const SizedBox(height: AppSpacing.sm),
-                SelectableText(
-                  '动作：${detail.action}',
-                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                IconButton(
+                  tooltip: '关闭',
+                  onPressed: () => Navigator.pop(context),
+                  icon: const Icon(Icons.close),
                 ),
               ],
-              const SizedBox(height: AppSpacing.md),
-              _ParameterSection(title: '输入参数', items: detail.inputParams),
-              const SizedBox(height: AppSpacing.md),
-              _ParameterSection(title: '返回参数', items: detail.returnParams),
-            ],
-          ),
+            ),
+            if (detail.action.isNotEmpty) SelectableText('动作：${detail.action}'),
+            Flexible(
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (summary == null)
+                      SelectableText(
+                        detail.description.isEmpty
+                            ? '暂无描述'
+                            : detail.description,
+                      )
+                    else
+                      ExpansionTile(
+                        title: Text(summary),
+                        children: [
+                          SelectableText(
+                            detail.description.substring(summary.length),
+                          ),
+                        ],
+                      ),
+                    const SizedBox(height: AppSpacing.md),
+                    _ParameterSection(title: '输入参数', items: detail.inputParams),
+                    const SizedBox(height: AppSpacing.md),
+                    _ParameterSection(
+                      title: '返回字段',
+                      items: detail.returnParams,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('编辑设备插件'),
+            ),
+          ],
         ),
       ),
-      actions: <Widget>[
-        TextButton(
-          onPressed: () => Navigator.pop(context, true),
-          child: const Text('编辑设备插件'),
-        ),
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('关闭'),
-        ),
-      ],
     );
   }
 }
@@ -259,46 +283,43 @@ class _ParameterSection extends StatelessWidget {
         ),
         const SizedBox(height: AppSpacing.xs),
         if (items.isEmpty)
-          Text('无', style: Theme.of(context).textTheme.bodySmall)
+          Text(title == '输入参数' ? '无需输入参数' : '无返回字段')
         else
-          ...items.map(
-            (item) => Padding(
-              padding: const EdgeInsets.only(bottom: AppSpacing.xs),
-              child: AppSurface(
-                padding: const EdgeInsets.all(AppSpacing.sm),
-                color: AppColors.surfaceMuted,
-                shadow: null,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(
-                      '${item.name.isEmpty ? '未命名' : item.name} · '
-                      '${item.type.isEmpty ? '未知类型' : item.type}'
-                      '${item.required ? ' · 必填' : ''}',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: AppColors.inkSoft,
-                        fontWeight: FontWeight.w600,
+          Table(
+            border: TableBorder.all(color: AppColors.line),
+            columnWidths: const {0: FlexColumnWidth(2), 1: FlexColumnWidth(3)},
+            children: [
+              TableRow(
+                decoration: const BoxDecoration(color: AppColors.surfaceMuted),
+                children: [
+                  for (final t in [title == '输入参数' ? '参数' : '字段', '说明'])
+                    Padding(padding: const EdgeInsets.all(8), child: Text(t)),
+                ],
+              ),
+              for (final item in items)
+                TableRow(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: SelectableText(
+                        '${item.name.isEmpty ? '—' : item.name}\n${item.type} · ${item.required ? '必填' : '选填'}',
                       ),
                     ),
-                    if (item.description.isNotEmpty)
-                      Text(
-                        item.description,
-                        style: Theme.of(context).textTheme.bodySmall,
+                    Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: SelectableText(
+                        [
+                          item.description.isEmpty ? '—' : item.description,
+                          if (item.defaultValue != null)
+                            '默认值：${item.defaultValue}',
+                          if (item.enumValues.isNotEmpty)
+                            '可选值：${item.enumValues.join('、')}',
+                        ].join('\n'),
                       ),
-                    if (item.defaultValue != null)
-                      Text(
-                        '默认值：${item.defaultValue}',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    if (item.enumValues.isNotEmpty)
-                      Text(
-                        '可选值：${item.enumValues.join('、')}',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
+                    ),
                   ],
                 ),
-              ),
-            ),
+            ],
           ),
       ],
     );

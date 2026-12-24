@@ -56,9 +56,8 @@ void main() {
       tester.element(find.byType(ThingConnectApp)),
     );
     await container.read(copyGuardProvider).begin();
-    await tester.tap(find.byTooltip('配置操作').last);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('创建副本'));
+    expect(find.text('导出'), findsWidgets);
+    await tester.tap(find.text('创建副本').last);
     await tester.pumpAndSettle();
     expect(find.text('确认已核对副本'), findsOneWidget);
     await tester.tap(find.text('取消'));
@@ -70,6 +69,31 @@ void main() {
     await tester.pumpAndSettle();
     expect(harness.binding.roleId, 'role-existing');
   });
+  for (final width in [320.0, 390.0, 430.0]) {
+    testWidgets(
+      'role controls remain accessible at $width with enlarged text',
+      (tester) async {
+        _configureDisplay(tester, Size(width, 844), textScaleFactor: 1.6);
+        final harness = _AgentHarness();
+        await tester.pumpWidget(harness.app());
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('device-agent-summary')));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        await tester.tap(find.byKey(const Key('agent-new-action')));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(
+          tester.getTopLeft(find.byKey(const Key('agent-save-action'))).dy,
+          lessThan(tester.getTopLeft(find.text('从文件导入')).dy),
+        );
+        expect(
+          tester.getCenter(find.byKey(const Key('agent-name-new'))).dx,
+          lessThan(tester.getCenter(find.text('国内')).dx),
+        );
+      },
+    );
+  }
   testWidgets('public device flow creates, saves, and binds an AI role', (
     tester,
   ) async {
@@ -837,8 +861,7 @@ void main() {
     final deleteAction = tester.getRect(
       find.byKey(const Key('agent-delete-action')),
     );
-    expect(deleteAction.left, greaterThan(saveAction.right));
-    expect(deleteAction.center.dy, closeTo(saveAction.center.dy, 1));
+    expect(deleteAction.top, greaterThan(saveAction.bottom));
 
     await tester.ensureVisible(find.byKey(const Key('agent-delete-action')));
     await tester.tap(find.byKey(const Key('agent-delete-action')));
