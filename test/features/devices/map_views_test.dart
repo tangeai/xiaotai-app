@@ -1,0 +1,161 @@
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:thingconnect/app/app_config.dart';
+import 'package:thingconnect/app/app_theme.dart';
+import 'package:thingconnect/core/network/api_client.dart';
+import 'package:thingconnect/features/devices/device_activity.dart';
+import 'package:thingconnect/features/devices/device_sharing.dart';
+import 'package:thingconnect/features/devices/reminders.dart';
+import '../../helpers/stub_http_client_adapter.dart';
+
+void main() {
+  for (final width in [320, 375, 430]) {
+    testWidgets('map navigation and requests at $width', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = Size(width.toDouble(), 812);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final requests = <RequestOptions>[];
+      final schemes = [
+        for (final i in [1, 2])
+          {'scheme_id': 's$i', 'name': '声音 $i', 'scheme_version': 1},
+      ];
+      final dio = Dio(BaseOptions(baseUrl: 'https://example.com'))
+        ..httpClientAdapter = StubHttpClientAdapter((o) {
+          requests.add(o);
+          final expiry = DateTime.now().millisecondsSinceEpoch ~/ 1000 + 120;
+          final data = switch (o.path.split('/').last) {
+            'manage' => [
+              {'id': 'i', 'expires_at': expiry},
+              {'id': 'j', 'claimed': true},
+            ],
+            'invites' => {'token': 'A' * 43, 'expires_at': expiry},
+            'conversations' => {
+              'items': [
+                {
+                  'id': 'conversation',
+                  'reference': 'demo',
+                  'started_at': '12 月 24 日',
+                },
+              ],
+            },
+            'conversation' => {
+              'items': [
+                {'role': 'user', 'content': '示例提问'},
+              ],
+            },
+            'records' => {
+              'items': [
+                {
+                  'public_id': 'record',
+                  'device_id': 'DEMO',
+                  'status': 'succeeded',
+                },
+              ],
+            },
+            'record' => {
+              'task': {
+                'results': [
+                  {
+                    'name': '声音检测',
+                    'result': {'summary': '示例摘要', 'alarm': true},
+                    'asr': {'status': 'succeeded'},
+                  },
+                ],
+              },
+            },
+            'segments' => {
+              'items': [
+                {'content': '示例发言', 'start_ms': 2000, 'speaker_id': 1},
+              ],
+            },
+            'types' => schemes,
+            'alarm' => {'interval_seconds': 300},
+            'alert' => {'device_id': 'DEMO', 'label_text': '识别标签'},
+            _ => {
+              'policy': {'enabled': true, 'revision': 1},
+              'schemes': schemes,
+            },
+          };
+          return (
+            statusCode: 200,
+            body: {'code': 200, 'msg': 'ok', 'data': data},
+          );
+        });
+      Future<void> open(Widget page) async {
+        await tester.pumpWidget(
+          ProviderScope(
+            key: UniqueKey(),
+            overrides: [
+              apiClientProvider.overrideWithValue(ApiClient(dio)),
+              appConfigProvider.overrideWithValue(
+                AppConfig(
+                  apiBaseUri: Uri.parse('https://example.com'),
+                  httpLogEnabled: false,
+                ),
+              ),
+            ],
+            child: MaterialApp(theme: AppTheme.light, home: page),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> tap(String label) async {
+        await tester.ensureVisible(find.text(label));
+        await tester.tap(find.text(label));
+        await tester.pumpAndSettle();
+      }
+
+      await open(const SharePage(deviceId: 'DEMO', manage: true));
+      expect(
+        tester.getTopLeft(find.text('已分享给')).dy,
+        lessThan(tester.getTopLeft(find.text('待领取的邀请')).dy),
+      );
+      await tap('撤销访问');
+      await tap('取消');
+      await tap('取消邀请');
+      await tap('取消');
+      expect(requests.length, 1);
+      await open(const SharePage(deviceId: 'DEMO', manage: false));
+      expect(find.textContaining('有效至'), findsOneWidget);
+      await open(const ActivityPage.conversations('DEMO'));
+      await tap('12 月 24 日');
+      await tap('删除会话');
+      await tap('取消');
+      expect(requests.where((r) => r.method == 'DELETE'), isEmpty);
+      await open(const RecognitionPage('DEMO', shared: false));
+      await tap('排序');
+      await tester.tap(find.byTooltip('下移一位').first);
+      await tester.pumpAndSettle();
+      await tap('保存设置');
+      expect((requests.last.data as Map)['schemes'].first['scheme_id'], 's2');
+      await tap('异常提醒');
+      await tap('10 分钟');
+      await tap('保存间隔');
+      expect(requests.last.data, {'interval_seconds': 600});
+      await open(const AlertPage(reference: 'alert'));
+      expect(find.text('识别标签'), findsOneWidget);
+      await open(const ActivityPage.records());
+      await tap('会议纪要');
+      expect(requests.last.queryParameters['pipeline'], 'audio_asr_llm');
+      await tap('筛选');
+      await tap('全部时长');
+      await tap('不足 1 分钟');
+      expect(
+        requests
+            .lastWhere((r) => r.path.endsWith('records'))
+            .queryParameters['max_duration_ms'],
+        59999,
+      );
+      await tap('清空筛选');
+      await tap('收起');
+      await tap('声音检测');
+      await tap('DEMO · 已完成');
+      await tap('转写原文');
+      expect(find.text('示例发言'), findsOneWidget);
+    });
+  }
+}

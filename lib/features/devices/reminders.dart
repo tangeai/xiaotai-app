@@ -70,6 +70,20 @@ class _SettingsState extends ConsumerState<ReminderSettings> {
         keyboardType: TextInputType.number,
         decoration: const InputDecoration(labelText: '提醒间隔（秒）'),
       ),
+      Wrap(
+        children: [
+          for (final minutes in [1, 5, 10])
+            TextButton(
+              onPressed: busy
+                  ? null
+                  : () => setState(() {
+                      interval.text = '${minutes * 60}';
+                      message = null;
+                    }),
+              child: Text('$minutes 分钟'),
+            ),
+        ],
+      ),
       if (message != null) Text(message!),
       Wrap(
         children: [

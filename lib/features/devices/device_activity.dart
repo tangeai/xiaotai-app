@@ -1,9 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:thingconnect/core/network/api_failure.dart';
 import 'package:thingconnect/core/ui/app_confirm_dialog.dart';
+import 'package:thingconnect/features/devices/device_controllers.dart';
 import 'package:thingconnect/features/devices/device_services.dart';
 import 'package:thingconnect/features/devices/recognition_media.dart';
 import 'package:thingconnect/features/devices/reminders.dart';
@@ -26,13 +28,53 @@ class _ActivityState extends ConsumerState<ActivityPage> {
   final items = <Json>[];
   int? cursor;
   int page = 1;
-  String filter = '';
+  String filter = '', pipeline = '', device = '';
+  DateTime? start, end;
+  bool expanded = false;
+  int duration = 0;
+  static const ranges = [
+    (0, 59999),
+    (60000, 300000),
+    (300001, 1800000),
+    (1800001, null),
+  ];
+  void change(VoidCallback update) {
+    if (busy) return;
+    setState(() {
+      update();
+      items.clear();
+      more = false;
+      cursor = null;
+    });
+    unawaited(load());
+  }
+
+  Future<void> pick(bool from) async {
+    final day = await showDatePicker(
+      context: context,
+      firstDate: from ? DateTime(2000) : start ?? DateTime(2000),
+      lastDate: from ? end ?? DateTime.now() : DateTime.now(),
+      initialDate: from
+          ? start ?? end ?? DateTime.now()
+          : end ?? DateTime.now(),
+    );
+    if (!mounted || day == null) return;
+    change(() {
+      if (from) {
+        start = day;
+      } else {
+        end = day;
+      }
+    });
+  }
+
   bool busy = false, more = false;
   String? error;
   DeviceServices get api => ref.read(deviceServicesProvider);
   @override
   void initState() {
     super.initState();
+    device = widget.device ?? "";
     unawaited(load());
   }
 
@@ -52,7 +94,21 @@ class _ActivityState extends ConsumerState<ActivityPage> {
           : await api.read(
               recordsPath,
               query: {
-                if (widget.device != null) 'device_id': widget.device,
+                if (device.isNotEmpty) 'device_id': device,
+                if (pipeline.isNotEmpty) 'pipeline': pipeline,
+                if (duration > 0) ...{
+                  'min_duration_ms': ranges[duration - 1].$1,
+                  if (ranges[duration - 1].$2 != null)
+                    'max_duration_ms': ranges[duration - 1].$2,
+                },
+                if (start != null)
+                  'start_time': start!.toUtc().toIso8601String(),
+                if (end != null)
+                  'end_time': DateTime(
+                    end!.year,
+                    end!.month,
+                    end!.day + 1,
+                  ).toUtc().toIso8601String(),
                 if (next) 'cursor': cursor,
                 if (filter.isNotEmpty) 'status': filter,
               },
@@ -112,7 +168,7 @@ class _ActivityState extends ConsumerState<ActivityPage> {
                   const Divider(),
                   if (widget.history) ...[
                     Text(
-                      '${item['role'] == 'user' ? '用户' : 'AI'} · ${item['time'] ?? ''}',
+                      '${item['role'] == 'user' ? '用户' : '助手（AI生成）'} · ${item['time'] ?? ''}',
                     ),
                     SelectableText('${item['content'] ?? ''}'),
                   ] else ...[
@@ -136,7 +192,7 @@ class _ActivityState extends ConsumerState<ActivityPage> {
                 if (widget.history)
                   TextButton(
                     onPressed: () => Navigator.pop(context, true),
-                    child: const Text('删除对话'),
+                    child: const Text('删除会话'),
                   ),
               ],
             ),
@@ -147,8 +203,9 @@ class _ActivityState extends ConsumerState<ActivityPage> {
           mounted &&
           await showAppConfirmDialog(
             context,
-            title: '删除对话',
-            message: '删除后无法恢复，确定继续？',
+            title: '删除会话',
+            confirmLabel: '删除',
+            message: '删除后无法恢复，确定删除这条记录？',
             destructive: true,
           ) &&
           mounted) {
@@ -206,33 +263,119 @@ class _ActivityState extends ConsumerState<ActivityPage> {
     body: ListView(
       padding: const EdgeInsets.all(14),
       children: [
-        if (!widget.history)
-          DropdownButton<String>(
-            value: filter,
-            isExpanded: true,
-            items: [
-              const DropdownMenuItem(value: '', child: Text('全部状态')),
-              for (final code in [
-                'queued',
-                'processing',
-                'succeeded',
-                'partial_failed',
-                'failed',
-                'cancelled',
-                'unknown',
+        Text(
+          widget.history
+              ? '本页 AI 助手回复内容由人工智能（AI）生成，仅供参考'
+              : '以下识别摘要与分析结果由人工智能（AI）生成，仅供参考',
+        ),
+        if (!widget.history) ...[
+          Wrap(
+            spacing: 6,
+            children: [
+              for (final tab in [
+                ('', '全部'),
+                ('audio_asr_llm', '会议纪要'),
+                ('image_batch_llm', '识图'),
+                ('audio_direct', '声音检测'),
               ])
-                DropdownMenuItem(value: code, child: Text(status(code))),
+                ChoiceChip(
+                  showCheckmark: false,
+                  label: Text(tab.$2),
+                  selected: pipeline == tab.$1,
+                  onSelected: busy
+                      ? null
+                      : (_) => change(() {
+                          pipeline = tab.$1;
+                          duration = 0;
+                        }),
+                ),
+              TextButton.icon(
+                onPressed: () => setState(() => expanded = !expanded),
+                icon: const Icon(Icons.tune),
+                label: Text(expanded ? '收起' : '筛选'),
+              ),
             ],
-            onChanged: busy
-                ? null
-                : (value) {
-                    if (value == null || value == filter) return;
-                    filter = value;
-                    items.clear();
-                    more = false;
-                    unawaited(load());
-                  },
           ),
+          if (expanded) ...[
+            DropdownButton<String>(
+              value: device,
+              isExpanded: true,
+              items: [
+                const DropdownMenuItem(value: '', child: Text('全部设备')),
+                for (final id in {
+                  if (device.isNotEmpty) device,
+                  for (final d
+                      in ref.watch(deviceListControllerProvider).devices ?? [])
+                    d.deviceId,
+                })
+                  if (id.isNotEmpty)
+                    DropdownMenuItem(value: id, child: Text(id)),
+              ],
+              onChanged: busy ? null : (s) => change(() => device = s!),
+            ),
+            DropdownButton<String>(
+              value: filter,
+              isExpanded: true,
+              items: [
+                const DropdownMenuItem(value: '', child: Text('全部状态')),
+                for (final code in [
+                  'queued',
+                  'processing',
+                  'succeeded',
+                  'partial_failed',
+                  'failed',
+                  'cancelled',
+                  'unknown',
+                ])
+                  DropdownMenuItem(value: code, child: Text(status(code))),
+              ],
+              onChanged: busy
+                  ? null
+                  : (value) {
+                      if (value == null || value == filter) return;
+                      change(() => filter = value);
+                    },
+            ),
+            if (pipeline == 'audio_asr_llm')
+              DropdownButton<int>(
+                value: duration,
+                isExpanded: true,
+                items: [
+                  for (final pair in [
+                    '全部时长',
+                    '不足 1 分钟',
+                    '1 至 5 分钟',
+                    '5 至 30 分钟',
+                    '30 分钟以上',
+                  ].indexed)
+                    DropdownMenuItem(value: pair.$1, child: Text(pair.$2)),
+                ],
+                onChanged: busy ? null : (v) => change(() => duration = v!),
+              ),
+            Wrap(
+              children: [
+                for (final from in [true, false])
+                  TextButton(
+                    onPressed: busy ? null : () => pick(from),
+                    child: Text(
+                      (from ? start : end)?.toString().split(' ').first ??
+                          (from ? '开始日期' : '结束日期'),
+                    ),
+                  ),
+                TextButton(
+                  onPressed: busy
+                      ? null
+                      : () => change(() {
+                          filter = device = '';
+                          start = end = null;
+                          duration = 0;
+                        }),
+                  child: const Text('清空筛选'),
+                ),
+              ],
+            ),
+          ],
+        ],
         if (error != null)
           ListTile(
             title: Text(error!),
@@ -366,6 +509,43 @@ class _RecognitionState extends ConsumerState<RecognitionPage> {
             ),
             if (!guest) ReminderSettings(device: widget.id),
             const Text('按勾选顺序识别，最多 8 项。全部取消并保存可关闭识别。'),
+            if (selected.length > 1 && selected.every(allowed) && !guest)
+              ExpansionTile(
+                title: const Text('排序'),
+                children: [
+                  for (final pair in selected.indexed)
+                    ListTile(
+                      title: Text(
+                        '${pair.$1 + 1}. ${pair.$2['name'] ?? pair.$2['scheme_id']}',
+                      ),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          for (final delta in [-1, 1])
+                            IconButton(
+                              tooltip: delta < 0 ? '上移一位' : '下移一位',
+                              icon: Icon(
+                                delta < 0
+                                    ? Icons.arrow_upward
+                                    : Icons.arrow_downward,
+                              ),
+                              onPressed:
+                                  locked ||
+                                      pair.$1 + delta < 0 ||
+                                      pair.$1 + delta >= selected.length
+                                  ? null
+                                  : () => setState(
+                                      () => selected.insert(
+                                        pair.$1 + delta,
+                                        selected.removeAt(pair.$1),
+                                      ),
+                                    ),
+                            ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
             for (final item in catalog.where(allowed))
               Builder(
                 builder: (context) {
@@ -445,6 +625,22 @@ class _TranscriptState extends ConsumerState<_Transcript> {
       if (open && !loaded) unawaited(load());
     },
     children: [
+      if (items.isNotEmpty)
+        TextButton(
+          onPressed: () async {
+            await Clipboard.setData(
+              ClipboardData(
+                text: items.map((r) => r['content'] ?? '').join('\n'),
+              ),
+            );
+            if (context.mounted) {
+              ScaffoldMessenger.of(
+                context,
+              ).showSnackBar(const SnackBar(content: Text('已复制已加载的原文')));
+            }
+          },
+          child: Text('已加载 ${items.length} 句 · 复制原文'),
+        ),
       for (final entry in items)
         ListTile(
           title: SelectableText('${entry['content'] ?? ''}'),

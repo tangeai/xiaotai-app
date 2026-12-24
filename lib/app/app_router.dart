@@ -75,8 +75,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           AppRoutes.register,
           AppRoutes.resetPassword,
         };
-        if (location == AppRoutes.splash && session.firstVisit)
+        if (location == AppRoutes.splash && session.firstVisit) {
           return AppRoutes.register;
+        }
         return publicRoutes.contains(location) ? null : AppRoutes.login;
       }
       if (location == AppRoutes.splash ||

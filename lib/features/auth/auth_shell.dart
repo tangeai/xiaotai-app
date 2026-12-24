@@ -153,7 +153,7 @@ class AuthShell extends StatelessWidget {
                           ),
                           child: child,
                         ),
-                        if (footerAction != null) footerAction!,
+                        ?footerAction,
                       ],
                     ),
                   ),

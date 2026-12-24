@@ -178,7 +178,7 @@ class _ControlEditorState extends ConsumerState<ControlEditor> {
   );
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('控制设置')),
+    appBar: AppBar(title: const Text('自定义')),
     body: SafeArea(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(14),
@@ -206,7 +206,7 @@ class _ControlEditorState extends ConsumerState<ControlEditor> {
                 ),
                 TextButton(
                   onPressed: () => save(true),
-                  child: const Text('恢复设备默认配置'),
+                  child: const Text('恢复设备默认'),
                 ),
               ],
             ),

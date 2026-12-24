@@ -715,8 +715,9 @@ class _RenameDeviceDialogState extends State<_RenameDeviceDialog> {
           cancelLabel: '继续编辑',
           confirmLabel: '放弃修改',
           destructive: true,
-        ))
+        )) {
       return;
+    }
     if (mounted) Navigator.pop(context);
   }
 
