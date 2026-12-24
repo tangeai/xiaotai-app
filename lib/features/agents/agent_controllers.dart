@@ -305,6 +305,8 @@ class AgentDraft {
     final serviceConfig = _mapAt(role.serviceConfig, 'config');
     final llmParams = _mapAt(_mapAt(serviceConfig, 'llm'), 'provider_params');
     final ttsParams = _mapAt(_mapAt(serviceConfig, 'tts'), 'provider_params');
+    final seed = _mapAt(serviceConfig, 'tts')['provider'] == 've-seed-tts-2';
+    final audio = _mapAt(ttsParams, 'audio');
     final memory = _mapAt(agentConfig, 'ali_memory');
     final rag = _mapAt(agentConfig, 'ali_rag');
     return AgentDraft(
@@ -316,11 +318,15 @@ class AgentDraft {
           ? agentConfig['welcome_prompt'].toString()
           : agentConfig['welcome_text']?.toString() ?? '',
       voiceId:
-          ttsParams['voice']?.toString() ??
+          (seed ? audio['voice_type'] : ttsParams['voice'])?.toString() ??
           role.userParams['voice']?.toString() ??
           '',
-      rate: _doubleValue(ttsParams['rate']) ?? 1,
-      pitch: _doubleValue(ttsParams['pitch']) ?? 1,
+      rate: seed
+          ? _doubleValue(audio['speech_rate']) ?? 0
+          : _doubleValue(ttsParams['rate']) ?? 1,
+      pitch: seed
+          ? _doubleValue(audio['pitch_rate']) ?? 0
+          : _doubleValue(ttsParams['pitch']) ?? 1,
       model: llmParams['model']?.toString() ?? '',
       longTermMemoryEnabled: memory['enable'] == true,
       knowledgeIndexId: _nullableString(rag['index_id']),
@@ -330,7 +336,7 @@ class AgentDraft {
       typeId: role.userParams['role_type_id']?.toString() ?? '',
       revision: role.userParams['role_type_revision'] as int? ?? 0,
       custom: role.userParams['role_type_custom'] == true,
-      voiceModel: ttsParams['model']?.toString() ?? '',
+      voiceModel: seed ? 'seed-tts-2.0' : ttsParams['model']?.toString() ?? '',
       region: role.region,
       randomWelcome:
           (agentConfig['welcome_prompt']?.toString().trim() ?? '').isNotEmpty,
@@ -380,11 +386,20 @@ class AgentDraft {
     if (randomWelcome && welcomeText.trim().isEmpty) {
       errors['welcome'] = '请输入 AI 欢迎语提示词';
     }
-    if (!_validSpeechValue(rate)) {
-      errors['rate'] = '语速必须为 0.5 到 2.0，步进为 0.1';
-    }
-    if (!_validSpeechValue(pitch)) {
-      errors['pitch'] = '音调必须为 0.5 到 2.0，步进为 0.1';
+    if (voiceModel == 'seed-tts-2.0') {
+      if (rate % 1 != 0 || rate < -50 || rate > 100) {
+        errors['rate'] = '语速应为 -50 至 100 的整数';
+      }
+      if (pitch % 1 != 0 || pitch < -12 || pitch > 12) {
+        errors['pitch'] = '音调应为 -12 至 12 的整数';
+      }
+    } else {
+      if (!_validSpeechValue(rate)) {
+        errors['rate'] = '语速必须为 0.5 到 2.0，步进为 0.1';
+      }
+      if (!_validSpeechValue(pitch)) {
+        errors['pitch'] = '音调必须为 0.5 到 2.0，步进为 0.1';
+      }
     }
     if (!supportedModels.contains(model)) {
       errors['model'] = '请选择支持的模型';
@@ -448,18 +463,34 @@ class AgentDraft {
       service['llm'] = llm;
     }
     final tts = _mutableMap(service['tts']);
-    tts.putIfAbsent('provider', () => 'ali-tts');
-    final ttsParams = _mutableMap(tts['provider_params']);
-    if (voiceId.trim().isEmpty) {
-      ttsParams.remove('voice');
-    } else {
-      ttsParams['voice'] = voiceId.trim();
-      if (voiceModel.isNotEmpty) ttsParams['model'] = voiceModel;
+    final seed = voiceModel == 'seed-tts-2.0';
+    final ttsProvider = seed ? 've-seed-tts-2' : 'ali-tts';
+    if (const ['ali-tts', 've-seed-tts-2'].contains(tts['provider']) &&
+        tts['provider'] != ttsProvider) {
+      tts.clear();
     }
-    ttsParams['rate'] = rate;
-    ttsParams['pitch'] = pitch;
+    tts.putIfAbsent('provider', () => ttsProvider);
+    final ttsParams = _mutableMap(tts['provider_params']);
+    if (seed) {
+      ttsParams['model'] = voiceModel;
+      ttsParams['audio'] = {
+        ..._mutableMap(ttsParams['audio']),
+        'voice_type': voiceId.trim(),
+        'speech_rate': rate.toInt(),
+        'pitch_rate': pitch.toInt(),
+      };
+    } else {
+      if (voiceId.trim().isEmpty) {
+        ttsParams.remove('voice');
+      } else {
+        ttsParams['voice'] = voiceId.trim();
+        if (voiceModel.isNotEmpty) ttsParams['model'] = voiceModel;
+      }
+      ttsParams['rate'] = rate;
+      ttsParams['pitch'] = pitch;
+    }
     tts['provider_params'] = ttsParams;
-    if (tts['provider'] == 'ali-tts') service['tts'] = tts;
+    if (tts['provider'] == ttsProvider) service['tts'] = tts;
     serviceConfig['config'] = service;
 
     final userParams = _mutableMap(root['user_params']);

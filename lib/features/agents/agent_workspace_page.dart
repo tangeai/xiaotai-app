@@ -102,7 +102,38 @@ class AgentWorkspacePage extends ConsumerWidget {
                   ).select((editorState) => editorState.isSaving),
                 );
 
+            final dirty =
+                isWide &&
+                (createNew ||
+                    (selectedId != null &&
+                        selectedId != state.defaultRole?.id)) &&
+                ref.watch(
+                  agentEditorControllerProvider(
+                    AgentEditorKey(
+                      deviceId: deviceId,
+                      roleId: createNew ? null : selectedId,
+                    ),
+                  ).select((s) => s.isDirty),
+                );
             final list = _AgentRoleList(
+              onSwitch: dirty || editorNavigationLocked || state.isMutating
+                  ? null
+                  : (role) async {
+                      if (!await showAppConfirmDialog(
+                            context,
+                            title: '切换 AI 角色',
+                            message: '为此设备使用“${role.name}”？',
+                            confirmLabel: '切换',
+                          ) ||
+                          !context.mounted) {
+                        return;
+                      }
+                      if (role.id == state.defaultRole?.id) {
+                        await controller.restoreDefaultRole();
+                      } else {
+                        await controller.bindRole(role.id);
+                      }
+                    },
               deviceId: deviceId,
               deviceName: device?.displayName,
               state: state,
@@ -236,6 +267,7 @@ class _AgentRoleList extends StatelessWidget {
     required this.roles,
     required this.selectedRoleId,
     required this.navigationEnabled,
+    required this.onSwitch,
     required this.onSearch,
     required this.onSelectRole,
     required this.onCreate,
@@ -248,6 +280,7 @@ class _AgentRoleList extends StatelessWidget {
   final List<AgentRole> roles;
   final String? selectedRoleId;
   final bool navigationEnabled;
+  final ValueChanged<AgentRole>? onSwitch;
   final ValueChanged<String> onSearch;
   final ValueChanged<String> onSelectRole;
   final VoidCallback onCreate;
@@ -390,11 +423,23 @@ class _AgentRoleList extends StatelessWidget {
                                 key: ValueKey(role.id),
                               )
                             : null,
-                        subtitle: Text(
-                          description,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.bodySmall,
+                        subtitle: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              description,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                            if (!inUse)
+                              TextButton(
+                                onPressed: onSwitch == null
+                                    ? null
+                                    : () => onSwitch!(role),
+                                child: const Text('切换'),
+                              ),
+                          ],
                         ),
                         onTap: navigationEnabled
                             ? () => onSelectRole(role.id)
@@ -427,30 +472,41 @@ class _RoleFilesState extends ConsumerState<_RoleFiles> {
   bool busy = false;
   Future<void> run(bool copy) async {
     if (busy) return;
-    if (copy && ref.read(copyPendingProvider)) {
-      if (!await showAppConfirmDialog(
-            context,
-            title: '确认已核对副本',
-            message: '请先刷新列表核对上次创建结果。若云端仍在处理，继续创建可能生成另一份副本。',
-            confirmLabel: '已核对',
-          ) ||
-          !mounted) {
-        return;
-      }
-      ref.read(copyPendingProvider.notifier).state = false;
-    }
-    if (!copy &&
-        (!await showAppConfirmDialog(
-              context,
-              title: '导出角色配置',
-              message: '文件保留角色配置及关联资源设置。长期记忆只迁移配置，已保存的记忆、设备绑定、会话和密钥不包含在文件中。',
-              confirmLabel: '导出',
-            ) ||
-            !mounted)) {
-      return;
-    }
     setState(() => busy = true);
     try {
+      final guard = copy ? ref.read(copyGuardProvider) : null;
+      final provider = agentWorkspaceControllerProvider(widget.deviceId);
+      if (guard != null && await guard.pending()) {
+        if (!mounted) return;
+        if (!await ref.read(provider.notifier).refresh()) {
+          throw StateError('未能核对角色列表');
+        }
+        if (!mounted || ref.read(copyGuardProvider) != guard) return;
+        final names =
+            ref.read(provider).roles?.map((e) => e.name).join('、') ?? '';
+
+        if (!await showAppConfirmDialog(
+              context,
+              title: '确认已核对副本',
+              message: '已刷新列表，请核对上次创建结果。当前角色为 $names。若云端仍在处理，继续创建可能生成另一份副本。',
+              confirmLabel: '已核对',
+            ) ||
+            !mounted) {
+          return;
+        }
+        await guard.clear();
+      }
+      if (!mounted || copy && ref.read(copyGuardProvider) != guard) return;
+      if (!copy &&
+          (!await showAppConfirmDialog(
+                context,
+                title: '导出角色配置',
+                message: '文件保留角色配置及关联资源设置。长期记忆只迁移配置，已保存的记忆、设备绑定、会话和密钥不包含在文件中。',
+                confirmLabel: '导出',
+              ) ||
+              !mounted)) {
+        return;
+      }
       final response = await ref
           .read(apiClientProvider)
           .get(
@@ -462,10 +518,17 @@ class _RoleFilesState extends ConsumerState<_RoleFiles> {
       final document = response.data;
       roleCredentials(document);
       if (copy) {
+        if (ref.read(copyGuardProvider) != guard) return;
+        final known =
+            ref.read(provider).roles?.map((r) => r.id).toSet() ?? <String>{};
         final result = await Navigator.push<String>(
           context,
           MaterialPageRoute(
-            builder: (_) => RoleImport(taken: widget.taken, source: document),
+            builder: (_) => RoleImport(
+              taken: widget.taken,
+              source: document,
+              knownIds: known,
+            ),
           ),
         );
         if (mounted && result != null) {

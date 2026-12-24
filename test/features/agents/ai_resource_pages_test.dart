@@ -87,6 +87,8 @@ void main() {
     expect(toolTitle.style?.color, AppColors.inkSoft);
     await tester.tap(find.byTooltip('查看/管理'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('编辑'));
+    await tester.pumpAndSettle();
 
     final tokenField = tester.widget<TextField>(
       find.byKey(const Key('mcp-token-field')),
@@ -153,6 +155,8 @@ void main() {
     await tester.pump();
 
     secondDetail.complete(_writableMcpDetail('mcp-b', '工具 B'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('编辑'));
     await tester.pumpAndSettle();
     expect(
       tester
@@ -762,6 +766,8 @@ void main() {
     );
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('查看/管理'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('编辑'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('mcp-save-action')));
     await tester.pumpAndSettle();

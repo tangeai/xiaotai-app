@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:thingconnect/app/app_theme.dart';
 import 'package:thingconnect/core/ui/app_components.dart';
 
+import 'package:thingconnect/core/ui/app_confirm_dialog.dart';
+
 abstract final class AgentFormTextStyles {
   static TextStyle? input(BuildContext context) {
     return Theme.of(context).textTheme.bodyMedium?.copyWith(
@@ -48,6 +50,7 @@ class AgentFormSection extends StatelessWidget {
 class AgentValueSlider extends StatelessWidget {
   const AgentValueSlider({
     required this.label,
+    this.seed = false,
     required this.value,
     required this.onChanged,
     this.enabled = true,
@@ -56,6 +59,7 @@ class AgentValueSlider extends StatelessWidget {
 
   final String label;
   final double value;
+  final bool seed;
   final ValueChanged<double> onChanged;
   final bool enabled;
 
@@ -79,13 +83,19 @@ class AgentValueSlider extends StatelessWidget {
           ],
         ),
         Slider(
-          value: value.clamp(0.5, 2.0),
-          min: 0.5,
-          max: 2,
-          divisions: 15,
+          value: seed
+              ? (value / (label == '语速' ? 20 : 2)).roundToDouble().clamp(-1, 1)
+              : value.clamp(0.5, 2),
+          min: seed ? -1 : 0.5,
+          max: seed ? 1 : 2,
+          divisions: seed ? 2 : 15,
           label: value.toStringAsFixed(1),
           onChanged: enabled
-              ? (next) => onChanged(double.parse(next.toStringAsFixed(1)))
+              ? (next) => onChanged(
+                  seed
+                      ? next * (label == '语速' ? 20 : 2)
+                      : double.parse(next.toStringAsFixed(1)),
+                )
               : null,
         ),
       ],
@@ -124,7 +134,7 @@ class AgentMultiSelect extends StatelessWidget {
       return Text(emptyLabel, style: Theme.of(context).textTheme.bodySmall);
     }
     return LayoutBuilder(
-      builder: (context, constraints) {
+      builder: (_, constraints) {
         final chipWidth = constraints.hasBoundedWidth
             ? (constraints.maxWidth - AppSpacing.xs) / 2
             : null;
@@ -149,7 +159,20 @@ class AgentMultiSelect extends StatelessWidget {
                   label: entry.value,
                   selected: selected,
                   onTap: enabled && optionsLoaded
-                      ? () {
+                      ? () async {
+                          if (selected &&
+                              !await showAppConfirmDialog(
+                                context,
+                                title: '解除关联',
+                                message: '保存角色后将不再使用“${entry.value}”，资源会保留。',
+                                confirmLabel: '解除关联',
+                              )) {
+                            return;
+                          }
+                          if (!context.mounted ||
+                              !(context.widget as AgentMultiSelect).enabled) {
+                            return;
+                          }
                           if (!canChange(entry.key, true)) {
                             return;
                           }
@@ -174,7 +197,17 @@ class AgentMultiSelect extends StatelessWidget {
                   label: optionsLoaded ? '$id（已失效，可移除）' : '$id（目录未确认，已保留）',
                   selected: true,
                   onTap: enabled && optionsLoaded
-                      ? () {
+                      ? () async {
+                          if (!await showAppConfirmDialog(
+                                context,
+                                title: '清除失效关联',
+                                message: '保存后将移除该关联。',
+                                confirmLabel: '解除关联',
+                              ) ||
+                              !context.mounted ||
+                              !(context.widget as AgentMultiSelect).enabled) {
+                            return;
+                          }
                           if (!canChange(id, false)) {
                             return;
                           }

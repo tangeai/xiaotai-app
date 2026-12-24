@@ -200,9 +200,16 @@ class _DevicePluginDetailDialog extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
-              Text(
-                detail.description.isEmpty ? '暂无描述' : detail.description,
-                style: Theme.of(context).textTheme.bodySmall,
+              ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                title: const Text('插件说明'),
+                initiallyExpanded: true,
+                children: [
+                  Text(
+                    detail.description.isEmpty ? '暂无描述' : detail.description,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
               ),
               if (detail.action.isNotEmpty) ...<Widget>[
                 const SizedBox(height: AppSpacing.sm),

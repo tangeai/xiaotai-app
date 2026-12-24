@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:thingconnect/app/app_theme.dart';
@@ -8,12 +9,62 @@ import 'package:thingconnect/core/network/api_client.dart';
 import 'package:thingconnect/features/agents/agent_controllers.dart';
 import 'package:thingconnect/features/agents/agent_models.dart';
 import 'package:thingconnect/features/agents/plugin_editor.dart';
+import 'package:thingconnect/features/agents/role_import.dart';
 import 'package:thingconnect/features/agents/role_types.dart';
+
 import '../../helpers/stub_http_client_adapter.dart';
 
 class _Editor extends Mock implements AgentEditorController {}
 
 void main() {
+  test(
+    'uncertain copy survives guard recreation and stays account scoped',
+    () async {
+      FlutterSecureStorage.setMockInitialValues({});
+      await const CopyGuard('one').begin();
+      expect(await CopyGuard('one').pending(), isTrue);
+      expect(await CopyGuard('two').pending(), isFalse);
+      await expectLater(CopyGuard('one').begin(), throwsStateError);
+      await CopyGuard('one').clear();
+      expect(await CopyGuard('one').pending(), isFalse);
+    },
+  );
+  test('Seed keeps native settings only within its own provider', () {
+    final draft = AgentDraft.fromRole(
+      AgentRole.fromJson({
+        'id': 'demo',
+        'name': '演示',
+        'agent_config': {'prompt': '示例'},
+        'service_config': {
+          'config': {
+            'tts': {
+              'provider': 've-seed-tts-2',
+              'provider_params': {
+                'model': 'seed-tts-2.0',
+                'audio': {
+                  'voice_type': 'v',
+                  'speech_rate': -15,
+                  'pitch_rate': 2,
+                  'extra': true,
+                },
+                'custom': true,
+              },
+            },
+          },
+        },
+      }),
+    );
+    expect(draft.rate, -15);
+    expect(draft.voiceId, 'v');
+    Map tts(AgentDraft d) =>
+        (d.toRoleInput().serviceConfig['config'] as Map)['tts'] as Map;
+    expect(tts(draft)['provider_params']['audio']['extra'], true);
+    expect(draft.copyWith(rate: 0.5).validate(), contains('rate'));
+    final ali = draft.copyWith(voiceModel: 'cosyvoice-v3', rate: 1, pitch: 1);
+    expect(tts(ali)['provider'], 'ali-tts');
+    expect(tts(ali)['provider_params'], isNot(contains('custom')));
+  });
+
   test(
     'switching provider discards old options, keeps plugin and welcome settings',
     () {

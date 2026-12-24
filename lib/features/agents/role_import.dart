@@ -5,14 +5,51 @@ import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:thingconnect/core/network/api_client.dart';
 import 'package:thingconnect/core/network/api_failure.dart';
 import 'package:thingconnect/core/network/service_kind.dart';
 import 'package:thingconnect/core/ui/app_confirm_dialog.dart';
+import 'package:thingconnect/features/auth/session_controller.dart';
 import 'package:thingconnect/features/devices/device_services.dart';
 
 // Keep only an uncertainty flag, never the exported file or credentials.
-final copyPendingProvider = StateProvider<bool>((ref) => false);
+class CopyGuard {
+  const CopyGuard(this.user);
+  final String user;
+  static const storage = FlutterSecureStorage();
+  // Keep account identifiers inside encrypted storage, never in key names.
+  static const key = 'role_copy_pending_v1';
+  Future<Set<String>> _pending() async {
+    if (user.isEmpty) throw StateError('未登录');
+    return (jsonDecode(await storage.read(key: key) ?? '[]') as List)
+        .cast<String>()
+        .toSet();
+  }
+
+  Future<bool> pending() async => (await _pending()).contains(user);
+  Future<void> begin() async {
+    final users = await _pending();
+    if (!users.add(user)) throw StateError('需核对上次创建结果');
+    await storage.write(key: key, value: jsonEncode(users.toList()));
+  }
+
+  Future<void> clear() async {
+    final users = await _pending()
+      ..remove(user);
+    if (users.isEmpty) {
+      await storage.delete(key: key);
+    } else {
+      await storage.write(key: key, value: jsonEncode(users.toList()));
+    }
+  }
+}
+
+final copyGuardProvider = Provider(
+  (ref) =>
+      CopyGuard(ref.watch(sessionControllerProvider).credentials?.userId ?? ''),
+);
+
 const roleLimit = 256 * 1024;
 const credentialLabels = {
   '/service_config/config/api_key': '服务 API 密钥',
@@ -48,8 +85,14 @@ String copyName(String name, Set<String> taken) {
 }
 
 class RoleImport extends ConsumerStatefulWidget {
-  const RoleImport({super.key, required this.taken, this.id, this.source});
-  final Set<String> taken;
+  const RoleImport({
+    super.key,
+    required this.taken,
+    this.id,
+    this.source,
+    this.knownIds = const {},
+  });
+  final Set<String> taken, knownIds;
   final String? id;
   final String? source;
   @override
@@ -160,6 +203,9 @@ class _ImportState extends ConsumerState<RoleImport> {
       busy = true;
       error = null;
     });
+    final guard = save && widget.source != null
+        ? ref.read(copyGuardProvider)
+        : null;
     try {
       final selection = [
         ...removed,
@@ -189,7 +235,8 @@ class _ImportState extends ConsumerState<RoleImport> {
       final api = ref.read(apiClientProvider);
       Json decode(Object? value) => value == null && save ? {} : object(value);
       if (save && widget.source != null) {
-        ref.read(copyPendingProvider.notifier).state = true;
+        await guard!.begin();
+        if (!mounted || ref.read(copyGuardProvider) != guard) return;
       }
       final result = save && widget.id != null
           ? (await api.put(
@@ -211,12 +258,15 @@ class _ImportState extends ConsumerState<RoleImport> {
       if (save) {
         completed = true;
         final id = widget.id ?? result['id'];
-        if (id is! String || id.isEmpty) {
+        if (id is! String ||
+            id.trim().isEmpty ||
+            widget.knownIds.contains(id)) {
           error = '未能确认导入结果，请返回角色列表核对';
           return;
         }
         if (widget.source != null) {
-          ref.read(copyPendingProvider.notifier).state = false;
+          await guard!.clear();
+          if (!mounted) return;
         }
         Navigator.pop(context, id);
         return;
@@ -235,8 +285,14 @@ class _ImportState extends ConsumerState<RoleImport> {
     } catch (e) {
       if (!mounted) return;
       if (save && widget.source != null) {
-        if (e is AppFailure && e.businessCode != null) {
-          ref.read(copyPendingProvider.notifier).state = false;
+        if (e is AppFailure &&
+            const [40000, 401, 40300, 40400, 40900].contains(e.businessCode)) {
+          try {
+            await guard!.clear();
+          } catch (_) {
+            completed = true;
+          }
+          if (!mounted) return;
         } else {
           completed = true;
         }

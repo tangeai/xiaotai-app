@@ -82,8 +82,16 @@ class _RoleTypesState extends ConsumerState<RoleTypes> {
             : d.name,
         voiceId: reset ? null : item['voice_id'] as String,
         voiceModel: reset ? null : item['voice_model'] as String,
-        rate: different ? 1 : null,
-        pitch: different ? 1 : null,
+        rate: different
+            ? item['voice_model'] == 'seed-tts-2.0'
+                  ? 0
+                  : 1
+            : null,
+        pitch: different
+            ? item['voice_model'] == 'seed-tts-2.0'
+                  ? 0
+                  : 1
+            : null,
       ),
     );
   }
@@ -120,6 +128,7 @@ class _RoleTypesState extends ConsumerState<RoleTypes> {
                       const [
                         'cosyvoice-v3',
                         'cosyvoice-v3-flash',
+                        'seed-tts-2.0',
                       ].contains(v.model) &&
                       '${m['name']} ${v.name}'.toLowerCase().contains(query))
                     (m, v),
