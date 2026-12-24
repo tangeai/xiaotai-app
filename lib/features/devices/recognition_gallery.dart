@@ -171,9 +171,10 @@ class _PictureTileState extends State<_PictureTile> {
         ? '${data['width']}×${data['height']}'
         : '${data['container'] ?? ''}'.toUpperCase();
     final size = data['file_bytes'];
-    final info = size is int && size > 0
-        ? '$dims · ${(size / 1024).ceil()} KB'
-        : dims;
+    final info = [
+      dims,
+      recordBytes(size),
+    ].where((s) => s.isNotEmpty).join(' · ');
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [

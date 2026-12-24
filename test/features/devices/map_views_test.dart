@@ -6,11 +6,28 @@ import 'package:thingconnect/app/app_config.dart';
 import 'package:thingconnect/app/app_theme.dart';
 import 'package:thingconnect/core/network/api_client.dart';
 import 'package:thingconnect/features/devices/device_activity.dart';
+import 'package:thingconnect/features/devices/device_services.dart';
 import 'package:thingconnect/features/devices/device_sharing.dart';
 import 'package:thingconnect/features/devices/reminders.dart';
 import '../../helpers/stub_http_client_adapter.dart';
 
 void main() {
+  test('record size, duration and local clock formatting match the client', () {
+    expect(recordBytes(null), '');
+    expect(recordBytes(1023), '1023 B');
+    expect(recordBytes(1536), '1.5 KB');
+    expect(recordBytes(1048576), '1.0 MB');
+    expect(recordClock(61001), '01:01');
+    expect(recordClock(3661001), '01:01:01');
+    final t = DateTime(2026, 1, 3, 4, 5, 6);
+    expect(
+      recordStamp(t.millisecondsSinceEpoch ~/ 1000),
+      '2026-01-03 04:05:06',
+    );
+    expect(recordStamp(t.toUtc().toIso8601String()), '2026-01-03 04:05:06');
+    expect(historyStamp('invalid'), '时间未知');
+  });
+
   for (final width in [320, 375, 430]) {
     testWidgets('map navigation and requests at $width', (tester) async {
       tester.view.devicePixelRatio = 1;
@@ -18,7 +35,7 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       String current = 'sound';
-      bool conflict = false;
+      bool conflict = false, longList = false, failRead = false;
       final requests = <RequestOptions>[];
       final schemes = [
         for (final i in [1, 2])
@@ -37,24 +54,43 @@ void main() {
             'conversations' => {
               'has_more': o.queryParameters['page'] == 1,
               'items': [
+                if (longList)
+                  for (int i = 1; i <= 9; i++)
+                    {
+                      'id': 'row$i',
+                      'reference': 'sample',
+                      'started_at': '2026-12-24 16:00:0$i',
+                    },
                 {
                   'id': 'conversation',
                   'reference': 'demo',
                   'started_at': o.queryParameters['page'] == 1
-                      ? '12 月 24 日'
-                      : '12 月 23 日',
+                      ? '2026-12-24 16:00:00'
+                      : '2026-12-23 16:00:00',
                 },
               ],
             },
             'conversation' => {
               'items': [
-                {'role': 'user', 'content': '示例提问'},
+                {
+                  'role': 'user',
+                  'content': '示例提问',
+                  'time': '2026-12-24 16:00:02',
+                },
               ],
             },
             'records' => {
               'items': [
                 {
                   'public_id': current,
+                  'created_at': '2026-12-24T16:00:00',
+                  'pipeline': current == 'image'
+                      ? 'image_batch_llm'
+                      : current == 'meeting'
+                      ? 'audio_asr_llm'
+                      : 'audio_direct',
+                  'duration_ms': 65000,
+                  'file_bytes': 1536,
                   'device_id': 'DEMO',
                   'status': 'succeeded',
                   'results': [
@@ -177,7 +213,9 @@ void main() {
           return (
             statusCode: 200,
             body: {
-              'code': conflict && o.method == 'PUT'
+              'code': failRead && o.path.endsWith('/conversation')
+                  ? 40300
+                  : conflict && o.method == 'PUT'
                   ? 40901
                   : o.path.endsWith('/claim')
                   ? 40401
@@ -244,14 +282,42 @@ void main() {
       expect(find.textContaining('有效至'), findsOneWidget);
       await open(const ActivityPage.conversations('DEMO'));
       await tap('下一页');
-      expect(find.text('12 月 24 日'), findsNothing);
+      expect(find.text('2026-12-24 16:00:00'), findsNothing);
       await tap('上一页');
-      await tap('12 月 24 日');
+      await tap('2026-12-24 16:00:00');
       await tap('删除会话');
       await tap('取消');
       expect(find.text('示例提问'), findsOneWidget);
+      expect(find.byType(BottomSheet), findsNothing);
       await tap('返回列表');
+      expect(find.text('下一页'), findsOneWidget);
       expect(requests.where((r) => r.method == 'DELETE'), isEmpty);
+      longList = true;
+      failRead = true;
+      tester.view.physicalSize = Size(width.toDouble(), 360);
+      await open(const ActivityPage.conversations('DEMO'));
+      await tester.scrollUntilVisible(find.text('2026-12-24 16:00:00'), 180);
+      await tester.pumpAndSettle();
+      final scroll = tester
+          .state<ScrollableState>(find.byType(Scrollable))
+          .position;
+      expect(scroll.pixels, greaterThan(0));
+      final offset = scroll.pixels;
+      await tester.tap(find.text('2026-12-24 16:00:00'));
+      await tester.pumpAndSettle();
+      expect(find.text('重试读取'), findsOneWidget);
+      failRead = false;
+      await tap('重试读取');
+      expect(find.text('示例提问'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('示例提问'), findsNothing);
+      expect(
+        tester.state<ScrollableState>(find.byType(Scrollable)).position.pixels,
+        offset,
+      );
+      expect(requests.last.path, endsWith('/conversation'));
+      tester.view.physicalSize = Size(width.toDouble(), 812);
       await open(const RecognitionPage('DEMO', shared: false));
       await tap('排序');
       await tester.tap(find.byTooltip('调整顺序').first);

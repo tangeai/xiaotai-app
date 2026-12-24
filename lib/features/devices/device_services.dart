@@ -179,3 +179,36 @@ class DeviceServices {
     );
   }
 }
+
+// Match the mini-program's binary thresholds, local time and Unix seconds.
+String recordBytes(Object? bytes) {
+  if (bytes is! num || bytes <= 0 || !bytes.isFinite) return '';
+  if (bytes >= 1048576) return '${(bytes / 1048576).toStringAsFixed(1)} MB';
+  if (bytes >= 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+  return '$bytes B';
+}
+
+String _pad(int n) => n.toString().padLeft(2, '0');
+String recordClock(int milliseconds) {
+  final seconds = milliseconds < 0 ? 0 : milliseconds ~/ 1000;
+  return [
+    if (seconds >= 3600) _pad(seconds ~/ 3600),
+    _pad(seconds ~/ 60 % 60),
+    _pad(seconds % 60),
+  ].join(':');
+}
+
+String recordStamp(Object? raw, {bool history = false}) {
+  final missing = history ? '时间未知' : '—';
+  if (raw == null || raw == '' || raw == 0) return missing;
+  final date = switch (raw) {
+    final String value => DateTime.tryParse(value)?.toLocal(),
+    final num value when value.abs() <= 8640000000000 =>
+      DateTime.fromMillisecondsSinceEpoch((value * 1000).truncate()),
+    _ => null,
+  };
+  if (date == null) return history ? missing : raw.toString();
+  return '${date.year}-${_pad(date.month)}-${_pad(date.day)} ${_pad(date.hour)}:${_pad(date.minute)}:${_pad(date.second)}';
+}
+
+String historyStamp(Object? raw) => recordStamp(raw, history: true);

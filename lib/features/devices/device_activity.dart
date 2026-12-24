@@ -132,6 +132,131 @@ class _ActivityState extends ConsumerState<ActivityPage> {
     }
   }
 
+  int readGeneration = 0;
+  Json? conversation;
+  List<Json>? messages;
+  bool deleting = false;
+  String? messageError;
+  void closeConversation() {
+    if (deleting) return;
+    setState(() {
+      readGeneration++;
+      conversation = null;
+      messages = null;
+      messageError = null;
+    });
+  }
+
+  Future<void> readConversation(Json entry) async {
+    if (conversation != null && messageError == null) return;
+    setState(() {
+      conversation = entry;
+      messageError = null;
+      messages = null;
+    });
+    final generation = ++readGeneration;
+    try {
+      final data = await api.messages(widget.device!, entry);
+      if (mounted && generation == readGeneration) {
+        setState(() => messages = rows(data['items'] ?? []));
+      }
+    } catch (e) {
+      if (mounted && generation == readGeneration) {
+        setState(() => messageError = operationFailure(e));
+      }
+    }
+  }
+
+  Future<void> removeConversation(Json entry) async {
+    if (deleting || messages == null) return;
+    if (!await showAppConfirmDialog(
+          context,
+          title: '删除会话',
+          confirmLabel: '删除',
+          message: '删除后无法恢复，确定删除这条记录？',
+          destructive: true,
+        ) ||
+        !mounted ||
+        !identical(entry, conversation) ||
+        deleting) {
+      return;
+    }
+    setState(() {
+      deleting = true;
+      messageError = null;
+    });
+    try {
+      await api.deleteConversation(widget.device!, entry);
+      if (!mounted) return;
+      items.remove(entry);
+      deleting = false;
+      closeConversation();
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('会话已删除')));
+      await load(target: items.isEmpty && page > 1 ? page - 1 : page);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          deleting = false;
+          messageError = operationFailure(e);
+        });
+      }
+    }
+  }
+
+  Widget detail(Json entry) => ListView(
+    key: const ValueKey('conversation-detail'),
+    padding: const EdgeInsets.all(14),
+    children: [
+      const Text('本页 AI 助手回复内容由人工智能（AI）生成，仅供参考'),
+      Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          TextButton(
+            onPressed: deleting ? null : closeConversation,
+            child: const Text('返回列表'),
+          ),
+          TextButton(
+            onPressed: deleting || messages == null
+                ? null
+                : () => removeConversation(entry),
+            child: Text(
+              '删除会话',
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ),
+        ],
+      ),
+      Text(historyStamp(entry['started_at'])),
+      if (messageError != null) Text(messageError!),
+      if (deleting || messages == null && messageError == null)
+        const LinearProgressIndicator(),
+      if (messages == null && messageError != null)
+        TextButton(
+          onPressed: () => readConversation(entry),
+          child: const Text('重试读取'),
+        ),
+      if (messages?.isEmpty == true) const Text('这条会话暂无文字内容'),
+      for (final item in messages ?? <Json>[])
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  "${const {'user': '用户', 'assistant': 'AI 助手（AI生成）', 'system': '系统', 'tool': '工具'}[item['role']] ?? '消息'} · ${historyStamp(item['time'])}",
+                  style: Theme.of(context).textTheme.labelMedium,
+                ),
+                const SizedBox(height: 8),
+                SelectableText("${item['content'] ?? ''}"),
+              ],
+            ),
+          ),
+        ),
+    ],
+  );
   Future<void> showEntry(Json entry) async {
     if (busy) return;
     setState(() {
@@ -139,16 +264,14 @@ class _ActivityState extends ConsumerState<ActivityPage> {
       error = null;
     });
     try {
-      final result = widget.history
-          ? await api.messages(widget.device!, entry)
-          : await api.read('$recordsPath/${segment(entry['public_id'])}');
-      if (!mounted) return;
-      final task = widget.history ? null : object(result['task']);
-      final content = rows(
-        widget.history ? result['items'] : task?['results'] ?? [],
+      final result = await api.read(
+        '$recordsPath/${segment(entry['public_id'])}',
       );
+      if (!mounted) return;
+      final task = object(result['task']);
+      final content = rows(task['results'] ?? []);
       setState(() => busy = false);
-      final deleted = await showModalBottomSheet<bool>(
+      await showModalBottomSheet<void>(
         context: context,
         isScrollControlled: true,
         useSafeArea: true,
@@ -160,113 +283,73 @@ class _ActivityState extends ConsumerState<ActivityPage> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 ListTile(
-                  title: Text(widget.history ? '对话详情' : '识别详情'),
+                  title: const Text('识别详情'),
                   trailing: const CloseButton(),
                 ),
                 const Text('内容由 AI 生成，请注意核实。'),
-                if (task?['question'] case final String question)
+                if (task['question'] case final String question)
                   SelectableText('提问 · $question'),
-                if (!widget.history)
-                  RecognitionMedia(
-                    path: '$recordsPath/${segment(entry['public_id'])}',
-                    detail: result,
-                    transcript:
-                        switch (content.firstOrNull?['asr']) {
-                          {'status': 'succeeded'} => true,
-                          _ => false,
-                        }
-                        ? (seek) => _Transcript(
-                            seek: seek,
-                            path:
-                                '$recordsPath/${segment(entry['public_id'])}/segments',
-                          )
-                        : null,
-                  ),
+                RecognitionMedia(
+                  path: '$recordsPath/${segment(entry['public_id'])}',
+                  detail: result,
+                  transcript:
+                      switch (content.firstOrNull?['asr']) {
+                        {'status': 'succeeded'} => true,
+                        _ => false,
+                      }
+                      ? (seek) => _Transcript(
+                          seek: seek,
+                          path:
+                              '$recordsPath/${segment(entry['public_id'])}/segments',
+                        )
+                      : null,
+                ),
                 if (content.isEmpty) const Text('暂无内容'),
                 for (final item in content) ...[
                   const Divider(),
-                  if (widget.history) ...[
-                    Text(
-                      '${item['role'] == 'user' ? '用户' : '助手（AI生成）'} · ${item['time'] ?? ''}',
-                    ),
-                    SelectableText('${item['content'] ?? ''}'),
-                  ] else ...[
-                    Text(
-                      '${item['name'] ?? item['scheme_id'] ?? ''} · ${status(item['overall_status'] ?? item['status'])}',
-                    ),
-                    if (item['result'] case {'labels': final List labels})
-                      Text(labels.whereType<String>().join(' · ')),
-                    if (item['result'] case {'alarm': true}) const Text('异常告警'),
-                    if (item['summary_stage'] case {
-                      'status': 'failed' || 'queued' || 'processing',
+                  Text(
+                    '${item['name'] ?? item['scheme_id'] ?? ''} · ${status(item['overall_status'] ?? item['status'])}',
+                  ),
+                  if (item['result'] case {'labels': final List labels})
+                    Text(labels.whereType<String>().join(' · ')),
+                  if (item['result'] case {'alarm': true}) const Text('异常告警'),
+                  if (item['summary_stage'] case {
+                    'status': 'failed' || 'queued' || 'processing',
+                  })
+                    Text(switch ((item['summary_stage'] as Map)['status']) {
+                      'queued' => '总结排队中，请稍后刷新。',
+                      'processing' => '总结生成中，请稍后刷新。',
+                      _ => '总结生成失败，仍可查看完整原始文字。',
                     })
-                      Text(switch ((item['summary_stage'] as Map)['status']) {
-                        'queued' => '总结排队中，请稍后刷新。',
-                        'processing' => '总结生成中，请稍后刷新。',
-                        _ => '总结生成失败，仍可查看完整原始文字。',
-                      })
-                    else if (item['summary_stage'] case {
-                      'structured_result': final Map data,
-                      'output_schema': final Map schema,
-                    })
-                      _ResultText(
-                        label: '复制总结',
-                        content: _Brief(schema, data),
-                        value: summaryText(schema, data),
-                      ),
-                    if (item['result'] case final Map value)
-                      _ResultText(
-                        label: '复制结果',
-                        value: [
-                          if (value['summary'] case final String summary)
-                            summary,
-                          if (value['details'] case final Map details)
-                            for (final e in details.entries)
-                              '${e.key} · ${readable(e.value)}',
-                          if (value['speech_text'] case final String speech)
-                            '设备播报 · $speech',
-                          if (value['alarm'] case {
-                            'reason': final String reason,
-                          })
-                            '异常告警 · $reason',
-                        ].join('\n'),
-                      ),
-                  ],
+                  else if (item['summary_stage'] case {
+                    'structured_result': final Map data,
+                    'output_schema': final Map schema,
+                  })
+                    _ResultText(
+                      label: '复制总结',
+                      content: _Brief(schema, data),
+                      value: summaryText(schema, data),
+                    ),
+                  if (item['result'] case final Map value)
+                    _ResultText(
+                      label: '复制结果',
+                      value: [
+                        if (value['summary'] case final String summary) summary,
+                        if (value['details'] case final Map details)
+                          for (final e in details.entries)
+                            '${e.key} · ${readable(e.value)}',
+                        if (value['speech_text'] case final String speech)
+                          '设备播报 · $speech',
+                        if (value['alarm'] case {'reason': final String reason})
+                          '异常告警 · $reason',
+                      ].join('\n'),
+                    ),
                 ],
-                if (widget.history)
-                  TextButton(
-                    onPressed: () async {
-                      if (await showAppConfirmDialog(
-                            context,
-                            title: '删除会话',
-                            confirmLabel: '删除',
-                            message: '删除后无法恢复，确定删除这条记录？',
-                            destructive: true,
-                          ) &&
-                          context.mounted) {
-                        Navigator.pop(context, true);
-                      }
-                    },
-                    child: const Text('删除会话'),
-                  ),
-                if (widget.history)
-                  TextButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: const Text('返回列表'),
-                  ),
               ],
             ),
           ),
         ),
       );
-      if (deleted == true && mounted) {
-        setState(() => busy = true);
-        await api.deleteConversation(widget.device!, entry);
-        if (!mounted) return;
-        items.remove(entry);
-        busy = false;
-        await load(target: items.isEmpty && page > 1 ? page - 1 : page);
-      }
     } catch (e) {
       error = operationFailure(e);
     } finally {
@@ -285,186 +368,215 @@ class _ActivityState extends ConsumerState<ActivityPage> {
       }[value] ??
       '状态未知';
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: Text(
-        widget.history
-            ? 'AI 对话记录'
-            : widget.device == null
-            ? '全部 AI 识别记录'
-            : '识别记录',
-      ),
-      actions: [
-        IconButton(
-          onPressed: busy ? null : load,
-          tooltip: '刷新',
-          icon: const Icon(Icons.refresh),
-        ),
-      ],
-    ),
-    body: ListView(
-      padding: const EdgeInsets.all(14),
-      children: [
-        Text(
+  Widget build(BuildContext context) => PopScope(
+    canPop: conversation == null,
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop && conversation != null) closeConversation();
+    },
+    child: Scaffold(
+      appBar: AppBar(
+        title: Text(
           widget.history
-              ? '本页 AI 助手回复内容由人工智能（AI）生成，仅供参考'
-              : '以下识别摘要与分析结果由人工智能（AI）生成，仅供参考',
+              ? 'AI 对话记录'
+              : widget.device == null
+              ? '全部 AI 识别记录'
+              : '识别记录',
         ),
-        if (!widget.history) ...[
-          Wrap(
-            spacing: 6,
-            children: [
-              for (final tab in [
-                ('', '全部'),
-                ('audio_asr_llm', '会议纪要'),
-                ('image_batch_llm', '识图'),
-                ('audio_direct', '声音检测'),
-              ])
-                ChoiceChip(
-                  showCheckmark: false,
-                  label: Text(tab.$2),
-                  selected: pipeline == tab.$1,
-                  onSelected: busy
-                      ? null
-                      : (_) => change(() {
-                          pipeline = tab.$1;
-                          duration = 0;
-                        }),
-                ),
-              TextButton.icon(
-                onPressed: () => setState(() => expanded = !expanded),
-                icon: const Icon(Icons.tune),
-                label: Text(expanded ? '收起' : '筛选'),
-              ),
-            ],
-          ),
-          if (expanded) ...[
-            DropdownButton<String>(
-              value: device,
-              isExpanded: true,
-              items: [
-                const DropdownMenuItem(value: '', child: Text('全部设备')),
-                for (final id in {
-                  if (device.isNotEmpty) device,
-                  for (final d
-                      in ref.watch(deviceListControllerProvider).devices ?? [])
-                    d.deviceId,
-                })
-                  if (id.isNotEmpty)
-                    DropdownMenuItem(value: id, child: Text(id)),
-              ],
-              onChanged: busy ? null : (s) => change(() => device = s!),
-            ),
-            DropdownButton<String>(
-              value: filter,
-              isExpanded: true,
-              items: [
-                const DropdownMenuItem(value: '', child: Text('全部状态')),
-                for (final code in [
-                  'queued',
-                  'processing',
-                  'succeeded',
-                  'partial_failed',
-                  'failed',
-                  'cancelled',
-                  'unknown',
-                ])
-                  DropdownMenuItem(value: code, child: Text(status(code))),
-              ],
-              onChanged: busy
-                  ? null
-                  : (value) {
-                      if (value == null || value == filter) return;
-                      change(() => filter = value);
-                    },
-            ),
-            if (pipeline == 'audio_asr_llm')
-              DropdownButton<int>(
-                value: duration,
-                isExpanded: true,
-                items: [
-                  for (final pair in [
-                    '全部时长',
-                    '不足 1 分钟',
-                    '1 至 5 分钟',
-                    '5 至 30 分钟',
-                    '30 分钟以上',
-                  ].indexed)
-                    DropdownMenuItem(value: pair.$1, child: Text(pair.$2)),
-                ],
-                onChanged: busy ? null : (v) => change(() => duration = v!),
-              ),
-            Wrap(
-              children: [
-                for (final from in [true, false])
-                  TextButton(
-                    onPressed: busy ? null : () => pick(from),
-                    child: Text(
-                      (from ? start : end)?.toString().split(' ').first ??
-                          (from ? '开始日期' : '结束日期'),
-                    ),
-                  ),
-                TextButton(
-                  onPressed: busy
-                      ? null
-                      : () => change(() {
-                          filter = device = '';
-                          start = end = null;
-                          duration = 0;
-                        }),
-                  child: const Text('清空筛选'),
-                ),
-              ],
-            ),
-          ],
-        ],
-        if (error != null)
-          ListTile(
-            title: Text(error!),
-            trailing: TextButton(
+        actions: [
+          if (conversation == null)
+            IconButton(
               onPressed: busy ? null : load,
-              child: const Text('重试'),
+              tooltip: '刷新',
+              icon: const Icon(Icons.refresh),
             ),
-          ),
-        if (!busy && error == null && items.isEmpty)
-          Center(child: Text(widget.history ? '暂无对话记录' : '暂无识别记录')),
-        for (final row in items)
-          Card(
-            child: ListTile(
-              onTap: busy ? null : () => showEntry(row),
-              title: Text(
-                widget.history
-                    ? '${row['started_at'] ?? '时间未知'}'
-                    : '${row['device_id']} · ${status(row['status'])}',
-              ),
-              subtitle: widget.history ? null : _RecordPreview(row),
-              trailing: const Icon(Icons.chevron_right),
-            ),
-          ),
-        if (busy)
-          const LinearProgressIndicator()
-        else if (widget.history && (more || page > 1))
-          Wrap(
-            alignment: WrapAlignment.center,
-            crossAxisAlignment: WrapCrossAlignment.center,
+        ],
+      ),
+      body: IndexedStack(
+        index: conversation == null ? 0 : 1,
+        children: [
+          ListView(
+            key: const ValueKey('activity-list'),
+            padding: const EdgeInsets.all(14),
             children: [
-              TextButton(
-                onPressed: page > 1 ? () => load(target: page - 1) : null,
-                child: const Text('上一页'),
+              Text(
+                widget.history
+                    ? '本页 AI 助手回复内容由人工智能（AI）生成，仅供参考'
+                    : '以下识别摘要与分析结果由人工智能（AI）生成，仅供参考',
               ),
-              Text('第 $page 页'),
-              TextButton(
-                onPressed: more ? () => load(next: true) : null,
-                child: const Text('下一页'),
-              ),
+              if (!widget.history) ...[
+                Wrap(
+                  spacing: 6,
+                  children: [
+                    for (final tab in [
+                      ('', '全部'),
+                      ('audio_asr_llm', '会议纪要'),
+                      ('image_batch_llm', '识图'),
+                      ('audio_direct', '声音检测'),
+                    ])
+                      ChoiceChip(
+                        showCheckmark: false,
+                        label: Text(tab.$2),
+                        selected: pipeline == tab.$1,
+                        onSelected: busy
+                            ? null
+                            : (_) => change(() {
+                                pipeline = tab.$1;
+                                duration = 0;
+                              }),
+                      ),
+                    TextButton.icon(
+                      onPressed: () => setState(() => expanded = !expanded),
+                      icon: const Icon(Icons.tune),
+                      label: Text(expanded ? '收起' : '筛选'),
+                    ),
+                  ],
+                ),
+                if (expanded) ...[
+                  DropdownButton<String>(
+                    value: device,
+                    isExpanded: true,
+                    items: [
+                      const DropdownMenuItem(value: '', child: Text('全部设备')),
+                      for (final id in {
+                        if (device.isNotEmpty) device,
+                        for (final d
+                            in ref
+                                    .watch(deviceListControllerProvider)
+                                    .devices ??
+                                [])
+                          d.deviceId,
+                      })
+                        if (id.isNotEmpty)
+                          DropdownMenuItem(value: id, child: Text(id)),
+                    ],
+                    onChanged: busy ? null : (s) => change(() => device = s!),
+                  ),
+                  DropdownButton<String>(
+                    value: filter,
+                    isExpanded: true,
+                    items: [
+                      const DropdownMenuItem(value: '', child: Text('全部状态')),
+                      for (final code in [
+                        'queued',
+                        'processing',
+                        'succeeded',
+                        'partial_failed',
+                        'failed',
+                        'cancelled',
+                        'unknown',
+                      ])
+                        DropdownMenuItem(
+                          value: code,
+                          child: Text(status(code)),
+                        ),
+                    ],
+                    onChanged: busy
+                        ? null
+                        : (value) {
+                            if (value == null || value == filter) return;
+                            change(() => filter = value);
+                          },
+                  ),
+                  if (pipeline == 'audio_asr_llm')
+                    DropdownButton<int>(
+                      value: duration,
+                      isExpanded: true,
+                      items: [
+                        for (final pair in [
+                          '全部时长',
+                          '不足 1 分钟',
+                          '1 至 5 分钟',
+                          '5 至 30 分钟',
+                          '30 分钟以上',
+                        ].indexed)
+                          DropdownMenuItem(
+                            value: pair.$1,
+                            child: Text(pair.$2),
+                          ),
+                      ],
+                      onChanged: busy
+                          ? null
+                          : (v) => change(() => duration = v!),
+                    ),
+                  Wrap(
+                    children: [
+                      for (final from in [true, false])
+                        TextButton(
+                          onPressed: busy ? null : () => pick(from),
+                          child: Text(
+                            (from ? start : end)?.toString().split(' ').first ??
+                                (from ? '开始日期' : '结束日期'),
+                          ),
+                        ),
+                      TextButton(
+                        onPressed: busy
+                            ? null
+                            : () => change(() {
+                                filter = device = '';
+                                start = end = null;
+                                duration = 0;
+                              }),
+                        child: const Text('清空筛选'),
+                      ),
+                    ],
+                  ),
+                ],
+              ],
+              if (error != null)
+                ListTile(
+                  title: Text(error!),
+                  trailing: TextButton(
+                    onPressed: busy ? null : load,
+                    child: const Text('重试'),
+                  ),
+                ),
+              if (!busy && error == null && items.isEmpty)
+                Center(child: Text(widget.history ? '暂无 AI 对话记录' : '暂无识别记录')),
+              for (final row in items)
+                Card(
+                  child: ListTile(
+                    onTap: busy
+                        ? null
+                        : widget.history
+                        ? () => readConversation(row)
+                        : () => showEntry(row),
+                    title: Text(
+                      widget.history
+                          ? historyStamp(row['started_at'])
+                          : '${row['device_id']} · ${status(row['status'])}',
+                    ),
+                    subtitle: widget.history ? null : _RecordPreview(row),
+                    trailing: const Icon(Icons.chevron_right),
+                  ),
+                ),
+              if (busy)
+                const LinearProgressIndicator()
+              else if (widget.history && (more || page > 1))
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    TextButton(
+                      onPressed: page > 1 ? () => load(target: page - 1) : null,
+                      child: const Text('上一页'),
+                    ),
+                    Text('第 $page 页'),
+                    TextButton(
+                      onPressed: more ? () => load(next: true) : null,
+                      child: const Text('下一页'),
+                    ),
+                  ],
+                )
+              else if (more)
+                TextButton(
+                  onPressed: () => load(next: true),
+                  child: const Text('加载更多'),
+                ),
             ],
-          )
-        else if (more)
-          TextButton(
-            onPressed: () => load(next: true),
-            child: const Text('加载更多'),
           ),
-      ],
+          if (conversation case final Json entry) detail(entry),
+        ],
+      ),
     ),
   );
 }
@@ -514,9 +626,12 @@ class _RecordPreview extends StatelessWidget {
         ),
         Text(
           [
-            if (row['duration_ms'] case final int ms)
-              Duration(milliseconds: ms).toString().split('.').first,
-            row['created_at'] ?? '',
+            if (row['pipeline'] == 'image_batch_llm') ...[
+              if (recordBytes(row['file_bytes']).isNotEmpty)
+                recordBytes(row['file_bytes']),
+            ] else if (row['duration_ms'] case final int ms when ms > 0)
+              recordClock(ms),
+            recordStamp(row['created_at']),
           ].join(' · '),
         ),
       ],
@@ -895,8 +1010,7 @@ class _TranscriptState extends ConsumerState<_Transcript> {
           subtitle: Text(
             [
               if (entry['speaker_id'] != null) '说话人 ${entry['speaker_id']}',
-              if (entry['start_ms'] case final int ms)
-                Duration(milliseconds: ms).toString().split('.').first,
+              if (entry['start_ms'] case final int ms) recordClock(ms),
             ].join(' · '),
           ),
         ),
