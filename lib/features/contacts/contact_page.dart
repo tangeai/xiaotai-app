@@ -42,18 +42,6 @@ class _ContactPageState extends ConsumerState<ContactPage> {
     return Scaffold(
       appBar: AppBar(
         actions: <Widget>[
-          if (!state.guest)
-            OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size(0, 40),
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-              ),
-              onPressed: state.owner && !state.isMutating
-                  ? () => _showAddContactSheet(controller)
-                  : null,
-              icon: const Icon(Icons.person_add_alt_1_outlined, size: 18),
-              label: const Text('添加'),
-            ),
           IconButton(
             tooltip: '刷新联系人',
             onPressed: state.isRefreshing ? null : controller.refresh,
@@ -194,19 +182,6 @@ class _ContactPageState extends ConsumerState<ContactPage> {
           '${c.remark} ${c.deviceId}'.toLowerCase().contains(_query);
     }).toList();
     return <Widget>[
-      SliverPadding(
-        padding: const EdgeInsets.fromLTRB(16, 28, 16, 10),
-        sliver: SliverToBoxAdapter(
-          child: AppSectionHeader(
-            title: '联系人',
-            count: contacts?.length,
-            description: '同账号设备会自动关联，跨账号联系人需要审批',
-            titleStyle: Theme.of(
-              context,
-            ).textTheme.titleMedium?.copyWith(fontSize: 14),
-          ),
-        ),
-      ),
       if (state.contacts?.isNotEmpty ?? false)
         SliverPadding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -237,6 +212,36 @@ class _ContactPageState extends ConsumerState<ContactPage> {
             ),
           ),
         ),
+      SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: AppSectionHeader(
+                  title: '联系人',
+                  count: contacts?.length,
+                  titleStyle: Theme.of(
+                    context,
+                  ).textTheme.titleMedium?.copyWith(fontSize: 14),
+                ),
+              ),
+              if (!state.guest)
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 40),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                  ),
+                  onPressed: state.owner && !state.isMutating
+                      ? () => _showAddContactSheet(controller)
+                      : null,
+                  icon: const Icon(Icons.person_add_alt_1_outlined, size: 18),
+                  label: const Text('添加'),
+                ),
+            ],
+          ),
+        ),
+      ),
       if (contacts == null && state.isLoadingContacts)
         const SliverToBoxAdapter(child: _SectionLoading())
       else if (state.contactsError case final message?)
@@ -538,7 +543,7 @@ class _PendingContactCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AppSurface(
-      padding: const EdgeInsets.fromLTRB(16, 14, 10, 14),
+      padding: const EdgeInsets.fromLTRB(10, 6, 8, 6),
       child: Row(
         children: <Widget>[
           const Icon(Icons.mark_email_unread_outlined, color: AppColors.muted),
@@ -636,7 +641,7 @@ class _ContactCard extends StatelessWidget {
                       Expanded(
                         child: Row(
                           children: <Widget>[
-                            Flexible(
+                            Expanded(
                               child: Text(
                                 displayName,
                                 maxLines: 1,
@@ -645,6 +650,13 @@ class _ContactCard extends StatelessWidget {
                                     ?.copyWith(color: AppColors.muted),
                               ),
                             ),
+                            if (contact.isManual)
+                              const _ContactBadge(
+                                label: '手动添加',
+                                color: AppColors.muted,
+                                background: AppColors.surfaceMuted,
+                                border: AppColors.line,
+                              ),
                             if (contact.isAuto)
                               const _ContactBadge(
                                 label: '同账号',

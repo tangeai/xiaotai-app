@@ -70,6 +70,22 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    final previousSize = tester.view.physicalSize;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    for (final width in [320.0, 390.0, 430.0]) {
+      tester.view.physicalSize = Size(width, 844);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(
+        tester.getTopLeft(find.text('添加')).dy,
+        greaterThan(tester.getTopLeft(find.text('全部')).dy),
+      );
+    }
+    tester.view.physicalSize = previousSize;
+    tester.platformDispatcher.clearTextScaleFactorTestValue();
+    await tester.pumpAndSettle();
     expect(find.text('设备联系人'), findsOneWidget);
     expect(find.text('添加'), findsOneWidget);
     expect(find.text('待审批'), findsOneWidget);

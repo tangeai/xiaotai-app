@@ -61,7 +61,8 @@ class _GroupTalkPageState extends ConsumerState<GroupTalkPage> {
     required String hintText,
   }) {
     return InputDecoration(
-      labelText: labelText,
+      label: Text(labelText, softWrap: true),
+      floatingLabelBehavior: FloatingLabelBehavior.always,
       hintText: hintText,
       labelStyle: Theme.of(context).textTheme.bodyMedium?.copyWith(
         color: AppColors.muted,
@@ -371,44 +372,51 @@ class _GroupTalkPageState extends ConsumerState<GroupTalkPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                children: [
-                  for (final join in [false, true])
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 3),
-                        child: TextButton(
-                          key: Key(join ? 'room-join-tab' : 'room-create-tab'),
-                          style: TextButton.styleFrom(
-                            disabledBackgroundColor: _join == join
-                                ? AppColors.primary
-                                : null,
-                            backgroundColor: _join == join
-                                ? AppColors.primary
-                                : AppColors.primarySoft,
-                            foregroundColor: _join == join
-                                ? Colors.white
-                                : AppColors.ink,
-                          ),
-                          onPressed: state.isSubmitting || _join == join
-                              ? null
-                              : () => setState(() {
-                                  _join = join;
-                                  _createPasswordController.clear();
-                                  _joinPasswordController.clear();
-                                }),
-                          child: Text(
-                            join ? '加入房间' : '创建房间',
-                            style: TextStyle(
-                              color: _join == join
+              Container(
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceMuted,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  children: [
+                    for (final join in [false, true])
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 3),
+                          child: TextButton(
+                            key: Key(
+                              join ? 'room-join-tab' : 'room-create-tab',
+                            ),
+                            style: TextButton.styleFrom(
+                              disabledBackgroundColor: _join == join
                                   ? Colors.white
-                                  : AppColors.ink,
+                                  : null,
+                              backgroundColor: _join == join
+                                  ? Colors.white
+                                  : Colors.transparent,
+                              foregroundColor: AppColors.ink,
+                            ),
+                            onPressed: state.isSubmitting || _join == join
+                                ? null
+                                : () => setState(() {
+                                    _join = join;
+                                    _createPasswordController.clear();
+                                    _joinPasswordController.clear();
+                                  }),
+                            child: Text(
+                              join ? '加入房间' : '创建房间',
+                              style: TextStyle(
+                                color: _join == join
+                                    ? AppColors.primary
+                                    : AppColors.ink,
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
               const SizedBox(height: 14),
               if (!_join) ...[
@@ -450,7 +458,7 @@ class _GroupTalkPageState extends ConsumerState<GroupTalkPage> {
                     ],
                     decoration: _inputDecoration(
                       context,
-                      labelText: '房间密码',
+                      labelText: '4 位密码',
                       hintText: '输入 4 位数字',
                     ),
                   ),
@@ -513,11 +521,11 @@ class _GroupTalkPageState extends ConsumerState<GroupTalkPage> {
                   ),
                 ),
               ],
-              const SizedBox(height: 12),
-              const Text('加入后设备默认收听，按住设备上的说话键发言。'),
             ],
           ),
         ),
+        const SizedBox(height: 12),
+        const Text('加入后设备默认收听，按住设备上的说话键发言。'),
       ],
     );
   }

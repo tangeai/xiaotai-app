@@ -998,14 +998,48 @@ void main() {
     expect(find.byTooltip('扫描设备 ID'), findsOneWidget);
     await tester.tap(find.text('使用绑定码'));
     await tester.pump();
-    expect(find.widgetWithText(TextField, '设备绑定码（6 位数字）'), findsOneWidget);
-
-    await tester.enterText(
-      find.widgetWithText(TextField, '设备绑定码（6 位数字）'),
-      '123456',
-    );
+    expect(find.byKey(const Key('bind-code')), findsOneWidget);
+    expect(find.text('给已安装小钛固件的设备通电。'), findsNothing);
+    expect(find.byKey(const Key('bind-digit-5')), findsOneWidget);
+    await tester.tap(find.text('如何获取绑定码？'));
+    await tester.pumpAndSettle();
+    expect(find.text('给已安装小钛固件的设备通电。'), findsOneWidget);
+    await tester.tap(find.text('如何获取绑定码？'));
+    await tester.pumpAndSettle();
+    final input = find.byKey(const Key('bind-code'));
+    expect(find.bySemanticsLabel('设备绑定码（6 位数字）'), findsOneWidget);
+    final before = tester.view.physicalSize;
+    final ratio = tester.view.devicePixelRatio;
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    for (final width in [320.0, 390.0, 430.0]) {
+      tester.view.physicalSize = Size(width, 844);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(
+        tester.getRect(find.byKey(const Key('bind-digit-5'))).right,
+        lessThan(width),
+      );
+    }
+    tester.platformDispatcher.clearTextScaleFactorTestValue();
+    tester.view.devicePixelRatio = ratio;
+    tester.view.physicalSize = before;
+    await tester.pumpAndSettle();
+    await tester.enterText(input, '1 23-45x678');
     await tester.pump();
-    await tester.tap(find.widgetWithText(FilledButton, '添加设备'));
+    expect(tester.widget<TextField>(input).controller!.text, '123456');
+    await tester.enterText(input, '12345');
+    await tester.pump();
+    expect(
+      tester
+          .widget<FilledButton>(find.widgetWithText(FilledButton, '绑定设备'))
+          .onPressed,
+      isNull,
+    );
+
+    await tester.enterText(find.byKey(const Key('bind-code')), '123456');
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, '绑定设备'));
     await tester.pumpAndSettle();
 
     expect(find.text('绑定成功'), findsOneWidget);
