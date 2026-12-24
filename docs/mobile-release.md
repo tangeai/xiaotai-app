@@ -25,3 +25,31 @@
 2. 在 Mobile packages 的运行摘要核对提交 SHA 和各文件的 SHA-256。解压下载的 Actions 归档后，在对应目录执行 `shasum -a 256 -c SHA256SUMS`，并与摘要比对。SOURCE.txt 记录构建提交。
 3. 确认两端产物均标注 signed，记录安装、升级、登录和关键功能的真机验证结果，列明未测范围。任一端仅有测试包时，不得将其列为正式产物。
 4. 如后续人工发布，沿用标签作为版本标题，按[发布说明模板](../.github/release_notes_template.md)记录变动、兼容性、渠道和校验值。源码压缩包无法直接安装。AAB 与 App Store IPA 应通过对应分发渠道处理，勿直接作为用户安装包。
+
+## 自动分发 Android 至蒲公英
+
+目标是 [XiaoTai.Chat](https://www.pgyer.com/xiaotaichat) Android 主应用，包名为 `com.tangeai.thingconnect`。`xiaotaichat` 是应用短链接，不作为渠道传入。不会创建 GitHub Release、提交商店或向蒲公英发送 AAB、iOS、调试包或未签名包。
+
+- 推送已合入 main 且匹配 pubspec.yaml 的受保护标签 `vX.Y.Z` 或 `vX.Y.Z+N` 时，自动申请签名并分发。构建号 N 必须大于蒲公英当前 Android 构建号。
+- 手动运行 Mobile packages 时选择 main 或上述标签，同时勾选 `sign` 和 `publish_pgyer` 才分发。只勾选 sign 仅打包。可在 `release_notes` 填写公开更新说明，留空或从标签触发时使用应用名、平台和版本号。
+- 分发在打包矩阵结束后运行，iOS 失败不阻止已签名 Android 分发。普通构建和 PR 不分发。申请分发却缺少签名时，已有测试产物仍可下载，分发任务会明确失败。
+
+### 首次启用
+
+先配置上文的 mobile-signing。到 Settings → Environments → New environment 创建 **pgyer-production**，仅允许 main 分支和受保护的 v* 标签，配置必需审核人并禁止自行批准。确认两个环境的保护规则生效后，再分别添加 Environment secrets。不要在 Repository secrets 或组织级别放置同名密钥。首次上线前由应用管理员核对现网包名、签名证书和安装权限，避免覆盖安装失败或放宽访问。
+
+| pgyer-production 环境 Secret | 用途 |
+| --- | --- |
+| PGYER_API_KEY | 有权访问目标应用的蒲公英 API Key |
+| PGYER_APP_KEY | 目标 Android 应用的 App Key，不能填短链接或某次构建的 Build Key |
+| ANDROID_CERT_SHA256 | 经管理员确认的正式 APK 签名证书 SHA-256 指纹，允许冒号分隔 |
+| PGYER_INSTALL_TYPE | 与现网一致的安装方式，1 公开、2 密码、3 邀请。无默认值 |
+| PGYER_INSTALL_PASSWORD | 仅方式 2 必填，沿用现网安装密码，其他方式请移除此项 |
+
+蒲公英详情接口未保证返回安装方式。管理员须在后台确认并同步安装方式和密码，接口返回方式时流程会检查是否一致。流程不设置下载有效期，不更改渠道。保护规则如要求审批，标签触发后须经指定人员批准才能继续。
+
+### 核验与失败处理
+
+分发只下载本次运行对应的 Android signed 归档，检查提交、摘要、正式签名证书、调试标志、包名及版本。通过 [应用查询接口](https://www.pgyer.com/doc/view/api_app) 比对 App Key 和短链接指向的版本，再按[快速上传流程](https://www.pgyer.com/doc/view/api_upload)获取凭证并单次上传。只对处理中状态每 5 秒查询，最多约 3 分钟。发布结果和短链接均匹配后，运行摘要才显示下载链接。
+
+分发串行执行，旧构建号和重复构建号会被拒绝。遇到超时、网络错误或短链接尚未刷新，请先到后台核对版本列表和实际下载页。确认未发布后再决定是否重新运行，勿盲目重传。离线验证命令为 `python3 -B .github/test_pgyer.py`。
