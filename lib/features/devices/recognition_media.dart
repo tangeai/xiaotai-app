@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:thingconnect/core/network/api_client.dart';
 import 'package:thingconnect/features/devices/device_services.dart';
+import 'package:thingconnect/features/devices/recognition_gallery.dart';
 
 bool mediaAvailable(Json item, DateTime now) {
   final expiry = item['expires_at'];
@@ -45,6 +46,15 @@ class _MediaState extends ConsumerState<RecognitionMedia>
   String? error;
   int? playing;
   int epoch = 0;
+  VoidCallback? checkPreview;
+  @override
+  void didUpdateWidget(RecognitionMedia oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      checkPreview?.call();
+    });
+  }
+
   @override
   void initState() {
     super.initState();
@@ -127,7 +137,11 @@ class _MediaState extends ConsumerState<RecognitionMedia>
     }
   }
 
-  Future<void> transfer({Json? item, bool preview = false}) async {
+  Future<void> transfer({
+    Json? item,
+    bool preview = false,
+    Future<void> Function(Uint8List)? thumbnail,
+  }) async {
     if (busy) return;
     setState(() {
       busy = true;
@@ -136,6 +150,24 @@ class _MediaState extends ConsumerState<RecognitionMedia>
     exporting = true;
     final pdf = item == null;
     final image = item?['media_type'] == 'image';
+    final record = widget.path;
+    bool authorized() {
+      if (!mounted || record != widget.path) return false;
+      if (!image) return true;
+      final caps = object(widget.detail['capabilities'] ?? {});
+      if (caps[preview ? 'view_media_enabled' : 'download_media_enabled'] !=
+          true) {
+        return false;
+      }
+      return rows(widget.detail['media'] ?? []).any(
+        (m) =>
+            m['role'] == 'source' &&
+            m['media_type'] == 'image' &&
+            m['media_id'] == item!['media_id'] &&
+            mediaAvailable(m, DateTime.now()),
+      );
+    }
+
     // Signed storage URLs must never pass through the account interceptor.
     final remote = Dio(
       BaseOptions(
@@ -144,11 +176,12 @@ class _MediaState extends ConsumerState<RecognitionMedia>
       ),
     );
     try {
+      if (!authorized()) throw const FormatException();
       final dio = pdf ? ref.read(dioProvider) : remote;
       final url = pdf
           ? '${widget.path}/export?format=pdf'
           : (await signed(item, preview ? 'inline' : 'attachment')).toString();
-      if (!mounted) return;
+      if (!authorized()) throw const FormatException();
       final result = await dio.get<ResponseBody>(
         url,
         cancelToken: cancel,
@@ -168,16 +201,24 @@ class _MediaState extends ConsumerState<RecognitionMedia>
       final bytes = BytesBuilder(copy: false);
       await for (final chunk in body.stream) {
         if (!mounted) return;
+        if (image && !authorized()) throw const FormatException();
         if (bytes.length + chunk.length > 64 * 1024 * 1024) {
           error = '文件超过 64 MB，暂不支持在 App 内打开';
           return;
         }
         bytes.add(chunk);
       }
-      if (!mounted || bytes.isEmpty) throw const FormatException();
+      if (!authorized() || bytes.isEmpty) throw const FormatException();
       if (preview) {
         final data = bytes.takeBytes();
-        await showDialog<void>(
+        await thumbnail?.call(data);
+        if (!mounted || !authorized()) throw const FormatException();
+        final imageProvider = ResizeImage(
+          MemoryImage(data),
+          width: 2048,
+          allowUpscaling: false,
+        );
+        final route = DialogRoute<void>(
           context: context,
           builder: (context) => Dialog.fullscreen(
             backgroundColor: Colors.black,
@@ -192,9 +233,8 @@ class _MediaState extends ConsumerState<RecognitionMedia>
                     child: InteractiveViewer(
                       maxScale: 6,
                       child: Center(
-                        child: Image.memory(
-                          data,
-                          cacheWidth: 2048,
+                        child: Image(
+                          image: imageProvider,
                           errorBuilder: (_, _, _) => const Text(
                             '原图加载失败，请重试',
                             style: TextStyle(color: Colors.white),
@@ -208,6 +248,24 @@ class _MediaState extends ConsumerState<RecognitionMedia>
             ),
           ),
         );
+        void closePreview() {
+          if (route.isActive) route.navigator?.removeRoute(route);
+        }
+
+        checkPreview = () {
+          if (!authorized()) closePreview();
+        };
+        final deadline = DateTime.tryParse('${item?['expires_at']}');
+        final expiry = deadline == null
+            ? null
+            : Timer(deadline.difference(DateTime.now()), closePreview);
+        try {
+          await Navigator.of(context).push(route);
+        } finally {
+          expiry?.cancel();
+          checkPreview = null;
+          await imageProvider.evict();
+        }
         return;
       }
       final ext = pdf
@@ -263,28 +321,16 @@ class _MediaState extends ConsumerState<RecognitionMedia>
       children: [
         if (source != null && !mediaAvailable(source, now))
           const Text('原声已过期或不可用'),
-        if (images.isNotEmpty && caps['view_media_enabled'] != true)
-          const Text('当前不可查看原图'),
-        for (final (index, image) in images.indexed)
-          if (!mediaAvailable(image, now))
-            Text('原图 ${index + 1} 已过期或不可用')
-          else
-            Wrap(
-              children: [
-                if (caps['view_media_enabled'] == true)
-                  TextButton(
-                    onPressed: busy
-                        ? null
-                        : () => transfer(item: image, preview: true),
-                    child: Text('查看原图 ${index + 1}'),
-                  ),
-                if (caps['download_media_enabled'] == true)
-                  TextButton(
-                    onPressed: busy ? null : () => transfer(item: image),
-                    child: Text('导出原图 ${index + 1}'),
-                  ),
-              ],
-            ),
+        if (images.isNotEmpty)
+          RecognitionGallery(
+            record: widget.path,
+            images: images,
+            canView: caps['view_media_enabled'] == true,
+            canDownload: caps['download_media_enabled'] == true,
+            busy: busy,
+            transfer: (item, {preview = false, thumbnail}) =>
+                transfer(item: item, preview: preview, thumbnail: thumbnail),
+          ),
         Wrap(
           children: [
             for (final m in media)

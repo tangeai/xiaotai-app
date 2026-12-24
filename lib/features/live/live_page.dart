@@ -166,13 +166,19 @@ class _LivePageState extends ConsumerState<LivePage>
                     ),
                   ),
                   _LiveControlPanel(state: state, controller: _controller),
-                  if (!horizontal && hardware != null) hardware,
+                  if (!horizontal && hardware != null)
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxHeight: MediaQuery.sizeOf(context).height * .46,
+                      ),
+                      child: SingleChildScrollView(child: hardware),
+                    ),
                 ],
               ),
             ),
             if (horizontal && hardware != null)
               SizedBox(
-                width: 196,
+                width: MediaQuery.sizeOf(context).width >= 700 ? 332 : 292,
                 child: SingleChildScrollView(child: hardware),
               ),
           ],

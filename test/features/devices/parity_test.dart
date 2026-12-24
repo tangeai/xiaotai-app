@@ -231,11 +231,70 @@ void main() {
         ),
       );
       await tester.pumpWidget(page(false));
-      expect(find.text('查看原图 1'), findsOneWidget);
-      expect(find.text('导出原图 1'), findsNothing);
+      expect(find.bySemanticsLabel('查看原图 1'), findsOneWidget);
+      expect(find.text('原图'), findsNothing);
       await tester.pumpWidget(page(true));
-      expect(find.text('查看原图 1'), findsNothing);
-      expect(find.text('导出原图 1'), findsOneWidget);
+      expect(find.bySemanticsLabel('查看原图 1'), findsNothing);
+      expect(find.text('原图'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'gallery signs only the selected media with the requested disposition',
+    (tester) async {
+      final calls = <RequestOptions>[];
+      final dio = Dio(BaseOptions(baseUrl: 'https://example.com'))
+        ..httpClientAdapter = StubHttpClientAdapter((request) {
+          calls.add(request);
+          return (statusCode: 403, body: {'code': 40300, 'msg': 'denied'});
+        });
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [apiClientProvider.overrideWithValue(ApiClient(dio))],
+          child: MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: RecognitionMedia(
+                  path: '/record',
+                  detail: {
+                    'capabilities': {
+                      'view_media_enabled': true,
+                      'download_media_enabled': true,
+                    },
+                    'media': [
+                      for (final n in [1, 2, 3])
+                        {
+                          'role': 'source',
+                          'media_type': 'image',
+                          'media_id': n,
+                          'seq': n,
+                          'available': true,
+                          if (n == 3) 'expires_at': '2000-01-01',
+                        },
+                    ],
+                    'task': {'pipeline': 'image_batch_llm'},
+                  },
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(calls, isEmpty);
+      await tester.tap(find.text('#3'));
+      await tester.pumpAndSettle();
+      expect(calls, isEmpty);
+      await tester.tap(find.text('#2'));
+      await tester.pumpAndSettle();
+      expect(calls.single.path, '/record/media/2/url');
+      expect(calls.single.queryParameters, {'disposition': 'inline'});
+      expect(find.textContaining('查看失败'), findsOneWidget);
+      await tester.tap(find.text('原图').first);
+      await tester.pumpAndSettle();
+      expect(calls.last.path, '/record/media/1/url');
+      expect(calls.last.queryParameters, {'disposition': 'attachment'});
+      expect(find.textContaining('导出失败'), findsOneWidget);
     },
   );
 }

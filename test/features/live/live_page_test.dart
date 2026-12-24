@@ -105,6 +105,18 @@ void main() {
     when(() => repository.getRtcToken('TIRZ00000001')).thenAnswer(
       (_) async => const RtcToken(
         controls: {
+          'dpad': {
+            'visible': true,
+            'field': 'dpad',
+            'mode': 'hold',
+            'values': {
+              'up': 'up',
+              'down': 'down',
+              'left': 'left',
+              'right': 'right',
+              'stop': 'stop',
+            },
+          },
           'keys': [
             {
               'slot': 'k1',
@@ -246,6 +258,18 @@ void main() {
     when(() => repository.getRtcToken('TIRZ00000001')).thenAnswer(
       (_) async => const RtcToken(
         controls: {
+          'dpad': {
+            'visible': true,
+            'field': 'dpad',
+            'mode': 'hold',
+            'values': {
+              'up': 'up',
+              'down': 'down',
+              'left': 'left',
+              'right': 'right',
+              'stop': 'stop',
+            },
+          },
           'keys': [
             {
               'slot': 'k1',
