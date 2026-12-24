@@ -100,6 +100,23 @@ void main() {
       expect(failures, contains('iOS plugin TiRTC constraint drift'));
     });
 
+    test('rejects stale checklist build and platform identifiers', () {
+      final fixture = _ReleaseFixture.create();
+      addTearDown(fixture.dispose);
+      const path = 'docs/release-checklist.md';
+      fixture.replace(path, '1.0.0+1', '1.0.0+0');
+      fixture.replace(path, 'chat.xiaotai.app', 'old.android.app');
+      fixture.replace(path, 'chat.xiaotai.app', 'old.ios.app');
+
+      final failures = fixture.check().failures.join('\n');
+      expect(failures, contains('Release checklist App 版本 drift'));
+      expect(
+        failures,
+        contains('Release checklist Android applicationId drift'),
+      );
+      expect(failures, contains('Release checklist iOS Bundle ID drift'));
+    });
+
     test('rejects stale current release facts', () {
       final fixture = _ReleaseFixture.create();
       addTearDown(fixture.dispose);
@@ -235,6 +252,9 @@ PODS:
       ..write('docs/release-checklist.md', '''
 | 项目 | 固定值 |
 |---|---|
+| App 版本 | `1.0.0+1` |
+| Android applicationId | `chat.xiaotai.app` |
+| iOS Bundle ID | `chat.xiaotai.app` |
 | TiRTC Flutter SDK | `2.5.0` |
 | TiRTC Android native SDK | `2.5.0` |
 | TiRTC iOS native SDK | `2.5.0` |
