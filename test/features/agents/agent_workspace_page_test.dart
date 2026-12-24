@@ -414,6 +414,9 @@ void main() {
       await tester.tap(
         find.byKey(const Key('agent-clear-missing-knowledge-action')),
       );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('清除'));
+      await tester.pumpAndSettle();
       await tester.ensureVisible(
         find.byKey(const Key('agent-missing-resource-missing-mcp')),
       );

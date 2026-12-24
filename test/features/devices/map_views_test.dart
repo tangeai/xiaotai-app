@@ -290,6 +290,14 @@ void main() {
       await tap('转写原文');
       expect(find.text('示例发言'), findsOneWidget);
       expect(find.byTooltip('从此处播放'), findsOneWidget);
+      await open(const RecognitionPage('DEMO', shared: true));
+      expect(find.text('AI 识图'), findsNothing);
+      expect(find.text('异常提醒'), findsNothing);
+      await tap('排序');
+      await tester.tap(find.byTooltip('下移一位').first);
+      await tester.pumpAndSettle();
+      await tap('保存设置');
+      expect((requests.last.data as Map)['schemes'].first['scheme_id'], 's2');
       expect(
         summaryText(
           {

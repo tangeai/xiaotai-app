@@ -379,37 +379,6 @@ class _AgentEditorPaneState extends ConsumerState<AgentEditorPane>
                             ),
                           ),
                         ),
-                        const SizedBox(height: AppSpacing.md),
-                        CheckboxListTile(
-                          title: const Text('AI 随机欢迎语'),
-                          value: draft.randomWelcome,
-                          onChanged: !draftControlsEnabled
-                              ? null
-                              : (v) => _updateDraft(
-                                  editorController,
-                                  (d) => d.copyWith(
-                                    randomWelcome: v,
-                                    welcomeText: v!
-                                        ? '请用温暖自然的语气向用户打招呼，控制在20字以内，每次尽量换一种表达。'
-                                        : '你好呀，今天过得怎么样？',
-                                  ),
-                                ),
-                        ),
-                        TextFormField(
-                          controller: _welcomeController,
-                          style: AgentFormTextStyles.input(context),
-                          readOnly: !draftControlsEnabled,
-                          decoration: InputDecoration(
-                            labelText: draft.randomWelcome
-                                ? 'AI 欢迎语提示词'
-                                : '开场白',
-                            errorText: editorState?.validationErrors['welcome'],
-                          ),
-                          onChanged: (value) => _updateDraft(
-                            editorController,
-                            (current) => current.copyWith(welcomeText: value),
-                          ),
-                        ),
                       ],
                     ),
                   ),
@@ -651,7 +620,7 @@ class _AgentEditorPaneState extends ConsumerState<AgentEditorPane>
                   ),
                 ] else ...[
                   AgentFormSection(
-                    title: '视频与知识库',
+                    title: '视频与欢迎语',
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: <Widget>[
@@ -665,255 +634,298 @@ class _AgentEditorPaneState extends ConsumerState<AgentEditorPane>
                                   (d) => d.copyWith(video: v),
                                 ),
                         ),
-                        DropdownButtonFormField<String>(
-                          key: ValueKey<String>(
-                            'knowledge-${draft.knowledgeIndexId}',
-                          ),
-                          isExpanded: true,
-                          initialValue: selectedKnowledgeId ?? '',
+                        const Text('允许 AI 理解设备上传的视频画面。未单独设置时沿用基础配置。'),
+                        const SizedBox(height: AppSpacing.md),
+                        TextFormField(
+                          controller: _welcomeController,
                           style: AgentFormTextStyles.input(context),
+                          readOnly: !draftControlsEnabled,
                           decoration: InputDecoration(
-                            labelText: '知识库',
-                            helperText: knowledgeHelperText,
+                            labelText: draft.randomWelcome
+                                ? 'AI 欢迎语提示词'
+                                : '开场白',
+                            errorText: editorState?.validationErrors['welcome'],
                           ),
-                          items: <DropdownMenuItem<String>>[
-                            const DropdownMenuItem(value: '', child: Text('无')),
-                            if (selectedKnowledgeId != null &&
-                                !selectedKnowledgeExists)
-                              DropdownMenuItem<String>(
-                                value: selectedKnowledgeId,
-                                child: Text(
-                                  !knowledgeCatalogConfirmed
-                                      ? '$selectedKnowledgeId（目录未确认，已保留）'
-                                      : '$selectedKnowledgeId（已失效，可清除）',
-                                ),
-                              ),
-                            ...(knowledgeIndexes ?? const []).map(
-                              (index) => DropdownMenuItem<String>(
-                                value: index.id,
-                                child: Text(index.name),
-                              ),
-                            ),
-                          ],
-                          onChanged:
-                              !draftControlsEnabled ||
-                                  !knowledgeCatalogConfirmed
+                          onChanged: (value) => _updateDraft(
+                            editorController,
+                            (current) => current.copyWith(welcomeText: value),
+                          ),
+                        ),
+                        CheckboxListTile(
+                          title: const Text('AI 随机欢迎语'),
+                          value: draft.randomWelcome,
+                          onChanged: !draftControlsEnabled
                               ? null
-                              : (value) async {
-                                  if (selectedKnowledgeId != null &&
-                                      selectedKnowledgeId != value &&
-                                      !await showAppConfirmDialog(
-                                        context,
-                                        title: '更改知识库关联',
-                                        message: '保存角色后原知识库将不再关联，文件会保留。',
-                                        confirmLabel: '继续',
-                                      )) {
-                                    return;
-                                  }
-                                  if (!mounted ||
-                                      editorController?.currentDraft != draft) {
-                                    return;
-                                  }
-                                  final latest = ref.read(catalogProvider);
-                                  final confirmed =
-                                      latest.knowledgeIndexes != null &&
-                                      !latest.isLoadingKnowledge &&
-                                      latest.knowledgeError == null;
-                                  final normalized = value?.trim() ?? '';
-                                  if (!confirmed ||
-                                      (normalized.isNotEmpty &&
-                                          latest.knowledgeIndexes!.every(
-                                            (index) => index.id != normalized,
-                                          ))) {
-                                    return;
-                                  }
-                                  _updateDraft(
-                                    editorController,
-                                    (current) => current.copyWith(
-                                      knowledgeIndexId: normalized.isEmpty
-                                          ? null
-                                          : normalized,
-                                    ),
-                                  );
-                                },
+                              : (v) => _updateDraft(
+                                  editorController,
+                                  (d) => d.copyWith(
+                                    randomWelcome: v,
+                                    welcomeText: v!
+                                        ? '请用温暖自然的语气向用户打招呼，控制在20字以内，每次尽量换一种表达。'
+                                        : '你好呀，今天过得怎么样？',
+                                  ),
+                                ),
                         ),
-                        if (selectedKnowledgeMissing)
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: TextButton.icon(
-                              key: const Key(
-                                'agent-clear-missing-knowledge-action',
-                              ),
-                              onPressed: draftControlsEnabled
-                                  ? () {
-                                      final latest = ref.read(catalogProvider);
-                                      final stillMissing =
-                                          latest.knowledgeIndexes != null &&
-                                          !latest.isLoadingKnowledge &&
-                                          latest.knowledgeError == null &&
-                                          latest.knowledgeIndexes!.every(
-                                            (index) =>
-                                                index.id != selectedKnowledgeId,
-                                          );
-                                      if (!stillMissing) return;
-                                      _updateDraft(
-                                        editorController,
-                                        (current) => current.copyWith(
-                                          knowledgeIndexId: null,
-                                        ),
-                                      );
-                                    }
-                                  : null,
-                              icon: const Icon(Icons.link_off_rounded),
-                              label: const Text('清除已失效知识库关联'),
-                            ),
-                          ),
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: TextButton.icon(
-                            key: const Key('agent-manage-knowledge-action'),
-                            onPressed: draftControlsEnabled
-                                ? () => _openKnowledge(editorController)
-                                : null,
-                            icon: const Icon(Icons.library_books_outlined),
-                            label: const Text('管理知识库和文件'),
-                          ),
-                        ),
+                        const Text('切换随机欢迎语会重置为默认内容。启用后，输入内容作为 AI 提示词。'),
                       ],
                     ),
                   ),
                   const SizedBox(height: AppSpacing.md),
-                  AgentFormSection(
-                    title: '工具',
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: <Widget>[
-                        Text(
-                          'MCP 工具',
-                          style: Theme.of(context).textTheme.bodyMedium
-                              ?.copyWith(color: AppColors.inkSoft),
+                  _Resources(
+                    label: '知识库',
+                    count: selectedKnowledgeId == null ? 0 : 1,
+                    children: [
+                      DropdownButtonFormField<String>(
+                        key: ValueKey<String>(
+                          'knowledge-${draft.knowledgeIndexId}',
                         ),
-                        const SizedBox(height: AppSpacing.xs),
-                        AgentMultiSelect(
-                          key: const Key('agent-mcp-tool-selector'),
-                          emptyLabel: catalog.isLoadingMcp
-                              ? '加载中…'
-                              : catalog.mcpError ?? '暂无可用 MCP 工具',
-                          options: {
-                            for (final tool in catalog.mcpTools ?? const [])
-                              tool.id: tool.name,
-                          },
-                          optionsLoaded:
-                              catalog.mcpTools != null &&
-                              !catalog.isLoadingMcp &&
-                              catalog.mcpError == null,
-                          selectedIds: draft.mcpToolIds.toSet(),
-                          canChange: (id, listed) {
-                            final latest = ref.read(catalogProvider);
-                            final confirmed =
-                                latest.mcpTools != null &&
-                                !latest.isLoadingMcp &&
-                                latest.mcpError == null;
-                            final isListed =
-                                latest.mcpTools?.any((tool) => tool.id == id) ??
-                                false;
-                            return confirmed && isListed == listed;
-                          },
-                          enabled: draftControlsEnabled,
-                          onChanged: (ids) => _updateDraft(
-                            editorController,
-                            (current) => current.copyWith(
-                              mcpToolIds: ids.toList(growable: false),
+                        isExpanded: true,
+                        initialValue: selectedKnowledgeId ?? '',
+                        style: AgentFormTextStyles.input(context),
+                        decoration: InputDecoration(
+                          labelText: '知识库',
+                          helperText: knowledgeHelperText,
+                        ),
+                        items: <DropdownMenuItem<String>>[
+                          const DropdownMenuItem(value: '', child: Text('无')),
+                          if (selectedKnowledgeId != null &&
+                              !selectedKnowledgeExists)
+                            DropdownMenuItem<String>(
+                              value: selectedKnowledgeId,
+                              child: Text(
+                                !knowledgeCatalogConfirmed
+                                    ? '$selectedKnowledgeId（目录未确认，已保留）'
+                                    : '$selectedKnowledgeId（已失效，可清除）',
+                              ),
+                            ),
+                          ...(knowledgeIndexes ?? const []).map(
+                            (index) => DropdownMenuItem<String>(
+                              value: index.id,
+                              child: Text(index.name),
                             ),
                           ),
-                        ),
+                        ],
+                        onChanged:
+                            !draftControlsEnabled || !knowledgeCatalogConfirmed
+                            ? null
+                            : (value) async {
+                                if (selectedKnowledgeId != null &&
+                                    selectedKnowledgeId != value &&
+                                    !await showAppConfirmDialog(
+                                      context,
+                                      title: '更改知识库关联',
+                                      message: '保存角色后原知识库将不再关联，文件会保留。',
+                                      confirmLabel: '继续',
+                                    )) {
+                                  return;
+                                }
+                                if (!mounted ||
+                                    editorController?.currentDraft != draft) {
+                                  return;
+                                }
+                                final latest = ref.read(catalogProvider);
+                                final confirmed =
+                                    latest.knowledgeIndexes != null &&
+                                    !latest.isLoadingKnowledge &&
+                                    latest.knowledgeError == null;
+                                final normalized = value?.trim() ?? '';
+                                if (!confirmed ||
+                                    (normalized.isNotEmpty &&
+                                        latest.knowledgeIndexes!.every(
+                                          (index) => index.id != normalized,
+                                        ))) {
+                                  return;
+                                }
+                                _updateDraft(
+                                  editorController,
+                                  (current) => current.copyWith(
+                                    knowledgeIndexId: normalized.isEmpty
+                                        ? null
+                                        : normalized,
+                                  ),
+                                );
+                              },
+                      ),
+                      if (selectedKnowledgeMissing)
                         Align(
                           alignment: Alignment.centerLeft,
                           child: TextButton.icon(
-                            key: const Key('agent-manage-mcp-action'),
-                            onPressed: draftControlsEnabled
-                                ? () async {
-                                    await editorController?.stopVoicePreview();
-                                    if (!context.mounted) {
-                                      return;
-                                    }
-                                    await context.push<void>(
-                                      AppRoutes.agentMcpPath(widget.deviceId),
-                                    );
-                                    if (mounted) {
-                                      await catalogController.refreshMcp();
-                                    }
-                                  }
-                                : null,
-                            icon: const Icon(Icons.extension_outlined),
-                            label: const Text('管理 MCP 工具'),
-                          ),
-                        ),
-                        Text(
-                          '设备插件',
-                          style: Theme.of(context).textTheme.bodyMedium
-                              ?.copyWith(color: AppColors.inkSoft),
-                        ),
-                        const SizedBox(height: AppSpacing.xs),
-                        AgentMultiSelect(
-                          key: const Key('agent-plugin-selector'),
-                          emptyLabel: catalog.isLoadingPlugins
-                              ? '加载中…'
-                              : catalog.pluginsError ?? '暂无可用设备插件',
-                          options: {
-                            for (final tool in catalog.plugins ?? const [])
-                              tool.id: tool.name,
-                          },
-                          optionsLoaded:
-                              catalog.plugins != null &&
-                              !catalog.isLoadingPlugins &&
-                              catalog.pluginsError == null,
-                          selectedIds: draft.devicePluginIds.toSet(),
-                          canChange: (id, listed) {
-                            final latest = ref.read(catalogProvider);
-                            final confirmed =
-                                latest.plugins != null &&
-                                !latest.isLoadingPlugins &&
-                                latest.pluginsError == null;
-                            final isListed =
-                                latest.plugins?.any((tool) => tool.id == id) ??
-                                false;
-                            return confirmed && isListed == listed;
-                          },
-                          enabled: draftControlsEnabled,
-                          onChanged: (ids) => _updateDraft(
-                            editorController,
-                            (current) => current.copyWith(
-                              devicePluginIds: ids.toList(growable: false),
+                            key: const Key(
+                              'agent-clear-missing-knowledge-action',
                             ),
-                          ),
-                        ),
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: TextButton.icon(
-                            key: const Key('agent-manage-plugin-action'),
                             onPressed: draftControlsEnabled
                                 ? () async {
-                                    await editorController?.stopVoicePreview();
-                                    if (!context.mounted) {
+                                    if (!await showAppConfirmDialog(
+                                          context,
+                                          title: '清除失效知识库',
+                                          message: '仅移除本角色的关联，知识库文件会保留。',
+                                          confirmLabel: '清除',
+                                        ) ||
+                                        !context.mounted ||
+                                        editorController?.currentDraft !=
+                                            draft) {
                                       return;
                                     }
-                                    await context.push<void>(
-                                      AppRoutes.agentPluginsPath(
-                                        widget.deviceId,
+                                    final latest = ref.read(catalogProvider);
+                                    final stillMissing =
+                                        latest.knowledgeIndexes != null &&
+                                        !latest.isLoadingKnowledge &&
+                                        latest.knowledgeError == null &&
+                                        latest.knowledgeIndexes!.every(
+                                          (index) =>
+                                              index.id != selectedKnowledgeId,
+                                        );
+                                    if (!stillMissing) return;
+                                    _updateDraft(
+                                      editorController,
+                                      (current) => current.copyWith(
+                                        knowledgeIndexId: null,
                                       ),
                                     );
-                                    if (mounted) {
-                                      await catalogController.refreshPlugins();
-                                    }
                                   }
                                 : null,
-                            icon: const Icon(Icons.extension_outlined),
-                            label: const Text('管理设备插件'),
+                            icon: const Icon(Icons.link_off_rounded),
+                            label: const Text('清除已失效知识库关联'),
                           ),
                         ),
-                      ],
-                    ),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          key: const Key('agent-manage-knowledge-action'),
+                          onPressed: draftControlsEnabled
+                              ? () => _openKnowledge(editorController)
+                              : null,
+                          icon: const Icon(Icons.library_books_outlined),
+                          label: const Text('管理知识库和文件'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  _Resources(
+                    label: 'MCP 工具',
+                    count: draft.mcpToolIds.length,
+                    children: [
+                      AgentMultiSelect(
+                        key: const Key('agent-mcp-tool-selector'),
+                        emptyLabel: catalog.isLoadingMcp
+                            ? '加载中…'
+                            : catalog.mcpError ?? '暂无可用 MCP 工具',
+                        options: {
+                          for (final tool in catalog.mcpTools ?? const [])
+                            if (readOnlyRole == null ||
+                                draft.mcpToolIds.contains(tool.id))
+                              tool.id: tool.name,
+                        },
+                        optionsLoaded:
+                            catalog.mcpTools != null &&
+                            !catalog.isLoadingMcp &&
+                            catalog.mcpError == null,
+                        selectedIds: draft.mcpToolIds.toSet(),
+                        canChange: (id, listed) {
+                          final latest = ref.read(catalogProvider);
+                          final confirmed =
+                              latest.mcpTools != null &&
+                              !latest.isLoadingMcp &&
+                              latest.mcpError == null;
+                          final isListed =
+                              latest.mcpTools?.any((tool) => tool.id == id) ??
+                              false;
+                          return confirmed && isListed == listed;
+                        },
+                        enabled: draftControlsEnabled,
+                        onChanged: (ids) => _updateDraft(
+                          editorController,
+                          (current) => current.copyWith(
+                            mcpToolIds: ids.toList(growable: false),
+                          ),
+                        ),
+                      ),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          key: const Key('agent-manage-mcp-action'),
+                          onPressed: draftControlsEnabled
+                              ? () async {
+                                  await editorController?.stopVoicePreview();
+                                  if (!context.mounted) {
+                                    return;
+                                  }
+                                  await context.push<void>(
+                                    AppRoutes.agentMcpPath(widget.deviceId),
+                                  );
+                                  if (mounted) {
+                                    await catalogController.refreshMcp();
+                                  }
+                                }
+                              : null,
+                          icon: const Icon(Icons.extension_outlined),
+                          label: const Text('管理 MCP 工具'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  _Resources(
+                    label: '设备插件',
+                    count: draft.devicePluginIds.length,
+                    children: [
+                      AgentMultiSelect(
+                        key: const Key('agent-plugin-selector'),
+                        emptyLabel: catalog.isLoadingPlugins
+                            ? '加载中…'
+                            : catalog.pluginsError ?? '暂无可用设备插件',
+                        options: {
+                          for (final tool in catalog.plugins ?? const [])
+                            if (readOnlyRole == null ||
+                                draft.devicePluginIds.contains(tool.id))
+                              tool.id: tool.name,
+                        },
+                        optionsLoaded:
+                            catalog.plugins != null &&
+                            !catalog.isLoadingPlugins &&
+                            catalog.pluginsError == null,
+                        selectedIds: draft.devicePluginIds.toSet(),
+                        canChange: (id, listed) {
+                          final latest = ref.read(catalogProvider);
+                          final confirmed =
+                              latest.plugins != null &&
+                              !latest.isLoadingPlugins &&
+                              latest.pluginsError == null;
+                          final isListed =
+                              latest.plugins?.any((tool) => tool.id == id) ??
+                              false;
+                          return confirmed && isListed == listed;
+                        },
+                        enabled: draftControlsEnabled,
+                        onChanged: (ids) => _updateDraft(
+                          editorController,
+                          (current) => current.copyWith(
+                            devicePluginIds: ids.toList(growable: false),
+                          ),
+                        ),
+                      ),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          key: const Key('agent-manage-plugin-action'),
+                          onPressed: draftControlsEnabled
+                              ? () async {
+                                  await editorController?.stopVoicePreview();
+                                  if (!context.mounted) {
+                                    return;
+                                  }
+                                  await context.push<void>(
+                                    AppRoutes.agentPluginsPath(widget.deviceId),
+                                  );
+                                  if (mounted) {
+                                    await catalogController.refreshPlugins();
+                                  }
+                                }
+                              : null,
+                          icon: const Icon(Icons.extension_outlined),
+                          label: const Text('管理设备插件'),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
                 if (editorState?.actionError case final message?) ...<Widget>[
@@ -1115,7 +1127,27 @@ class _AgentEditorPaneState extends ConsumerState<AgentEditorPane>
     await ref
         .read(aiResourceCatalogControllerProvider.notifier)
         .refreshKnowledge();
+    if (!mounted) return;
     if (selected != null) {
+      final old = controller?.currentDraft.knowledgeIndexId;
+      if (old != null &&
+          old != selected &&
+          ref
+                  .read(aiResourceCatalogControllerProvider)
+                  .knowledgeIndexes
+                  ?.any((e) => e.id == selected) ==
+              true) {
+        if (!await showAppConfirmDialog(
+              context,
+              title: '更改知识库关联',
+              message: '保存角色后将使用新知识库，原文件会保留。',
+              confirmLabel: '继续',
+            ) ||
+            !mounted ||
+            controller?.currentDraft.knowledgeIndexId != old) {
+          return;
+        }
+      }
       final catalog = ref.read(aiResourceCatalogControllerProvider);
       final selectedIsConfirmed =
           catalog.knowledgeIndexes != null &&
@@ -1132,4 +1164,26 @@ class _AgentEditorPaneState extends ConsumerState<AgentEditorPane>
       }
     }
   }
+}
+
+class _Resources extends StatelessWidget {
+  const _Resources({
+    required this.label,
+    required this.count,
+    required this.children,
+  });
+  final String label;
+  final int count;
+  final List<Widget> children;
+  @override
+  Widget build(BuildContext context) => Card(
+    child: ExpansionTile(
+      title: Text(label),
+      subtitle: Text('已选 $count'),
+      initiallyExpanded: true,
+      maintainState: true,
+      childrenPadding: const EdgeInsets.symmetric(horizontal: 14),
+      children: children,
+    ),
+  );
 }

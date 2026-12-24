@@ -309,85 +309,102 @@ class _ImportState extends ConsumerState<RoleImport> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(widget.source == null ? '导入角色配置' : '创建副本')),
-    body: SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Text(
-            widget.id == null
-                ? '导入会填充新角色的草稿，点击「保存」后创建角色。'
-                : '导入会覆盖当前角色配置，点击「保存」后生效。',
-          ),
-          const Text('仅选择可信文件。导入会校验并关联可用的父角色、MCP 工具、插件和知识库。服务凭据只用于本次导入。'),
-          if (!completed && widget.source == null)
-            OutlinedButton(
-              onPressed: busy ? null : choose,
-              child: const Text('选择 JSON 文件'),
+  Widget build(BuildContext context) => PopScope<String>(
+    canPop: !busy && (document == null || completed),
+    onPopInvokedWithResult: (popped, _) async {
+      if (popped || busy || completed || document == null) return;
+      if (await showAppConfirmDialog(
+            context,
+            title: '修改尚未保存',
+            message: '返回会清除本次导入的配置和凭据。',
+            confirmLabel: '放弃修改',
+          ) &&
+          context.mounted) {
+        Navigator.pop(context);
+      }
+    },
+    child: Scaffold(
+      appBar: AppBar(title: Text(widget.source == null ? '导入角色配置' : '创建副本')),
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Text(
+              widget.id == null
+                  ? '导入会填充新角色的草稿，点击「保存」后创建角色。'
+                  : '导入会覆盖当前角色配置，点击「保存」后生效。',
             ),
-          if (document != null && preview == null) ...[
-            for (final entry in credentials.entries)
-              TextField(
-                controller: entry.value,
-                enabled: !busy,
-                obscureText: true,
-                autocorrect: false,
-                enableSuggestions: false,
-                decoration: InputDecoration(
-                  labelText: credentialLabels[entry.key],
-                ),
+            const Text('仅选择可信文件。导入会校验并关联可用的父角色、MCP 工具、插件和知识库。服务凭据只用于本次导入。'),
+            if (!completed && widget.source == null)
+              OutlinedButton(
+                onPressed: busy ? null : choose,
+                child: const Text('选择 JSON 文件'),
               ),
-            FilledButton(
-              onPressed: busy ? null : submit,
-              child: const Text('导入到草稿'),
-            ),
-          ],
-          if (preview != null) ...[
-            TextField(
-              controller: name,
-              enabled: !busy,
-              decoration: const InputDecoration(labelText: '角色名称'),
-            ),
-            TextField(
-              controller: prompt,
-              enabled: !busy,
-              minLines: 2,
-              maxLines: 6,
-              decoration: const InputDecoration(labelText: '角色提示词'),
-            ),
-            if (issues.isNotEmpty) ...[
-              const Text('以下资源不可用，可重新校验或勾选要移除的关联。'),
-              for (final issue in issues)
-                CheckboxListTile(
-                  value: checked.contains(issue),
-                  title: Text('${issue['name'] ?? issue['id']}'),
-                  subtitle: Text('${issue['kind']}'),
-                  onChanged: busy
-                      ? null
-                      : (v) => setState(() {
-                          if (v == true) {
-                            checked.add(issue);
-                          } else {
-                            checked.remove(issue);
-                          }
-                        }),
+            if (document != null && preview == null) ...[
+              for (final entry in credentials.entries)
+                TextField(
+                  controller: entry.value,
+                  enabled: !busy,
+                  obscureText: true,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  decoration: InputDecoration(
+                    labelText: credentialLabels[entry.key],
+                  ),
                 ),
-              TextButton(
-                onPressed: busy
-                    ? null
-                    : () => submit(remove: checked.isNotEmpty),
-                child: Text(checked.isEmpty ? '重新校验' : '移除所选关联并校验'),
-              ),
-            ] else
               FilledButton(
-                onPressed: busy || completed ? null : () => submit(save: true),
-                child: const Text('保存'),
+                onPressed: busy ? null : submit,
+                child: const Text('导入到草稿'),
               ),
+            ],
+            if (preview != null) ...[
+              TextField(
+                controller: name,
+                enabled: !busy,
+                decoration: const InputDecoration(labelText: '角色名称'),
+              ),
+              TextField(
+                controller: prompt,
+                enabled: !busy,
+                minLines: 2,
+                maxLines: 6,
+                decoration: const InputDecoration(labelText: '角色提示词'),
+              ),
+              if (issues.isNotEmpty) ...[
+                const Text('以下资源不可用，可重新校验或勾选要移除的关联。'),
+                for (final issue in issues)
+                  CheckboxListTile(
+                    value: checked.contains(issue),
+                    title: Text('${issue['name'] ?? issue['id']}'),
+                    subtitle: Text('${issue['kind']}'),
+                    onChanged: busy
+                        ? null
+                        : (v) => setState(() {
+                            if (v == true) {
+                              checked.add(issue);
+                            } else {
+                              checked.remove(issue);
+                            }
+                          }),
+                  ),
+                TextButton(
+                  onPressed: busy
+                      ? null
+                      : () => submit(remove: checked.isNotEmpty),
+                  child: Text(checked.isEmpty ? '重新校验' : '移除所选关联并校验'),
+                ),
+              ] else
+                FilledButton(
+                  onPressed: busy || completed
+                      ? null
+                      : () => submit(save: true),
+                  child: const Text('保存'),
+                ),
+            ],
+            if (busy) const LinearProgressIndicator(),
+            if (error != null) Text(error!),
           ],
-          if (busy) const LinearProgressIndicator(),
-          if (error != null) Text(error!),
-        ],
+        ),
       ),
     ),
   );

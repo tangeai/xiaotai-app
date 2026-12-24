@@ -131,6 +131,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('修改备注'), findsOneWidget);
     expect(find.text('删除联系人'), findsOneWidget);
+    await tester.tap(find.text('删除联系人'));
+    await tester.pumpAndSettle();
+    expect(find.text('删除联系人？'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(find.text('修改备注'), findsOneWidget);
     Navigator.of(tester.element(find.text('修改备注'))).pop();
     await tester.pumpAndSettle();
 

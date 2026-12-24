@@ -198,6 +198,14 @@ class _ActivityState extends ConsumerState<ActivityPage> {
                       Text(labels.whereType<String>().join(' · ')),
                     if (item['result'] case {'alarm': true}) const Text('异常告警'),
                     if (item['summary_stage'] case {
+                      'status': 'failed' || 'queued' || 'processing',
+                    })
+                      Text(switch ((item['summary_stage'] as Map)['status']) {
+                        'queued' => '总结排队中，请稍后刷新。',
+                        'processing' => '总结生成中，请稍后刷新。',
+                        _ => '总结生成失败，仍可查看完整原始文字。',
+                      })
+                    else if (item['summary_stage'] case {
                       'structured_result': final Map data,
                       'output_schema': final Map schema,
                     })
@@ -474,7 +482,8 @@ class _RecordPreview extends StatelessWidget {
     ];
     final alarm = results.any(
       (r) => switch (r['result']) {
-        {'alarm': true} || {'alarm': {'active': true}} => true,
+        {'alarm': true} ||
+        {'alarm': {'level': 'warning' || 'critical'}} => true,
         _ => false,
       },
     );
@@ -834,8 +843,16 @@ String readable(Object? value) => switch (value) {
   final Map fields =>
     fields.entries
         .where(
-          (e) =>
-              !const ['type', 'mode', 'style', 'color', 'icon'].contains(e.key),
+          (e) => !const [
+            'type',
+            'mode',
+            'style',
+            'color',
+            'icon',
+            'highlight',
+            'badge_col',
+            'badge_tone',
+          ].contains(e.key),
         )
         .map((e) => readable(e.value))
         .join('\n'),
@@ -886,6 +903,64 @@ class _Brief extends StatelessWidget {
     }
 
     Widget block(Object? value) => switch (value) {
+      {'type': 'callout'} => Container(
+        padding: const EdgeInsets.all(12),
+        color: Theme.of(context).colorScheme.primaryContainer,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (value['label'] != null) line(value['label'], theme.titleSmall),
+            line(value['text']),
+            if (value['note'] != null) line(value['note']),
+          ],
+        ),
+      ),
+      {'type': 'metric_bars', 'bars': final List bars} => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final bar in bars.whereType<Map>()) ...[
+            line("${bar['label']} · ${bar['value']}"),
+            if (bar['percent'] case final num percent)
+              LinearProgressIndicator(value: (percent / 100).clamp(0, 1)),
+          ],
+        ],
+      ),
+      {
+        'type': 'badge_table',
+        'headers': final List headers,
+        'rows': final List records,
+      } =>
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Table(
+            defaultColumnWidth: const FixedColumnWidth(124),
+            border: TableBorder.all(color: Theme.of(context).dividerColor),
+            children: [
+              if (headers.isNotEmpty)
+                TableRow(
+                  children: [
+                    for (final h in headers) line(h, theme.titleSmall),
+                  ],
+                ),
+              if (headers.isNotEmpty)
+                for (final record in records.whereType<Map>())
+                  if (record['cells'] case final List cells)
+                    TableRow(
+                      children: [
+                        for (final i in headers.indexed)
+                          line(cells.elementAtOrNull(i.$1)),
+                      ],
+                    ),
+            ],
+          ),
+        ),
+      {'type': 'kv_list', 'items': final List items} => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final pair in items.whereType<Map>())
+            line("${pair['key']} · ${pair['value']}"),
+        ],
+      ),
       final List list => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

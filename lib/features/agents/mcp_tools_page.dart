@@ -163,7 +163,7 @@ class _McpToolsPageState extends ConsumerState<McpToolsPage> {
           mainAxisSize: MainAxisSize.min,
           children: [
             const ListTile(title: Text('管理工具')),
-            for (final label in ['编辑', '删除', '取消'])
+            for (final label in ['编辑工具', '删除工具', '取消'])
               ListTile(
                 title: Text(label),
                 onTap: () => Navigator.pop(context, label),
@@ -173,11 +173,11 @@ class _McpToolsPageState extends ConsumerState<McpToolsPage> {
       ),
     );
     if (!mounted || generation != _detailGeneration) return;
-    if (action == '编辑') {
+    if (action == '编辑工具') {
       await _openEditor(context, controller, detail: detail);
       return;
     }
-    if (action == '删除' &&
+    if (action == '删除工具' &&
         await showAppConfirmDialog(
           context,
           title: '删除 MCP 工具？',
@@ -316,6 +316,7 @@ class _McpDetailDialog extends StatelessWidget {
               style: Theme.of(context).textTheme.bodySmall,
             ),
             const SizedBox(height: AppSpacing.md),
+            SelectableText('工具 ID · ${detail.id}'),
             SelectableText(
               '地址：${config['url'] ?? '未提供'}',
               style: Theme.of(context).textTheme.bodySmall,

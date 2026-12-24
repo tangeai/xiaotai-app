@@ -287,7 +287,7 @@ class AgentDraft {
     name: '',
     description: '',
     prompt: '',
-    welcomeText: '',
+    welcomeText: '你好呀，今天过得怎么样？',
     voiceId: '',
     rate: 1,
     pitch: 1,

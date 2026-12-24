@@ -121,6 +121,11 @@ void main() {
         if (guest) 'share_id': 'guest',
       });
       const credentials = SessionCredentials(token: 'demo', userId: 'demo');
+      final devices = _deviceRepositoryWith([device]);
+      final token = Completer<RtcToken>();
+      when(
+        () => devices.getRtcToken(device.deviceId),
+      ).thenAnswer((_) => token.future);
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
@@ -129,9 +134,7 @@ void main() {
             sessionStoreProvider.overrideWithValue(
               InMemorySessionStore(credentials: credentials),
             ),
-            deviceRepositoryProvider.overrideWithValue(
-              _deviceRepositoryWith([device]),
-            ),
+            deviceRepositoryProvider.overrideWithValue(devices),
             groupTalkRepositoryProvider.overrideWithValue(
               _groupTalkRepositoryWith(),
             ),
@@ -177,6 +180,26 @@ void main() {
         find.byType(BindDevicePage),
         guest ? findsNothing : findsOneWidget,
       );
+      if (!guest) {
+        router.pop();
+        await tester.pumpAndSettle();
+        unawaited(
+          router.push<void>(
+            AppRoutes.liveDevicePath(device.deviceId),
+            extra: device,
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.byKey(const Key('live-video-stage')), findsOneWidget);
+        await session.handleUnauthorized(session.authorization.generation);
+        await tester.pumpAndSettle();
+        expect(find.text('会话已失效，请重新登录'), findsOneWidget);
+        await session.completeSignIn(credentials);
+        await tester.pumpAndSettle();
+        expect(find.text('我的设备'), findsOneWidget);
+        verify(() => devices.getRtcToken(device.deviceId)).called(1);
+      }
     });
   }
 
