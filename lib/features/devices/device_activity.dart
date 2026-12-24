@@ -383,7 +383,7 @@ class _ActivityState extends ConsumerState<ActivityPage> {
               : '识别记录',
         ),
         actions: [
-          if (conversation == null)
+          if (widget.history && conversation == null)
             IconButton(
               onPressed: busy ? null : load,
               tooltip: '刷新',
@@ -398,11 +398,7 @@ class _ActivityState extends ConsumerState<ActivityPage> {
             key: const ValueKey('activity-list'),
             padding: const EdgeInsets.all(14),
             children: [
-              Text(
-                widget.history
-                    ? '本页 AI 助手回复内容由人工智能（AI）生成，仅供参考'
-                    : '以下识别摘要与分析结果由人工智能（AI）生成，仅供参考',
-              ),
+              if (widget.history) const Text('本页 AI 助手回复内容由人工智能（AI）生成，仅供参考'),
               if (!widget.history) ...[
                 Wrap(
                   spacing: 6,
@@ -427,100 +423,169 @@ class _ActivityState extends ConsumerState<ActivityPage> {
                     TextButton.icon(
                       onPressed: () => setState(() => expanded = !expanded),
                       icon: const Icon(Icons.tune),
-                      label: Text(expanded ? '收起' : '筛选'),
+                      label: const Text('筛选'),
+                    ),
+                    TextButton.icon(
+                      onPressed: busy ? null : load,
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('刷新'),
                     ),
                   ],
                 ),
-                if (expanded) ...[
-                  DropdownButton<String>(
-                    value: device,
-                    isExpanded: true,
-                    items: [
-                      const DropdownMenuItem(value: '', child: Text('全部设备')),
-                      for (final id in {
-                        if (device.isNotEmpty) device,
-                        for (final d
-                            in ref
-                                    .watch(deviceListControllerProvider)
-                                    .devices ??
-                                [])
-                          d.deviceId,
-                      })
-                        if (id.isNotEmpty)
-                          DropdownMenuItem(value: id, child: Text(id)),
-                    ],
-                    onChanged: busy ? null : (s) => change(() => device = s!),
-                  ),
-                  DropdownButton<String>(
-                    value: filter,
-                    isExpanded: true,
-                    items: [
-                      const DropdownMenuItem(value: '', child: Text('全部状态')),
-                      for (final code in [
-                        'queued',
-                        'processing',
-                        'succeeded',
-                        'partial_failed',
-                        'failed',
-                        'cancelled',
-                        'unknown',
-                      ])
-                        DropdownMenuItem(
-                          value: code,
-                          child: Text(status(code)),
-                        ),
-                    ],
-                    onChanged: busy
-                        ? null
-                        : (value) {
-                            if (value == null || value == filter) return;
-                            change(() => filter = value);
-                          },
-                  ),
-                  if (pipeline == 'audio_asr_llm')
-                    DropdownButton<int>(
-                      value: duration,
-                      isExpanded: true,
-                      items: [
-                        for (final pair in [
-                          '全部时长',
-                          '不足 1 分钟',
-                          '1 至 5 分钟',
-                          '5 至 30 分钟',
-                          '30 分钟以上',
-                        ].indexed)
-                          DropdownMenuItem(
-                            value: pair.$1,
-                            child: Text(pair.$2),
+                if (expanded)
+                  Card(
+                    color: Colors.white,
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const Text('设备'),
+                          DropdownButton<String>(
+                            value: device,
+                            isExpanded: true,
+                            items: [
+                              const DropdownMenuItem(
+                                value: '',
+                                child: Text('全部设备'),
+                              ),
+                              for (final id in {
+                                if (device.isNotEmpty) device,
+                                for (final d
+                                    in ref
+                                            .watch(deviceListControllerProvider)
+                                            .devices ??
+                                        [])
+                                  d.deviceId,
+                              })
+                                if (id.isNotEmpty)
+                                  DropdownMenuItem(value: id, child: Text(id)),
+                            ],
+                            onChanged: busy
+                                ? null
+                                : (s) => change(() => device = s!),
                           ),
-                      ],
-                      onChanged: busy
-                          ? null
-                          : (v) => change(() => duration = v!),
-                    ),
-                  Wrap(
-                    children: [
-                      for (final from in [true, false])
-                        TextButton(
-                          onPressed: busy ? null : () => pick(from),
-                          child: Text(
-                            (from ? start : end)?.toString().split(' ').first ??
-                                (from ? '开始日期' : '结束日期'),
+                          _FilterPair(
+                            children: [
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  const Text('状态'),
+                                  DropdownButton<String>(
+                                    value: filter,
+                                    isExpanded: true,
+                                    items: [
+                                      const DropdownMenuItem(
+                                        value: '',
+                                        child: Text('全部状态'),
+                                      ),
+                                      for (final code in [
+                                        'queued',
+                                        'processing',
+                                        'succeeded',
+                                        'partial_failed',
+                                        'failed',
+                                        'cancelled',
+                                        'unknown',
+                                      ])
+                                        DropdownMenuItem(
+                                          value: code,
+                                          child: Text(status(code)),
+                                        ),
+                                    ],
+                                    onChanged: busy
+                                        ? null
+                                        : (value) {
+                                            if (value == null ||
+                                                value == filter) {
+                                              return;
+                                            }
+                                            change(() => filter = value);
+                                          },
+                                  ),
+                                ],
+                              ),
+                              if (pipeline == 'audio_asr_llm')
+                                Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    const Text('录音时长'),
+                                    DropdownButton<int>(
+                                      value: duration,
+                                      isExpanded: true,
+                                      items: [
+                                        for (final pair in [
+                                          '全部时长',
+                                          '不足 1 分钟',
+                                          '1 至 5 分钟',
+                                          '5 至 30 分钟',
+                                          '30 分钟以上',
+                                        ].indexed)
+                                          DropdownMenuItem(
+                                            value: pair.$1,
+                                            child: Text(pair.$2),
+                                          ),
+                                      ],
+                                      onChanged: busy
+                                          ? null
+                                          : (v) => change(() => duration = v!),
+                                    ),
+                                  ],
+                                ),
+                            ],
                           ),
-                        ),
-                      TextButton(
-                        onPressed: busy
-                            ? null
-                            : () => change(() {
-                                filter = device = '';
-                                start = end = null;
-                                duration = 0;
-                              }),
-                        child: const Text('清空筛选'),
+                          _FilterPair(
+                            children: [
+                              for (final from in [true, false])
+                                TextButton(
+                                  onPressed: busy ? null : () => pick(from),
+                                  child: Text(
+                                    (from ? start : end)
+                                            ?.toString()
+                                            .split(' ')
+                                            .first ??
+                                        (from ? '开始日期' : '结束日期'),
+                                  ),
+                                ),
+                            ],
+                          ),
+                          Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            children: [
+                              TextButton(
+                                onPressed: busy
+                                    ? null
+                                    : () => change(() {
+                                        filter = device = '';
+                                        start = end = null;
+                                        duration = 0;
+                                      }),
+                                child: const Text('清空筛选'),
+                              ),
+                              FilledButton(
+                                onPressed: () =>
+                                    setState(() => expanded = false),
+                                child: const Text('收起'),
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
-                ],
+                Container(
+                  margin: const EdgeInsets.symmetric(vertical: 10),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xffedf5ff),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Text(
+                    '以下识别摘要与分析结果由人工智能（AI）生成，仅供参考',
+                    style: TextStyle(color: Color(0xff305e91)),
+                  ),
+                ),
               ],
               if (error != null)
                 ListTile(
@@ -768,18 +833,7 @@ class _RecognitionState extends ConsumerState<RecognitionPage> {
 
     final editing = sorting && slots.length > 1;
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('AI 识别'),
-        actions: [
-          TextButton(
-            onPressed: () => openDevicePage<void>(
-              context,
-              ActivityPage.records(device: widget.id),
-            ),
-            child: const Text('识别记录'),
-          ),
-        ],
-      ),
+      appBar: AppBar(title: const Text('AI 识别')),
       body: ListView(
         padding: const EdgeInsets.all(14),
         children: [
@@ -792,6 +846,17 @@ class _RecognitionState extends ConsumerState<RecognitionPage> {
                 child: Text(conflict ? '载入最新设置' : '重新加载'),
               ),
             ),
+          Card(
+            child: ListTile(
+              title: const Text('查看识别记录'),
+              subtitle: const Text('查看当前设备的声音检测、AI 会议纪要与 AI 识图记录'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => openDevicePage<void>(
+                context,
+                ActivityPage.records(device: widget.id),
+              ),
+            ),
+          ),
           if (config != null) ...[
             for (final group in groups.entries)
               if (catalog.where(allowed).any((e) => pipelineOf(e) == group.key))
@@ -1246,4 +1311,32 @@ class _ResultText extends StatelessWidget {
             ),
           ],
         );
+}
+
+class _FilterPair extends StatelessWidget {
+  const _FilterPair({required this.children});
+  final List<Widget> children;
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      if (box.maxWidth < 260 ||
+          MediaQuery.textScalerOf(context).scale(14) > 17) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: children,
+        );
+      }
+      return Row(
+        children: [
+          for (final child in children)
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 3),
+                child: child,
+              ),
+            ),
+        ],
+      );
+    },
+  );
 }

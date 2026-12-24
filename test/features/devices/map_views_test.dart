@@ -28,7 +28,7 @@ void main() {
     expect(historyStamp('invalid'), '时间未知');
   });
 
-  for (final width in [320, 375, 430]) {
+  for (final width in [320, 375, 390, 430]) {
     testWidgets('map navigation and requests at $width', (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = Size(width.toDouble(), 812);
@@ -39,7 +39,12 @@ void main() {
       final requests = <RequestOptions>[];
       final schemes = [
         for (final i in [1, 2])
-          {'scheme_id': 's$i', 'name': '声音 $i', 'scheme_version': 1},
+          {
+            'scheme_id': 's$i',
+            'name': '声音 $i',
+            'description': '示例环境声音提示',
+            'scheme_version': 1,
+          },
       ];
       final dio = Dio(BaseOptions(baseUrl: 'https://example.com'))
         ..httpClientAdapter = StubHttpClientAdapter((o) {
@@ -84,11 +89,13 @@ void main() {
                 {
                   'public_id': current,
                   'created_at': '2026-12-24T16:00:00',
-                  'pipeline': current == 'image'
-                      ? 'image_batch_llm'
-                      : current == 'meeting'
-                      ? 'audio_asr_llm'
-                      : 'audio_direct',
+                  'pipeline':
+                      o.queryParameters['pipeline'] ??
+                      (current == 'image'
+                          ? 'image_batch_llm'
+                          : current == 'meeting'
+                          ? 'audio_asr_llm'
+                          : 'audio_direct'),
                   'duration_ms': 65000,
                   'file_bytes': 1536,
                   'device_id': 'DEMO',
@@ -195,11 +202,13 @@ void main() {
               {
                 'scheme_id': 'meeting',
                 'name': '会议',
+                'description': '将录音转写并生成纪要',
                 'pipeline': 'audio_asr_llm',
               },
               {
                 'scheme_id': 'picture',
                 'name': '图片',
+                'description': '识别图片中的内容',
                 'pipeline': 'image_batch_llm',
               },
             ],
@@ -338,6 +347,9 @@ void main() {
       await open(const AlertPage(reference: 'alert'));
       expect(find.text('识别标签'), findsOneWidget);
       await open(const ActivityPage.records());
+      await tap('筛选');
+      expect(find.text('录音时长'), findsNothing);
+      await tap('收起');
       await tap('会议纪要');
       expect(requests.last.queryParameters['pipeline'], 'audio_asr_llm');
       await tap('筛选');
