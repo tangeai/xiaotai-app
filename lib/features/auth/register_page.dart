@@ -275,21 +275,28 @@ class _RegisterPageState extends ConsumerState<RegisterPage>
               onPressed: isBusy ? null : () => context.go('/auth/login'),
               child: const Text('已有账号？ 去登录'),
             )
-          : null,
+          : TextButton(
+              onPressed: isBusy ? null : _changeAccount,
+              child: Text(
+                _grant == null ? '更换账号' : '更换账号 · ${_account.masked}',
+              ),
+            ),
       child: AutofillGroup(
         child: Form(
           key: _formKey,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
-              Text(
-                _grant == null ? '验证账号' : '设置密码',
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
+              if (_grant != null || (codeStage && _sentHere)) ...[
+                Text(
+                  _grant == null ? '验证账号' : '设置密码',
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 10),
+                const SizedBox(height: 10),
+              ],
               if (!captchaConfig.hasValue) ...<Widget>[
                 CaptchaConfigStatus(
                   value: captchaConfig,
@@ -299,17 +306,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage>
               ],
               if (_grant == null) ...[
                 if (codeStage && _sentHere)
-                  Wrap(
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Text(_account.masked),
-                      TextButton(
-                        onPressed: isBusy ? null : _changeAccount,
-                        child: const Text('更换账号'),
-                      ),
-                    ],
-                  )
+                  Text(_account.masked)
                 else
                   AccountField(
                     controller: _accountController,
@@ -334,14 +331,10 @@ class _RegisterPageState extends ConsumerState<RegisterPage>
                   ),
                 const SizedBox(height: AppSpacing.md),
               ] else ...[
-                TextButton(
-                  onPressed: isBusy ? null : _changeAccount,
-                  child: Text('更换账号 · ${_account.masked}'),
-                ),
                 AuthPasswordField(
                   controller: _passwordController,
                   label: '密码',
-                  hint: '至少 6 位',
+                  hint: '至少 6 位密码',
                   validator: AuthValidators.newPassword,
                   autofillHints: const <String>[AutofillHints.newPassword],
                 ),
@@ -349,7 +342,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage>
                 AuthPasswordField(
                   controller: _confirmPasswordController,
                   label: '确认密码',
-                  hint: '请再次输入密码',
+                  hint: '再次输入密码',
                   validator: _confirmPasswordValidator,
                   autofillHints: const <String>[AutofillHints.newPassword],
                   textInputAction: TextInputAction.done,

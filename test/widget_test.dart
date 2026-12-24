@@ -461,8 +461,8 @@ void main() {
           expect(find.text('更换账号 · ${account.masked}'), findsOneWidget);
           return;
         }
-        await enter('新密码', 'abcdef');
-        await enter('确认新密码', 'abcdef');
+        await enter('密码', 'abcdef');
+        await enter('确认密码', 'abcdef');
         Future<void> submit() async {
           await tester.tap(find.widgetWithText(FilledButton, '重置密码'));
           await tester.pumpAndSettle();
