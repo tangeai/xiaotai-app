@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:thingconnect/core/logging/app_logger.dart';
 import 'package:thingconnect/core/rtc/media_contract.dart';
+import 'package:thingconnect/core/rtc/rtc_cleanup.dart';
 import 'package:thingconnect/core/rtc/rtc_logger.dart';
 import 'package:thingconnect/core/rtc/rtc_session.dart';
 import 'package:thingconnect/core/rtc/rtc_session_state.dart';
@@ -14,6 +15,11 @@ const _tiRtcLogTag = 'thingconnect_flutter';
 const _tiRtcErrorInUse = 6026;
 const _disposeMaxAttempts = 50;
 const _disposeRetryDelay = Duration(milliseconds: 20);
+const _videoOutputDisposeRetryPolicy = TiRtcInUseRetryPolicy(
+  inUseCode: _tiRtcErrorInUse,
+  maxAttempts: _disposeMaxAttempts,
+  retryDelay: _disposeRetryDelay,
+);
 
 class TiRtcSessionFactory implements RtcSessionFactory {
   const TiRtcSessionFactory();
@@ -49,12 +55,12 @@ class TiRtcSession implements RtcSession {
   final TiRtcAudioInput _audioInput;
   final _states = StreamController<RtcSessionState>.broadcast();
   final _diagnostics = <RtcDiagnosticEvent>[];
+  final _disposeCoordinator = TiRtcDisposeCoordinator();
+  final _callbackGeneration = TiRtcCallbackGeneration();
 
   RtcSessionState _state = const RtcSessionState();
   Stopwatch _clock = Stopwatch();
   Future<void>? _stopOperation;
-  Future<void>? _disposeOperation;
-  var _generation = 0;
   var _started = false;
   var _connected = false;
   var _audioAttached = false;
@@ -66,8 +72,9 @@ class TiRtcSession implements RtcSession {
   var _audioOutputDisposed = false;
   var _videoOutputDisposed = false;
   var _disposeRequested = false;
-  var _isDisposed = false;
   var _videoViewRequested = false;
+
+  bool get _isDisposed => _disposeCoordinator.completed;
 
   @override
   RtcSessionState get currentState => _state;
@@ -100,7 +107,7 @@ class TiRtcSession implements RtcSession {
 
     _clock = Stopwatch()..start();
     _diagnostics.clear();
-    final generation = ++_generation;
+    final generation = _callbackGeneration.advance();
     _started = true;
     _bindCallbacks(generation);
     _emit(
@@ -254,7 +261,7 @@ class TiRtcSession implements RtcSession {
       _logInfo('session_release_skipped', details: 'reason=not_started');
       return;
     }
-    ++_generation;
+    _callbackGeneration.invalidate();
     _emit(
       _state.copyWith(phase: RtcSessionPhase.disposing),
       stage: 'disposing',
@@ -309,10 +316,9 @@ class TiRtcSession implements RtcSession {
 
   @override
   Future<void> dispose() {
-    final operation = _disposeOperation;
-    if (operation != null) {
+    if (_disposeCoordinator.inProgress) {
       _logInfo('session_dispose_joined');
-      return operation;
+      return _disposeCoordinator.run(_disposeInternal);
     }
     if (_isDisposed) {
       _logInfo('session_dispose_skipped', details: 'reason=disposed');
@@ -320,9 +326,8 @@ class TiRtcSession implements RtcSession {
     }
     _logInfo('session_dispose_requested');
     _disposeRequested = true;
-    final future = _disposeInternal();
-    _disposeOperation = future;
-    return future;
+    _callbackGeneration.close();
+    return _disposeCoordinator.run(_disposeInternal);
   }
 
   Future<void> _disposeInternal() async {
@@ -344,7 +349,6 @@ class TiRtcSession implements RtcSession {
       _audioOutputDisposed = true;
     }
     _cleanupDisposeSync('connection_dispose', _connection.dispose);
-    _isDisposed = true;
     _emit(
       _state.copyWith(
         phase: RtcSessionPhase.disposed,
@@ -359,7 +363,9 @@ class TiRtcSession implements RtcSession {
 
   void _bindCallbacks(int generation) {
     bool acceptsCallback() {
-      return generation == _generation && !_disposeRequested && !_isDisposed;
+      return _callbackGeneration.accepts(generation) &&
+          !_disposeRequested &&
+          !_isDisposed;
     }
 
     _connection.onStateChanged = (connectionState, errorCode) {
@@ -644,14 +650,10 @@ class TiRtcSession implements RtcSession {
   ) async {
     _record('${stage}_requested');
     try {
-      for (var attempt = 1; attempt <= _disposeMaxAttempts; attempt++) {
-        final code = operation();
-        if (code != _tiRtcErrorInUse || attempt == _disposeMaxAttempts) {
-          _recordCleanupCode(stage, code);
-          return;
-        }
-        await Future<void>.delayed(_disposeRetryDelay);
-      }
+      _recordCleanupCode(
+        stage,
+        await _videoOutputDisposeRetryPolicy.run(operation),
+      );
     } on Object catch (error, stackTrace) {
       _recordCleanupException(stage, error, stackTrace);
     }
@@ -704,7 +706,8 @@ class TiRtcSession implements RtcSession {
   }
 
   String _logMessage(String event, String? details) {
-    return 'event=$event session_id=$_sessionId generation=$_generation '
+    return 'event=$event session_id=$_sessionId '
+        'generation=${_callbackGeneration.current} '
         'elapsed_ms=${_clock.elapsedMilliseconds}'
         '${details == null ? '' : ' $details'}';
   }
