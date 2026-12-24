@@ -17,6 +17,33 @@ import 'package:thingconnect/features/agents/mcp_tools_page.dart';
 import '../../helpers/mocks.dart';
 
 void main() {
+  testWidgets('global tool opens read only detail', (tester) async {
+    final repository = MockAiResourceRepository();
+    when(() => repository.listMcpTools()).thenAnswer(
+      (_) async => const [
+        McpToolSummary(id: 'demo', name: '公共查询', source: McpToolSource.global),
+      ],
+    );
+    when(() => repository.getMcpTool('demo', global: true)).thenAnswer(
+      (_) async => McpToolDetail(
+        id: 'demo',
+        source: McpToolSource.global,
+        name: '公共查询',
+        description: '演示查询工具',
+        enabled: true,
+        config: const {'type': 'sse'},
+      ),
+    );
+    await tester.pumpWidget(
+      _testApp(repository, const McpToolsPage(deviceId: 'device-1')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('查看'));
+    await tester.pumpAndSettle();
+    expect(find.text('演示查询工具'), findsOneWidget);
+    expect(find.text('管理工具'), findsNothing);
+  });
+
   setUpAll(() {
     registerFallbackValue(
       McpToolInput(

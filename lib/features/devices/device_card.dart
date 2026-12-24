@@ -326,23 +326,11 @@ class DeviceCard extends StatelessWidget {
       case _DeviceMenuAction.invite:
       case _DeviceMenuAction.manage:
         if (!device.shared) {
-          showModalBottomSheet<void>(
-            context: context,
-            useSafeArea: true,
-            isScrollControlled: true,
-            builder: (_) => FractionallySizedBox(
-              heightFactor: .84,
-              child: ClipRRect(
-                borderRadius: const BorderRadius.vertical(
-                  top: Radius.circular(18),
-                ),
-                child: SharePage(
-                  name: device.displayName,
-                  deviceId: device.deviceId,
-                  manage: action == _DeviceMenuAction.manage,
-                ),
-              ),
-            ),
+          showSharingSheet(
+            context,
+            device.displayName,
+            device.deviceId,
+            manage: action == _DeviceMenuAction.manage,
           );
         }
       case _DeviceMenuAction.rename:

@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:thingconnect/app/app.dart';
 import 'package:thingconnect/app/app_config.dart';
+import 'package:thingconnect/app/app_router.dart';
 import 'package:thingconnect/app/app_theme.dart';
 import 'package:thingconnect/core/network/api_failure.dart';
 import 'package:thingconnect/core/network/service_kind.dart';
@@ -16,6 +19,7 @@ import 'package:thingconnect/features/auth/auth_controllers.dart';
 import 'package:thingconnect/features/auth/auth_models.dart';
 import 'package:thingconnect/features/auth/auth_repository.dart';
 import 'package:thingconnect/features/auth/captcha_gateway.dart';
+import 'package:thingconnect/features/auth/session_controller.dart';
 import 'package:thingconnect/features/contacts/contact_models.dart';
 import 'package:thingconnect/features/contacts/contact_repository.dart';
 import 'package:thingconnect/features/devices/bind_device_page.dart';
@@ -102,6 +106,80 @@ MockAgentRepository _agentRepositoryWith({String? roleId = 'role-current'}) {
 }
 
 void main() {
+  for (final guest in [false, true]) {
+    testWidgets('device removal requires confirmation, guest=$guest', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final device = DeviceSummary.fromJson({
+        'device_id': 'TIRZ00000001',
+        'device_name': '示例设备',
+        'online': true,
+        if (guest) 'share_id': 'guest',
+      });
+      const credentials = SessionCredentials(token: 'demo', userId: 'demo');
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appConfigProvider.overrideWithValue(_config),
+            _captchaConfigOverride(),
+            sessionStoreProvider.overrideWithValue(
+              InMemorySessionStore(credentials: credentials),
+            ),
+            deviceRepositoryProvider.overrideWithValue(
+              _deviceRepositoryWith([device]),
+            ),
+            groupTalkRepositoryProvider.overrideWithValue(
+              _groupTalkRepositoryWith(),
+            ),
+            agentRepositoryProvider.overrideWithValue(_agentRepositoryWith()),
+          ],
+          child: const ThingConnectApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(ThingConnectApp)),
+      );
+      if (guest) {
+        await tester.tap(find.byKey(const Key('device-agent-summary')));
+        await tester.pumpAndSettle();
+        expect(find.text('当前使用的角色'), findsOneWidget);
+        expect(find.byKey(const Key('agent-new-action')), findsNothing);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.byTooltip('更多设备操作'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(guest ? '退出分享' : '解绑设备'));
+      await tester.pumpAndSettle();
+      expect(find.text('取消'), findsOneWidget);
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(find.text('示例设备'), findsWidgets);
+      final router = container.read(appRouterProvider);
+      final session = container.read(sessionControllerProvider.notifier);
+      unawaited(router.push<void>(AppRoutes.bindDevice));
+      await tester.pumpAndSettle();
+      await session.handleUnauthorized(session.authorization.generation);
+      await tester.pumpAndSettle();
+      expect(find.text('会话已失效，请重新登录'), findsOneWidget);
+      await session.completeSignIn(
+        guest
+            ? const SessionCredentials(token: 'demo2', userId: 'another')
+            : credentials,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byType(BindDevicePage),
+        guest ? findsNothing : findsOneWidget,
+      );
+    });
+  }
+
   testWidgets('phone registration binds codes, retries and signs in', (
     tester,
   ) async {
@@ -619,6 +697,12 @@ void main() {
         final repository = _deviceRepositoryWith([
           deviceFixture(deviceName: '家里书房靠窗的那台学习机器人'),
         ]);
+        when(
+          () => repository.renameDevice(
+            deviceId: 'TIRZ00000001',
+            deviceName: '书房设备',
+          ),
+        ).thenAnswer((_) async {});
         final auth = MockAuthRepository();
         var attempts = 0;
         when(() => auth.currentAccount()).thenAnswer((_) async {
@@ -680,6 +764,14 @@ void main() {
         await tester.tap(find.text('放弃修改'));
         await tester.pumpAndSettle();
         expect(find.text('实时查看'), findsOneWidget);
+        await tester.tap(find.byTooltip('更多设备操作'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('修改设备名称'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), '书房设备');
+        await tester.tap(find.text('保存名称'));
+        await tester.pumpAndSettle();
+        expect(find.text('设备名称已保存'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );

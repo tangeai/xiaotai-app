@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:thingconnect/app/app.dart';
@@ -15,6 +16,7 @@ import 'package:thingconnect/features/agents/agent_repository.dart';
 import 'package:thingconnect/features/agents/ai_resource_controllers.dart';
 import 'package:thingconnect/features/agents/ai_resource_models.dart';
 import 'package:thingconnect/features/agents/ai_resource_repository.dart';
+import 'package:thingconnect/features/agents/role_import.dart';
 import 'package:thingconnect/features/agents/voice_preview_player.dart';
 import 'package:thingconnect/features/devices/device_models.dart';
 import 'package:thingconnect/features/devices/device_repository.dart';
@@ -30,6 +32,34 @@ void main() {
     registerFallbackValue(_roleInput('fallback'));
   });
 
+  testWidgets('list can switch directly and rechecks pending copies', (
+    tester,
+  ) async {
+    _configureDisplay(tester, const Size(390, 844));
+    final harness = _AgentHarness();
+    FlutterSecureStorage.setMockInitialValues({});
+    await tester.pumpWidget(harness.app());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('device-agent-summary')));
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ThingConnectApp)),
+    );
+    await container.read(copyGuardProvider).begin();
+    await tester.tap(find.byTooltip('配置操作').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('创建副本'));
+    await tester.pumpAndSettle();
+    expect(find.text('确认已核对副本'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(await container.read(copyGuardProvider).pending(), isTrue);
+    await tester.tap(find.text('切换'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, '切换'));
+    await tester.pumpAndSettle();
+    expect(harness.binding.roleId, 'role-existing');
+  });
   testWidgets('public device flow creates, saves, and binds an AI role', (
     tester,
   ) async {

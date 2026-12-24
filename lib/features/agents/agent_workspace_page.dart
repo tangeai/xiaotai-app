@@ -560,7 +560,7 @@ class _RoleFilesState extends ConsumerState<_RoleFiles> {
 
   @override
   Widget build(BuildContext context) => busy
-      ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator())
+      ? const Icon(Icons.hourglass_top, semanticLabel: "处理中")
       : PopupMenuButton<bool>(
           tooltip: '配置操作',
           onSelected: run,

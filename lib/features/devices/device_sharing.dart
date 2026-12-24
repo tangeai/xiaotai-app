@@ -342,3 +342,21 @@ class _CodePainter extends CustomPainter {
   @override
   bool shouldRepaint(_CodePainter oldDelegate) => image != oldDelegate.image;
 }
+
+Future<void> showSharingSheet(
+  BuildContext context,
+  String name,
+  String id, {
+  required bool manage,
+}) => showModalBottomSheet<void>(
+  context: context,
+  useSafeArea: true,
+  isScrollControlled: true,
+  builder: (_) => FractionallySizedBox(
+    heightFactor: .84,
+    child: ClipRRect(
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
+      child: SharePage(name: name, deviceId: id, manage: manage),
+    ),
+  ),
+);

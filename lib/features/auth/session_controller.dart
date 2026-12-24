@@ -11,6 +11,7 @@ class SessionState {
     required this.status,
     this.credentials,
     this.firstVisit = false,
+    this.expired = false,
   });
 
   const SessionState.unknown() : this._(status: SessionStatus.unknown);
@@ -18,11 +19,17 @@ class SessionState {
   const SessionState.authenticated(SessionCredentials credentials)
     : this._(status: SessionStatus.authenticated, credentials: credentials);
 
-  const SessionState.unauthenticated({bool firstVisit = false})
-    : this._(firstVisit: firstVisit, status: SessionStatus.unauthenticated);
+  const SessionState.unauthenticated({
+    bool firstVisit = false,
+    bool expired = false,
+  }) : this._(
+         expired: expired,
+         firstVisit: firstVisit,
+         status: SessionStatus.unauthenticated,
+       );
 
   final SessionStatus status;
-  final bool firstVisit;
+  final bool firstVisit, expired;
   final SessionCredentials? credentials;
 }
 
@@ -92,7 +99,7 @@ class SessionController extends StateNotifier<SessionState> {
     await _store.clear();
     if (mounted) {
       _generation++;
-      state = const SessionState.unauthenticated();
+      state = SessionState.unauthenticated(expired: generation != null);
     }
   });
 }

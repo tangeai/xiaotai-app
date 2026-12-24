@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:thingconnect/features/agents/agent_workspace_page.dart';
@@ -56,10 +56,47 @@ abstract final class AppRoutes {
 }
 
 final appRouterProvider = Provider<GoRouter>((ref) {
+  late final GoRouter router;
+  // Only restore an empty binding form. Never replay a scan, live session or edit.
+  String? bindingOwner;
+  ref.listen<SessionState>(sessionControllerProvider, (before, after) {
+    if (after.expired) {
+      bindingOwner =
+          router
+                  .routerDelegate
+                  .currentConfiguration
+                  .matches
+                  .lastOrNull
+                  ?.matchedLocation ==
+              AppRoutes.bindDevice
+          ? before?.credentials?.userId
+          : null;
+    } else if (after.status == SessionStatus.authenticated) {
+      final owner = bindingOwner;
+      bindingOwner = null;
+      if (owner == null ||
+          owner.isEmpty ||
+          after.credentials?.userId != owner) {
+        return;
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (ref.read(sessionControllerProvider) == after &&
+            router
+                    .routerDelegate
+                    .currentConfiguration
+                    .matches
+                    .lastOrNull
+                    ?.matchedLocation ==
+                AppRoutes.devices) {
+          router.push<void>(AppRoutes.bindDevice);
+        }
+      });
+    }
+  });
   final refreshNotifier = _RouterRefreshNotifier(ref);
   ref.onDispose(refreshNotifier.dispose);
 
-  return GoRouter(
+  router = GoRouter(
     initialLocation: AppRoutes.splash,
     refreshListenable: refreshNotifier,
     redirect: (context, routerState) {
@@ -195,6 +232,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
     ],
   );
+  return router;
 });
 
 class _RouterRefreshNotifier extends ChangeNotifier {

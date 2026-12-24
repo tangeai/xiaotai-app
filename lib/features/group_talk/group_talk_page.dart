@@ -380,6 +380,9 @@ class _GroupTalkPageState extends ConsumerState<GroupTalkPage> {
                         child: TextButton(
                           key: Key(join ? 'room-join-tab' : 'room-create-tab'),
                           style: TextButton.styleFrom(
+                            disabledBackgroundColor: _join == join
+                                ? AppColors.primary
+                                : null,
                             backgroundColor: _join == join
                                 ? AppColors.primary
                                 : AppColors.primarySoft,

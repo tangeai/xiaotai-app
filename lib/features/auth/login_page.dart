@@ -13,6 +13,8 @@ import 'package:thingconnect/features/auth/auth_shell.dart';
 import 'package:thingconnect/features/auth/captcha_gateway.dart';
 import 'package:thingconnect/features/auth/legal_agreement.dart';
 
+import 'package:thingconnect/features/auth/session_controller.dart';
+
 class LoginPage extends ConsumerStatefulWidget {
   const LoginPage({super.key});
 
@@ -130,6 +132,8 @@ class _LoginPageState extends ConsumerState<LoginPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
+              if (ref.watch(sessionControllerProvider).expired)
+                const AuthInlineMessage(message: '会话已失效，请重新登录'),
               if (!captchaConfig.hasValue) ...<Widget>[
                 CaptchaConfigStatus(
                   value: captchaConfig,

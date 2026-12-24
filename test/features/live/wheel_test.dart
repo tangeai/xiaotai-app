@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:thingconnect/features/live/control_editor.dart';
 import 'package:thingconnect/features/live/hardware_controls.dart';
 
-List<HardwareKey> mappings(String mode) => HardwareKey.parse({
+List<HardwareKey> mappings(String mode) =>
+    HardwareKey.parse(controlFixture(mode));
+Map<String, dynamic> controlFixture(String mode) => {
   'dpad': {
     'visible': true,
     'field': 'motion',
@@ -34,8 +38,60 @@ List<HardwareKey> mappings(String mode) => HardwareKey.parse({
         'mode': 'click',
       },
   ],
-});
+};
 void main() {
+  testWidgets('configuration and hardware confirmations allow cancellation', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final config = controlFixture('click');
+    config['center']['mode'] = 'confirm';
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: ControlEditor(
+            view: {'effective': config, 'can_edit': true},
+            device: 'demo',
+            current: () => true,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('恢复设备默认'));
+    await tester.tap(find.text('恢复设备默认'));
+    await tester.pumpAndSettle();
+    expect(find.text('确定恢复设备默认配置吗？'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    final sent = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: HardwarePanel(
+            keys: HardwareKey.parse(config),
+            enabled: true,
+            collapsed: false,
+            send: (k, a) {
+              sent.add(k.value);
+              return true;
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('复位'));
+    await tester.pumpAndSettle();
+    expect(find.text('确定执行「复位」吗？'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(sent, isEmpty);
+  });
+
   for (final width in [320.0, 375.0, 430.0]) {
     testWidgets('direction sectors and side keys map by slot at $width', (
       tester,

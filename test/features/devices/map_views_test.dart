@@ -17,6 +17,7 @@ void main() {
       tester.view.physicalSize = Size(width.toDouble(), 812);
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
+      String current = 'sound';
       final requests = <RequestOptions>[];
       final schemes = [
         for (final i in [1, 2])
@@ -52,7 +53,7 @@ void main() {
             'records' => {
               'items': [
                 {
-                  'public_id': 'record',
+                  'public_id': current,
                   'device_id': 'DEMO',
                   'status': 'succeeded',
                   'results': [
@@ -63,11 +64,61 @@ void main() {
                 },
               ],
             },
-            'record' => {
+            'sound' => {
               'task': {
+                'pipeline': 'audio_direct',
                 'results': [
                   {
                     'name': '声音检测',
+                    'result': {'alarm': true, 'summary': '检测到异常声音'},
+                  },
+                ],
+              },
+            },
+            'image' => {
+              'task': {
+                'pipeline': 'image_batch_llm',
+                'question': '画面中有什么？',
+                'results': [
+                  {
+                    'name': 'AI 识图',
+                    'result': {'summary': '书桌和台灯'},
+                  },
+                ],
+              },
+              'capabilities': {'view_media_enabled': true},
+              'media': [
+                for (final i in [1, 2, 3])
+                  {
+                    'role': 'source',
+                    'media_type': 'image',
+                    'available': i != 3,
+                    'media_id': i,
+                    'seq': i,
+                    'width': 640,
+                    'height': 480,
+                    'file_bytes': 2048,
+                  },
+              ],
+            },
+            'meeting' => {
+              'capabilities': {
+                'playback_enabled': true,
+                'export_pdf_enabled': true,
+              },
+              'media': [
+                {
+                  'role': 'source',
+                  'media_type': 'audio',
+                  'available': true,
+                  'media_id': 1,
+                },
+              ],
+              'task': {
+                'pipeline': 'audio_asr_llm',
+                'results': [
+                  {
+                    'name': '会议纪要',
                     'summary_stage': {
                       'status': 'succeeded',
                       'output_schema': {'mode': 'rich_doc', 'fields': []},
@@ -88,7 +139,7 @@ void main() {
                         ],
                       },
                     },
-                    'result': {'summary': '示例摘要', 'alarm': true},
+                    'result': {'summary': '会议重点'},
                     'asr': {'status': 'succeeded'},
                   },
                 ],
@@ -153,7 +204,22 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      await open(const SharePage(deviceId: 'DEMO', manage: true));
+      Future<void> share(bool manage) async {
+        await open(
+          Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () =>
+                    showSharingSheet(context, '示例设备', 'DEMO', manage: manage),
+                child: const Text('打开'),
+              ),
+            ),
+          ),
+        );
+        await tap('打开');
+      }
+
+      await share(true);
       expect(
         tester.getTopLeft(find.text('已分享给')).dy,
         lessThan(tester.getTopLeft(find.text('待领取的邀请')).dy),
@@ -166,7 +232,7 @@ void main() {
       await open(ClaimPage(token: 'A' * 43));
       expect(find.textContaining('二维码已过期'), findsOneWidget);
       expect(find.text('重试'), findsNothing);
-      await open(const SharePage(deviceId: 'DEMO', manage: false));
+      await share(false);
       expect(find.textContaining('有效至'), findsOneWidget);
       await open(const ActivityPage.conversations('DEMO'));
       await tap('下一页');
@@ -207,10 +273,23 @@ void main() {
       await tap('声音检测');
       expect(find.text('摘要'), findsOneWidget);
       await tap('DEMO · 已完成');
+      expect(find.text('异常告警'), findsOneWidget);
+      await tester.tap(find.byType(CloseButton));
+      await tester.pumpAndSettle();
+      current = 'image';
+      await tap('识图');
+      await tap('DEMO · 已完成');
+      expect(find.text('提问 · 画面中有什么？'), findsOneWidget);
+      await tester.tap(find.byType(CloseButton));
+      await tester.pumpAndSettle();
+      current = 'meeting';
+      await tap('会议纪要');
+      await tap('DEMO · 已完成');
       expect(find.text('项目进度'), findsOneWidget);
       expect(find.byTooltip('从此处播放'), findsNothing);
       await tap('转写原文');
       expect(find.text('示例发言'), findsOneWidget);
+      expect(find.byTooltip('从此处播放'), findsOneWidget);
       expect(
         summaryText(
           {
