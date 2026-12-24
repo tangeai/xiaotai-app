@@ -71,6 +71,8 @@ class AccountField extends StatelessWidget {
       registration ? AutofillHints.newUsername : AutofillHints.username,
     ],
     decoration: InputDecoration(
+      floatingLabelBehavior: FloatingLabelBehavior.always,
+      border: const OutlineInputBorder(),
       labelText: emailOnly ? '邮箱' : '账号',
       hintText: emailOnly
           ? '请输入邮箱地址'
@@ -119,6 +121,8 @@ class _AuthPasswordFieldState extends State<AuthPasswordField> {
       validator: widget.validator,
       onFieldSubmitted: widget.onFieldSubmitted,
       decoration: InputDecoration(
+        floatingLabelBehavior: FloatingLabelBehavior.always,
+        border: const OutlineInputBorder(),
         labelText: widget.label,
         hintText: widget.hint,
         prefixIcon: const Icon(Icons.lock_outline_rounded),
@@ -163,6 +167,8 @@ class VerificationCodeField extends StatelessWidget {
       ],
       validator: AuthValidators.verificationCode,
       decoration: const InputDecoration(
+        floatingLabelBehavior: FloatingLabelBehavior.always,
+        border: OutlineInputBorder(),
         labelText: '验证码',
         hintText: '6 位数字',
         counterText: '',
