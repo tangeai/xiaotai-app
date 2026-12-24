@@ -903,8 +903,9 @@ class _RemarkDialogState extends State<_RemarkDialog> {
           message: '关闭后将丢失未保存的修改。',
           cancelLabel: '继续编辑',
           confirmLabel: '放弃修改',
-        ))
+        )) {
       return;
+    }
     if (mounted) Navigator.pop(context);
   }
 
@@ -922,8 +923,9 @@ class _RemarkDialogState extends State<_RemarkDialog> {
           message: '删除后双方都不再是好友，需要重新申请并同意后才能恢复联系。',
           confirmLabel: '删除',
           destructive: true,
-        ))
+        )) {
       return;
+    }
     if (!mounted) return;
     setState(() => busy = true);
     final success = remove

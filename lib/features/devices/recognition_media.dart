@@ -394,8 +394,9 @@ class _MediaState extends ConsumerState<RecognitionMedia>
                     caps['playback_enabled'] == true &&
                     mediaAvailable(source, now)
                 ? (ms) {
-                    if (mediaAvailable(source, DateTime.now()))
+                    if (mediaAvailable(source, DateTime.now())) {
                       unawaited(toggle(source, startMs: ms));
+                    }
                   }
                 : null,
           ),
