@@ -9,6 +9,150 @@ import 'package:thingconnect/features/auth/auth_repository.dart';
 import '../../helpers/stub_http_client_adapter.dart';
 
 void main() {
+  group('account transport', () {
+    final requests = <RequestOptions>[];
+    late ApiClient client;
+    late ApiAuthRepository repository;
+    setUp(() {
+      requests.clear();
+      client = ApiClient(
+        Dio(BaseOptions(baseUrl: 'https://example.invalid'))
+          ..httpClientAdapter = StubHttpClientAdapter((options) {
+            requests.add(options);
+            return (
+              statusCode: 200,
+              body: <String, Object?>{
+                'code': 200,
+                'msg': 'ok',
+                'data': {
+                  'registration_token': 'grant',
+                  'token': 'session',
+                  'user_id': 42,
+                },
+              },
+            );
+          }),
+      );
+      repository = ApiAuthRepository(client, language: 'zh');
+    });
+    const proof = CaptchaToken(captchaId: 'web', validate: 'proof');
+    const mobile = (phone: true, value: '13800138000');
+    const email = (phone: false, value: 'test@example.com');
+    for (final account in [mobile, email]) {
+      test(
+        'send, verify, register and login for phone=${account.phone}',
+        () async {
+          await repository.sendRegistrationCode(
+            account: account,
+            captchaToken: proof,
+          );
+          final grant = await repository.verifyRegistration(account, '012345');
+          final result = await repository.register(
+            account: account,
+            registrationToken: grant,
+            password: 'abcdef',
+          );
+          expect(result.token, 'session');
+          await repository.signIn(
+            account: account,
+            password: 'abcdef',
+            captchaToken: proof,
+          );
+          final base = account.phone ? '/v1/user/phone' : '/v1/user';
+          final identity = account.phone
+              ? {'phone': '+8613800138000'}
+              : {'email': 'test@example.com'};
+          final captcha = account.phone
+              ? {
+                  'captcha': {
+                    'provider': 'yidun',
+                    'token': 'proof',
+                    'metadata': {'captcha_id': 'web', 'user': ''},
+                  },
+                }
+              : proof.toJson();
+          expect(requests.map((r) => r.path), [
+            '$base/send-code',
+            '$base/register/verify-code',
+            '$base/register',
+            '$base/login',
+          ]);
+          expect(requests.map((r) => r.data), [
+            {...identity, ...captcha},
+            {...identity, 'code': '012345'},
+            {...identity, 'registration_token': 'grant', 'password': 'abcdef'},
+            {...identity, 'password': 'abcdef', ...captcha},
+          ]);
+          expect(
+            requests.every((r) => r.headers['Accept-Language'] == 'zh'),
+            isTrue,
+          );
+        },
+      );
+    }
+
+    Future<void> blocked(AuthAccount account) async {
+      await expectLater(
+        repository.sendRegistrationCode(account: account),
+        throwsFormatException,
+      );
+      await expectLater(
+        repository.verifyRegistration(account, '123456'),
+        throwsFormatException,
+      );
+      await expectLater(
+        repository.register(
+          account: account,
+          password: 'abcdef',
+          registrationToken: 'grant',
+        ),
+        throwsFormatException,
+      );
+      expect(requests, isEmpty);
+    }
+
+    test('foreign or malformed phones never issue requests', () async {
+      expect(mainlandPhone(' +8613800138000 '), '+8613800138000');
+      expect(mainlandPhone('19912345678'), '+8619912345678');
+      for (final input in [
+        '',
+        '12345678901',
+        '1380013800',
+        '138001380000',
+        '8613800138000',
+        '008613800138000',
+        '+113800138000',
+        '+85213800138000',
+        '+88613800138000',
+        '+86113800138000',
+        '+86+113800138000',
+        '+86+8613800138000',
+        '+86 13800138000',
+        'abc13800138000',
+        '１３８００１３８０００',
+        '13800138000x',
+      ]) {
+        final account = (phone: true, value: input);
+        await blocked(account);
+        await expectLater(
+          repository.signIn(account: account, password: 'abcdef'),
+          throwsFormatException,
+        );
+        expect(requests, isEmpty);
+      }
+    });
+    test('English restricts registration only', () async {
+      repository = ApiAuthRepository(client, language: 'en');
+      await blocked(mobile);
+      await repository.signIn(account: mobile, password: 'abcdef');
+      await repository.sendRegistrationCode(account: email);
+      expect(requests.map((r) => r.path), [
+        '/v1/user/phone/login',
+        '/v1/user/send-code',
+      ]);
+    });
+  });
+
   test('uses Web ID and respects explicit disablement', () {
     final config = {
       'enabled': true,
@@ -66,7 +210,7 @@ void main() {
 
     final config = await repository.getCaptchaConfig();
     final credentials = await repository.signIn(
-      email: ' user@example.com ',
+      account: (phone: false, value: ' user@example.com '),
       password: 'password',
       captchaToken: const CaptchaToken(
         captchaId: 'captcha-1',
@@ -104,7 +248,10 @@ void main() {
     final repository = ApiAuthRepository(ApiClient(dio));
 
     expect(
-      repository.signIn(email: 'user@example.com', password: 'wrong'),
+      repository.signIn(
+        account: (phone: false, value: 'user@example.com'),
+        password: 'wrong',
+      ),
       throwsA(
         isA<AppFailure>()
             .having((failure) => failure.businessCode, 'businessCode', 4091)
@@ -132,14 +279,14 @@ void main() {
       final repository = ApiAuthRepository(ApiClient(dio));
 
       await repository.sendRegistrationCode(
-        email: 'user@example.com',
+        account: (phone: false, value: 'user@example.com'),
         captchaToken: const CaptchaToken(
           captchaId: 'web',
           validate: 'register',
         ),
       );
       await repository.sendPasswordResetCode(
-        email: 'user@example.com',
+        account: (phone: false, value: 'user@example.com'),
         captchaToken: const CaptchaToken(captchaId: 'web', validate: 'reset'),
       );
       expect(proofs, ['register', 'reset']);

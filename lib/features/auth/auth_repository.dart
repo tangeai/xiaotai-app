@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:thingconnect/core/network/api_client.dart';
 import 'package:thingconnect/core/network/api_failure.dart';
@@ -9,36 +11,53 @@ abstract interface class AuthRepository {
   Future<CaptchaConfig> getCaptchaConfig();
 
   Future<SessionCredentials> signIn({
-    required String email,
+    required AuthAccount account,
     required String password,
     CaptchaToken? captchaToken,
   });
 
   Future<void> sendRegistrationCode({
-    required String email,
+    required AuthAccount account,
     CaptchaToken? captchaToken,
   });
 
+  Future<String> verifyRegistration(AuthAccount account, String code);
   Future<SessionCredentials> register({
-    required String email,
+    required AuthAccount account,
     required String password,
-    required String code,
+    required String registrationToken,
   });
 
   Future<void> sendPasswordResetCode({
-    required String email,
+    required AuthAccount account,
     CaptchaToken? captchaToken,
   });
 
   Future<void> resetPassword({
-    required String email,
+    required AuthAccount account,
     required String password,
     required String code,
   });
 }
 
 class ApiAuthRepository implements AuthRepository {
-  const ApiAuthRepository(this._apiClient);
+  const ApiAuthRepository(this._apiClient, {this.language});
+  final String? language;
+  Map<String, String> _headers(
+    AuthAccount account, {
+    bool registering = false,
+  }) {
+    final lang = language ?? PlatformDispatcher.instance.locale.languageCode;
+    if (account.phone &&
+        registering &&
+        lang.split('-').first.toLowerCase() == 'en') {
+      throw const FormatException('Email required');
+    }
+    if (!account.phone && AccountValidation.email(account.value) != null) {
+      throw const FormatException('Invalid email');
+    }
+    return {'Accept-Language': lang};
+  }
 
   final ApiClient _apiClient;
 
@@ -54,17 +73,18 @@ class ApiAuthRepository implements AuthRepository {
 
   @override
   Future<SessionCredentials> signIn({
-    required String email,
+    required AuthAccount account,
     required String password,
     CaptchaToken? captchaToken,
   }) async {
     final response = await _apiClient.post<SessionCredentials>(
-      '/v1/user/login',
+      '${account.base}/login',
+      headers: _headers(account),
       serviceKind: ServiceKind.user,
       data: <String, Object?>{
-        'email': email.trim(),
+        ...account.identity,
         'password': password,
-        ...?_captchaData(captchaToken),
+        ...?_captchaData(account, captchaToken),
       },
       decode: _decodeCredentials,
     );
@@ -73,33 +93,53 @@ class ApiAuthRepository implements AuthRepository {
 
   @override
   Future<void> sendRegistrationCode({
-    required String email,
+    required AuthAccount account,
     CaptchaToken? captchaToken,
   }) async {
     await _apiClient.post<Object?>(
-      '/v1/user/send-code',
+      '${account.base}/send-code',
+      headers: _headers(account, registering: true),
       serviceKind: ServiceKind.user,
       data: <String, Object?>{
-        'email': email.trim(),
-        ...?_captchaData(captchaToken),
+        ...account.identity,
+        ...?_captchaData(account, captchaToken),
       },
       decode: (json) => json,
     );
   }
 
   @override
+  Future<String> verifyRegistration(AuthAccount account, String code) async {
+    final response = await _apiClient.post<String>(
+      '${account.base}/register/verify-code',
+      headers: _headers(account, registering: true),
+      serviceKind: ServiceKind.user,
+      data: {...account.identity, 'code': code},
+      decode: (json) {
+        final token = json is Map ? json['registration_token'] : null;
+        if (token is! String || token.trim().isEmpty) {
+          throw const FormatException('Missing registration grant');
+        }
+        return token;
+      },
+    );
+    return response.data;
+  }
+
+  @override
   Future<SessionCredentials> register({
-    required String email,
+    required AuthAccount account,
     required String password,
-    required String code,
+    required String registrationToken,
   }) async {
     final response = await _apiClient.post<SessionCredentials>(
-      '/v1/user/register',
+      '${account.base}/register',
+      headers: _headers(account, registering: true),
       serviceKind: ServiceKind.user,
       data: <String, Object?>{
-        'email': email.trim(),
+        ...account.identity,
         'password': password,
-        'code': code,
+        'registration_token': registrationToken,
       },
       decode: _decodeCredentials,
     );
@@ -108,15 +148,15 @@ class ApiAuthRepository implements AuthRepository {
 
   @override
   Future<void> sendPasswordResetCode({
-    required String email,
+    required AuthAccount account,
     CaptchaToken? captchaToken,
   }) async {
     await _apiClient.post<Object?>(
-      '/v1/user/password-reset/send-code',
+      '${account.base}/password-reset/send-code',
       serviceKind: ServiceKind.user,
       data: <String, Object?>{
-        'email': email.trim(),
-        ...?_captchaData(captchaToken),
+        ...account.identity,
+        ...?_captchaData(account, captchaToken),
       },
       decode: (json) => json,
     );
@@ -124,15 +164,15 @@ class ApiAuthRepository implements AuthRepository {
 
   @override
   Future<void> resetPassword({
-    required String email,
+    required AuthAccount account,
     required String password,
     required String code,
   }) async {
     await _apiClient.post<Object?>(
-      '/v1/user/password-reset',
+      '${account.base}/password-reset',
       serviceKind: ServiceKind.user,
       data: <String, Object?>{
-        'email': email.trim(),
+        ...account.identity,
         'password': password,
         'code': code,
       },
@@ -140,9 +180,21 @@ class ApiAuthRepository implements AuthRepository {
     );
   }
 
-  static Map<String, String>? _captchaData(CaptchaToken? token) {
+  static Map<String, Object?>? _captchaData(
+    AuthAccount account,
+    CaptchaToken? token,
+  ) {
     if (token == null) {
       return null;
+    }
+    if (account.phone) {
+      return {
+        'captcha': {
+          'provider': 'yidun',
+          'token': token.validate,
+          'metadata': {'captcha_id': token.captchaId, 'user': token.user},
+        },
+      };
     }
     return token.toJson();
   }
@@ -161,15 +213,18 @@ class ApiAuthRepository implements AuthRepository {
 }
 
 abstract final class AuthErrorMessages {
-  static String from(Object error) {
+  static String from(Object error, {bool phone = false}) {
     if (error is! AppFailure) {
       return '操作失败，请稍后重试';
     }
     return switch (error.businessCode) {
-      4091 => '邮箱或密码错误',
+      4092 => '该账号尚未注册，请先注册',
+      40014 => '请输入正确的中国大陆手机号',
+      40015 => '请使用邮箱注册',
+      4091 => phone ? '手机号或密码错误' : '邮箱或密码错误',
       40012 => '人机验证失败，请重试',
       40013 => '验证码错误或已过期',
-      4090 => '该邮箱已注册，请直接登录',
+      4090 => phone ? '该手机号已注册，请直接登录或找回密码' : '该邮箱已注册，请直接登录',
       429 => '操作过于频繁，请稍后重试',
       40000 => '输入内容有误，请检查后重试',
       50000 => '服务暂时不可用，请稍后重试',

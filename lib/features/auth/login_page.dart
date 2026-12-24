@@ -22,26 +22,44 @@ class LoginPage extends ConsumerStatefulWidget {
 
 class _LoginPageState extends ConsumerState<LoginPage> {
   final _formKey = GlobalKey<FormState>();
-  final _emailController = TextEditingController();
+  final _accountController = TextEditingController();
   final _passwordController = TextEditingController();
   var _isVerifying = false;
   var _agreedToLegal = true;
 
+  bool _phone = false;
+  AuthAccount get _account {
+    final raw = _accountController.text.trim();
+    return (phone: _phone, value: _phone ? mainlandPhone(raw) ?? raw : raw);
+  }
+
+  void _edited() {
+    ref.invalidate(loginControllerProvider);
+  }
+
+  void _switch() {
+    setState(() => _phone = !_phone);
+    _accountController.clear();
+    _passwordController.clear();
+
+    _edited();
+  }
+
   @override
   void dispose() {
-    _emailController.dispose();
+    _accountController.dispose();
     _passwordController.dispose();
     super.dispose();
   }
 
   Future<void> _submit() async {
-    if (_isVerifying) return;
+    if (_isVerifying || ref.read(loginControllerProvider).isLoading) return;
     if (!_agreedToLegal) {
       AppSnackbar.showError(context, '请先同意隐私政策和用户服务协议');
       return;
     }
     final validationError =
-        AuthValidators.email(_emailController.text) ??
+        AuthValidators.account(_account) ??
         AuthValidators.requiredPassword(_passwordController.text);
     if (validationError != null) {
       AppSnackbar.showError(context, validationError);
@@ -53,7 +71,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     }
     FocusScope.of(context).unfocus();
 
-    final email = _emailController.text;
+    final submitted = _account;
     final password = _passwordController.text;
     CaptchaToken? captchaToken;
     final config = configState.requireValue;
@@ -70,7 +88,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       }
       if (!mounted ||
           captchaToken == null ||
-          email != _emailController.text ||
+          submitted != _account ||
           password != _passwordController.text ||
           !_agreedToLegal) {
         return;
@@ -80,7 +98,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     await ref
         .read(loginControllerProvider.notifier)
         .submit(
-          email: _emailController.text,
+          account: _account,
           password: _passwordController.text,
           captchaToken: captchaToken,
         );
@@ -108,18 +126,12 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                 ),
                 const SizedBox(height: AppSpacing.lg),
               ],
-              TextFormField(
-                controller: _emailController,
-                autovalidateMode: AutovalidateMode.disabled,
-                keyboardType: TextInputType.emailAddress,
-                textInputAction: TextInputAction.next,
-                autofillHints: const <String>[AutofillHints.username],
-                validator: AuthValidators.email,
-                decoration: const InputDecoration(
-                  labelText: '邮箱',
-                  hintText: '请输入邮箱地址',
-                  prefixIcon: Icon(Icons.mail_outline_rounded),
-                ),
+              AccountField(
+                controller: _accountController,
+                phone: _phone,
+                busy: isBusy,
+                onEdit: _edited,
+                onSwitch: _switch,
               ),
               const SizedBox(height: AppSpacing.md),
               AuthPasswordField(

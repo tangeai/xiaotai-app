@@ -6,20 +6,11 @@ import 'package:thingconnect/core/ui/app_components.dart';
 import 'package:thingconnect/features/auth/auth_models.dart';
 
 abstract final class AuthValidators {
-  static final _emailPattern = RegExp(
-    r"^[A-Za-z0-9.!#$%&'*+/=?^_\x60{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$",
-  );
+  static String? email(String? value) => AccountValidation.email(value);
 
-  static String? email(String? value) {
-    final email = value?.trim() ?? '';
-    if (email.isEmpty) {
-      return '请输入邮箱地址';
-    }
-    if (!_emailPattern.hasMatch(email)) {
-      return '请输入正确的邮箱地址';
-    }
-    return null;
-  }
+  static String? account(AuthAccount account) => account.phone
+      ? (mainlandPhone(account.value) == null ? '请输入正确的中国大陆手机号' : null)
+      : email(account.value);
 
   static String? requiredPassword(String? value) {
     if (value == null || value.isEmpty) {
@@ -46,6 +37,50 @@ abstract final class AuthValidators {
       return '请输入 6 位数字验证码';
     }
     return null;
+  }
+}
+
+class AccountField extends StatelessWidget {
+  const AccountField({
+    super.key,
+    required this.controller,
+    required this.phone,
+    required this.busy,
+    required this.onSwitch,
+    this.onEdit,
+    this.registration = false,
+  });
+  final TextEditingController controller;
+  final bool phone, busy, registration;
+  final VoidCallback? onSwitch;
+  final VoidCallback? onEdit;
+
+  @override
+  Widget build(BuildContext context) {
+    return TextFormField(
+      key: ValueKey(phone),
+      controller: controller,
+      readOnly: busy,
+      onChanged: (_) => onEdit?.call(),
+      keyboardType: phone ? TextInputType.phone : TextInputType.emailAddress,
+      textInputAction: TextInputAction.next,
+      autofillHints: [
+        registration ? AutofillHints.newUsername : AutofillHints.username,
+      ],
+      decoration: InputDecoration(
+        labelText: phone ? '大陆手机号' : '邮箱',
+        hintText: phone ? '11 位号码或 +86' : '请输入邮箱地址',
+        prefixIcon: Icon(
+          phone ? Icons.phone_android : Icons.mail_outline_rounded,
+        ),
+        suffixIcon: onSwitch == null
+            ? null
+            : TextButton(
+                onPressed: busy ? null : onSwitch,
+                child: Text(phone ? '用邮箱' : '用手机号'),
+              ),
+      ),
+    );
   }
 }
 

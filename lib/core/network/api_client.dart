@@ -40,6 +40,7 @@ class ApiClient {
     ProgressCallback? onSendProgress,
     CancelToken? cancelToken,
     Duration? receiveTimeout,
+    Map<String, String>? headers,
   }) {
     return _request<T>(
       path,
@@ -51,6 +52,7 @@ class ApiClient {
       onSendProgress: onSendProgress,
       cancelToken: cancelToken,
       receiveTimeout: receiveTimeout,
+      headers: headers,
     );
   }
 
@@ -103,6 +105,7 @@ class ApiClient {
     ProgressCallback? onSendProgress,
     CancelToken? cancelToken,
     Duration? receiveTimeout,
+    Map<String, String>? headers,
   }) async {
     try {
       final response = await _dio.request<Object?>(
@@ -115,6 +118,7 @@ class ApiClient {
           method: method,
           contentType: contentType,
           receiveTimeout: receiveTimeout,
+          headers: headers,
           // ThingConnect returns useful business envelopes for non-2xx status
           // codes. Parse them before Dio converts the response to a generic
           // transport error.

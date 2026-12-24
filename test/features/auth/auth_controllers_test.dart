@@ -29,7 +29,7 @@ void main() {
   test('login stores credentials and authenticates the session', () async {
     when(
       () => repository.signIn(
-        email: 'user@example.com',
+        account: (phone: false, value: 'user@example.com'),
         password: 'password',
         captchaToken: null,
       ),
@@ -39,7 +39,7 @@ void main() {
     final controller = LoginController(repository, sessionController);
 
     final succeeded = await controller.submit(
-      email: 'user@example.com',
+      account: (phone: false, value: 'user@example.com'),
       password: 'password',
     );
 
@@ -52,7 +52,7 @@ void main() {
   test('login exposes a specific invalid-credentials message', () async {
     when(
       () => repository.signIn(
-        email: 'user@example.com',
+        account: (phone: false, value: 'user@example.com'),
         password: 'wrong',
         captchaToken: null,
       ),
@@ -67,7 +67,7 @@ void main() {
     final controller = LoginController(repository, sessionController);
 
     final succeeded = await controller.submit(
-      email: 'user@example.com',
+      account: (phone: false, value: 'user@example.com'),
       password: 'wrong',
     );
 
@@ -79,9 +79,9 @@ void main() {
   test('registration signs in with returned credentials', () async {
     when(
       () => repository.register(
-        email: 'user@example.com',
+        account: (phone: false, value: 'user@example.com'),
         password: 'password',
-        code: '123456',
+        registrationToken: 'grant',
       ),
     ).thenAnswer(
       (_) async => const SessionCredentials(token: 'jwt', userId: 'user-2'),
@@ -89,9 +89,9 @@ void main() {
     final controller = RegistrationController(repository, sessionController);
 
     final succeeded = await controller.submit(
-      email: 'user@example.com',
+      account: (phone: false, value: 'user@example.com'),
       password: 'password',
-      code: '123456',
+      registrationToken: 'grant',
     );
 
     expect(succeeded, isTrue);
@@ -104,7 +104,7 @@ void main() {
     () async {
       when(
         () => repository.sendRegistrationCode(
-          email: 'user@example.com',
+          account: (phone: false, value: 'user@example.com'),
           captchaToken: null,
         ),
       ).thenAnswer((_) async {});
@@ -115,15 +115,19 @@ void main() {
         tickDuration: const Duration(milliseconds: 2),
       );
 
-      final first = await controller.send(email: 'user@example.com');
-      final duplicate = await controller.send(email: 'user@example.com');
+      final first = await controller.send(
+        account: (phone: false, value: 'user@example.com'),
+      );
+      final duplicate = await controller.send(
+        account: (phone: false, value: 'user@example.com'),
+      );
 
       expect(first, isTrue);
       expect(duplicate, isFalse);
       expect(controller.state.secondsRemaining, 2);
       verify(
         () => repository.sendRegistrationCode(
-          email: 'user@example.com',
+          account: (phone: false, value: 'user@example.com'),
           captchaToken: null,
         ),
       ).called(1);
@@ -140,7 +144,7 @@ void main() {
     );
     when(
       () => repository.resetPassword(
-        email: 'user@example.com',
+        account: (phone: false, value: 'user@example.com'),
         password: 'new-password',
         code: '654321',
       ),
@@ -148,7 +152,7 @@ void main() {
     final controller = PasswordResetController(repository, sessionController);
 
     final succeeded = await controller.submit(
-      email: 'user@example.com',
+      account: (phone: false, value: 'user@example.com'),
       password: 'new-password',
       code: '654321',
     );
