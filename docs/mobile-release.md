@@ -17,7 +17,7 @@
 - iOS 需要 IOS_P12_BASE64（含私钥的 Apple Distribution 证书）、IOS_P12_PASSWORD（非空）、IOS_PROFILE_BASE64（同团队、包含该证书且匹配 com.tangeai.thingconnect 的 App Store 描述文件）。从描述文件读取 Team ID。
 - 若 TiRTC Maven 需要鉴权，请配置只读的 TIRTC_MAVEN_USERNAME 和 TIRTC_MAVEN_PASSWORD，普通 CI 也使用这两个仓库 Secrets。
 
-请求签名时，某端材料部分缺失或无效会导致该端失败。日志中若出现 CocoaPods 版本冲突，可在 flutter pub get 后进入 ios 执行 pod update TiRTC，与 CI 一致。Android CI 使用 JDK 17。
+请求签名时，某端材料部分缺失或无效会导致该端失败。CI 在 flutter pub get 后执行 bash .github/install-pods.sh，使用 pod install 读取 ios/Podfile.lock。下载连接重置等网络错误最多重试两次，依赖版本冲突会直接失败。升级 TiRTC 时同步更新并提交锁文件。Android CI 使用 JDK 17。
 
 ## 版本验收与发布说明
 

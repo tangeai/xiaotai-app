@@ -70,8 +70,7 @@ jobs:
           flutter-version: 3.41.6
       - run: flutter pub get
       - if: matrix.platform == 'ios'
-        working-directory: ios
-        run: pod update TiRTC
+        run: bash .github/install-pods.sh
       - if: matrix.platform == 'android'
         env:
           STORE: ${{ env.SIGN == 'true' && secrets.ANDROID_KEYSTORE_BASE64 || '' }}
