@@ -1,0 +1,49 @@
+import 'package:flutter/widgets.dart';
+import 'package:thingconnect/core/rtc/rtc_session_state.dart';
+
+class RtcSessionConfig {
+  const RtcSessionConfig({
+    required this.appId,
+    required this.remoteId,
+    required this.token,
+  });
+
+  final String appId;
+  final String remoteId;
+  final String token;
+}
+
+abstract interface class RtcSession {
+  Stream<RtcSessionState> get states;
+
+  RtcSessionState get currentState;
+
+  Widget buildVideoView();
+
+  Future<void> start(RtcSessionConfig config);
+
+  Future<void> setMuted({required bool muted});
+
+  Future<void> startTalkback();
+
+  Future<void> stopTalkback();
+
+  Future<void> stop();
+
+  Future<void> dispose();
+}
+
+abstract interface class RtcSessionFactory {
+  RtcSession create();
+}
+
+class RtcException implements Exception {
+  const RtcException({required this.stage, required this.message, this.code});
+
+  final String stage;
+  final String message;
+  final int? code;
+
+  @override
+  String toString() => message;
+}

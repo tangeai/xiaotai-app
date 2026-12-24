@@ -1,0 +1,106 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:thingconnect/app/app_theme.dart';
+import 'package:thingconnect/features/agents/agent_models.dart';
+import 'package:thingconnect/features/devices/device_card.dart';
+import 'package:thingconnect/features/group_talk/group_talk_models.dart';
+
+import '../../helpers/device_fixtures.dart';
+
+void main() {
+  testWidgets('shows agent and room summaries, then only primary actions', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final snapshot = GroupTalkSnapshot.fromJson(<String, Object?>{
+      'online': false,
+      'desired_state': 'joined',
+      'state': 'waiting_device',
+      'room_id': 'room-1',
+      'room_code': '123456',
+      'online_count': 0,
+      'password_set': false,
+      'assignment_version': 1,
+    });
+
+    var openedAgents = false;
+    var openedGroupTalk = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: Scaffold(
+          body: Padding(
+            padding: const EdgeInsets.all(20),
+            child: DeviceCard(
+              device: deviceFixture(),
+              isBusy: false,
+              onRename: () {},
+              onReset: () {},
+              onLive: () {},
+              onAgents: () => openedAgents = true,
+              onContacts: () {},
+              agentRoleSummary: const AgentRoleCardSummary.loaded(
+                roleName: '哲学家',
+                isDefault: false,
+              ),
+              groupTalkSummary: GroupTalkCardSummary.loaded(snapshot),
+              onGroupTalk: () => openedGroupTalk = true,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('当前：哲学家'), findsOneWidget);
+    expect(find.text('123456'), findsOneWidget);
+    expect(find.byKey(const Key('device-agent-summary')), findsOneWidget);
+    expect(find.byKey(const Key('device-group-talk-summary')), findsOneWidget);
+    expect(
+      find.byKey(const Key('device-group-talk-relationship-dot')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('device-live-action')), findsOneWidget);
+    expect(find.byKey(const Key('device-contacts-action')), findsOneWidget);
+    expect(find.byKey(const Key('device-agent-action')), findsNothing);
+    expect(find.byKey(const Key('device-group-talk-action')), findsNothing);
+    expect(find.text('离线'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('device-agent-summary')));
+    await tester.tap(find.byKey(const Key('device-group-talk-summary')));
+    expect(openedAgents, isTrue);
+    expect(openedGroupTalk, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('shows an isolated summary error without hiding device data', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: Scaffold(
+          body: DeviceCard(
+            device: deviceFixture(),
+            isBusy: false,
+            onRename: () {},
+            onReset: () {},
+            onLive: () {},
+            onAgents: () {},
+            onContacts: () {},
+            agentRoleSummary: const AgentRoleCardSummary.failed(),
+            groupTalkSummary: const GroupTalkCardSummary.failed(),
+            onGroupTalk: () {},
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('客厅学习机'), findsOneWidget);
+    expect(find.text('角色获取失败，请刷新'), findsOneWidget);
+    expect(find.text('状态获取失败，请刷新'), findsOneWidget);
+    expect(find.byKey(const Key('device-group-talk-summary')), findsOneWidget);
+  });
+}

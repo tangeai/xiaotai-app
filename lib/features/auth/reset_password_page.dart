@@ -1,0 +1,208 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:thingconnect/app/app_theme.dart';
+import 'package:thingconnect/core/ui/app_snackbar.dart';
+import 'package:thingconnect/features/auth/auth_controllers.dart';
+import 'package:thingconnect/features/auth/auth_form_components.dart';
+import 'package:thingconnect/features/auth/auth_models.dart';
+import 'package:thingconnect/features/auth/auth_repository.dart';
+import 'package:thingconnect/features/auth/auth_shell.dart';
+import 'package:thingconnect/features/auth/captcha_gateway.dart';
+
+class ResetPasswordPage extends ConsumerStatefulWidget {
+  const ResetPasswordPage({super.key});
+
+  @override
+  ConsumerState<ResetPasswordPage> createState() => _ResetPasswordPageState();
+}
+
+class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
+  final _formKey = GlobalKey<FormState>();
+  final _emailFieldKey = GlobalKey<FormFieldState<String>>();
+  final _emailController = TextEditingController();
+  final _codeController = TextEditingController();
+  final _passwordController = TextEditingController();
+  final _confirmPasswordController = TextEditingController();
+  var _isVerifyingCode = false;
+
+  @override
+  void dispose() {
+    _emailController.dispose();
+    _codeController.dispose();
+    _passwordController.dispose();
+    _confirmPasswordController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _sendCode() async {
+    final validationError = AuthValidators.email(_emailController.text);
+    if (validationError != null) {
+      AppSnackbar.showError(context, validationError);
+      return;
+    }
+    final configState = ref.read(captchaConfigProvider);
+    if (!configState.hasValue) {
+      return;
+    }
+    FocusScope.of(context).unfocus();
+
+    CaptchaToken? captchaToken;
+    final config = configState.requireValue;
+    if (config.isEnabled) {
+      setState(() => _isVerifyingCode = true);
+      try {
+        captchaToken = await ref
+            .read(captchaGatewayProvider)
+            .verify(context, captchaId: config.captchaId);
+      } finally {
+        if (mounted) {
+          setState(() => _isVerifyingCode = false);
+        }
+      }
+      if (!mounted || captchaToken == null) {
+        return;
+      }
+    }
+
+    await ref
+        .read(
+          verificationCodeControllerProvider(
+            VerificationCodePurpose.passwordReset,
+          ).notifier,
+        )
+        .send(email: _emailController.text, captchaToken: captchaToken);
+  }
+
+  Future<void> _submit() async {
+    final validationError =
+        AuthValidators.email(_emailController.text) ??
+        AuthValidators.verificationCode(_codeController.text) ??
+        AuthValidators.newPassword(_passwordController.text) ??
+        _confirmPasswordValidator(_confirmPasswordController.text);
+    if (validationError != null) {
+      AppSnackbar.showError(context, validationError);
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    final succeeded = await ref
+        .read(passwordResetControllerProvider.notifier)
+        .submit(
+          email: _emailController.text,
+          password: _passwordController.text,
+          code: _codeController.text,
+        );
+    if (succeeded && mounted) {
+      AppSnackbar.showMessage(context, '密码已重置，请使用新密码登录');
+      context.go('/auth/login');
+    }
+  }
+
+  String? _confirmPasswordValidator(String? value) {
+    if (value == null || value.isEmpty) {
+      return '请再次输入新密码';
+    }
+    if (value != _passwordController.text) {
+      return '两次输入的密码不一致';
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final action = ref.watch(passwordResetControllerProvider);
+    final codeState = ref.watch(
+      verificationCodeControllerProvider(VerificationCodePurpose.passwordReset),
+    );
+    final captchaConfig = ref.watch(captchaConfigProvider);
+    final isCodeBusy = codeState.isSending || _isVerifyingCode;
+    final isBusy = action.isLoading || isCodeBusy;
+    final errorMessage = action.errorMessage ?? codeState.errorMessage;
+
+    return AuthShell(
+      title: '找回密码',
+      subtitle: '验证注册邮箱后设置新密码',
+      footerAction: TextButton(
+        onPressed: isBusy ? null : () => context.go('/auth/login'),
+        child: const Text('返回登录'),
+      ),
+      child: AutofillGroup(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              if (!captchaConfig.hasValue) ...<Widget>[
+                CaptchaConfigStatus(
+                  value: captchaConfig,
+                  onRetry: () => ref.invalidate(captchaConfigProvider),
+                ),
+                const SizedBox(height: AppSpacing.lg),
+              ],
+              TextFormField(
+                key: _emailFieldKey,
+                controller: _emailController,
+                autovalidateMode: AutovalidateMode.disabled,
+                keyboardType: TextInputType.emailAddress,
+                textInputAction: TextInputAction.next,
+                autofillHints: const <String>[AutofillHints.username],
+                validator: AuthValidators.email,
+                decoration: const InputDecoration(
+                  labelText: '注册邮箱',
+                  hintText: '请输入注册邮箱',
+                  prefixIcon: Icon(Icons.mail_outline_rounded),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              VerificationCodeField(
+                controller: _codeController,
+                isSending: isCodeBusy,
+                secondsRemaining: codeState.secondsRemaining,
+                onSend:
+                    captchaConfig.hasValue &&
+                        !isBusy &&
+                        !codeState.isCoolingDown
+                    ? _sendCode
+                    : null,
+              ),
+              const SizedBox(height: AppSpacing.md),
+              AuthPasswordField(
+                controller: _passwordController,
+                label: '新密码',
+                hint: '至少 6 位',
+                validator: AuthValidators.newPassword,
+                autofillHints: const <String>[AutofillHints.newPassword],
+              ),
+              const SizedBox(height: AppSpacing.md),
+              AuthPasswordField(
+                controller: _confirmPasswordController,
+                label: '确认新密码',
+                hint: '请再次输入新密码',
+                validator: _confirmPasswordValidator,
+                autofillHints: const <String>[AutofillHints.newPassword],
+                textInputAction: TextInputAction.done,
+              ),
+              if (errorMessage case final message?) ...<Widget>[
+                const SizedBox(height: AppSpacing.md),
+                AuthInlineMessage(message: message),
+              ] else if (codeState.isCoolingDown) ...<Widget>[
+                const SizedBox(height: AppSpacing.md),
+                const AuthInlineMessage(
+                  message: '如该邮箱已注册，验证码将发送至该邮箱',
+                  isSuccess: true,
+                ),
+              ],
+              const SizedBox(height: AppSpacing.lg),
+              AuthSubmitButton(
+                label: '重置密码',
+                loadingLabel: '重置中...',
+                isLoading: action.isLoading,
+                onPressed: isCodeBusy ? null : _submit,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

@@ -1,0 +1,288 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:thingconnect/core/rtc/microphone_permission_gateway.dart';
+import 'package:thingconnect/core/rtc/rtc_runtime.dart';
+import 'package:thingconnect/core/rtc/rtc_session.dart';
+import 'package:thingconnect/core/rtc/rtc_session_state.dart';
+import 'package:thingconnect/features/devices/device_models.dart';
+import 'package:thingconnect/features/live/live_controller.dart';
+import 'package:thingconnect/features/live/live_state.dart';
+
+import '../../helpers/fake_rtc_session.dart';
+import '../../helpers/mocks.dart';
+
+void main() {
+  late MockDeviceRepository repository;
+  late _FakeRuntime runtime;
+  late _QueueSessionFactory sessionFactory;
+  late _FakeMicrophonePermissionGateway permissionGateway;
+
+  setUp(() {
+    repository = MockDeviceRepository();
+    when(
+      () => repository.getRtcToken('TIRZ00000001'),
+    ).thenAnswer((_) async => _token());
+    runtime = _FakeRuntime();
+    sessionFactory = _QueueSessionFactory();
+    permissionGateway = _FakeMicrophonePermissionGateway();
+  });
+
+  LiveController createController() {
+    return LiveController(
+      deviceId: 'TIRZ00000001',
+      deviceRepository: repository,
+      runtime: runtime,
+      sessionFactory: sessionFactory,
+      microphonePermissionGateway: permissionGateway,
+      connectionTimeout: const Duration(seconds: 30),
+      retryDelay: Duration.zero,
+    );
+  }
+
+  test('uses the SDK default endpoint and reflects media states', () async {
+    final session = FakeRtcSession();
+    sessionFactory.sessions.add(session);
+    final controller = createController();
+
+    await controller.connect();
+
+    expect(controller.state.phase, LivePhase.connected);
+    expect(runtime.calls, <String>['app-1']);
+    expect(session.startConfig?.remoteId, 'TIRZ00000001');
+    expect(session.startConfig?.token, 'short-lived-token');
+    expect(controller.state.streamProfile?.cameraRotation, 90);
+    expect(
+      controller.state.streamProfile?.aspectRatio,
+      closeTo(16 / 9, 0.0001),
+    );
+    session.emit(
+      const RtcSessionState(
+        phase: RtcSessionPhase.connected,
+        audioPlaying: true,
+        videoRendering: true,
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.state.audioPlaying, isTrue);
+    expect(controller.state.videoRendering, isTrue);
+    expect(controller.state.statusLabel, '画面与声音已就绪');
+
+    await controller.leavePage();
+    controller.dispose();
+  });
+
+  test('automatically retries only once, then supports manual retry', () async {
+    final first = FakeRtcSession(autoConnect: false);
+    final second = FakeRtcSession(autoConnect: false);
+    final third = FakeRtcSession();
+    sessionFactory.sessions.addAll(<FakeRtcSession>[first, second, third]);
+    final controller = createController();
+
+    await controller.connect();
+    first.emit(
+      const RtcSessionState(
+        phase: RtcSessionPhase.failed,
+        errorCode: 7001,
+        errorMessage: '第一次失败',
+      ),
+    );
+    await _flushTimers();
+
+    expect(sessionFactory.createdCount, 2);
+    expect(controller.state.autoRetryCount, 1);
+    expect(first.calls, contains('dispose'));
+    second.emit(
+      const RtcSessionState(
+        phase: RtcSessionPhase.failed,
+        errorCode: 7002,
+        errorMessage: '第二次失败',
+      ),
+    );
+    await _flushTimers();
+
+    expect(controller.state.phase, LivePhase.failed);
+    expect(controller.state.errorCode, 7002);
+    expect(sessionFactory.createdCount, 2);
+    expect(second.calls, contains('dispose'));
+
+    await controller.retry();
+    expect(sessionFactory.createdCount, 3);
+    expect(controller.state.phase, LivePhase.connected);
+
+    await controller.leavePage();
+    controller.dispose();
+  });
+
+  test('pause releases the session and ignores its late callbacks', () async {
+    final session = FakeRtcSession(closeOnDispose: false);
+    sessionFactory.sessions.add(session);
+    final controller = createController();
+    await controller.connect();
+
+    await controller.pause();
+
+    expect(controller.state.phase, LivePhase.paused);
+    expect(
+      session.calls,
+      containsAllInOrder(<String>['start', 'stopTalkback', 'dispose']),
+    );
+    session.emit(
+      const RtcSessionState(
+        phase: RtcSessionPhase.connected,
+        videoRendering: true,
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.state.phase, LivePhase.paused);
+    expect(controller.state.videoRendering, isFalse);
+
+    await session.close();
+    await controller.leavePage();
+    controller.dispose();
+  });
+
+  test('resume reconnects once after repeated background events', () async {
+    final first = FakeRtcSession(closeOnDispose: false);
+    final second = FakeRtcSession();
+    sessionFactory.sessions.addAll(<FakeRtcSession>[first, second]);
+    final controller = createController();
+    await controller.connect();
+
+    await Future.wait<void>(<Future<void>>[
+      controller.pause(),
+      controller.pause(),
+    ]);
+
+    expect(controller.state.phase, LivePhase.paused);
+    expect(first.calls.where((call) => call == 'dispose'), hasLength(1));
+
+    await Future.wait<void>(<Future<void>>[
+      controller.resume(),
+      controller.resume(),
+    ]);
+
+    expect(sessionFactory.createdCount, 2);
+    expect(controller.state.phase, LivePhase.connected);
+    expect(second.calls.where((call) => call == 'start'), hasLength(1));
+
+    await first.close();
+    await controller.leavePage();
+    controller.dispose();
+  });
+
+  test(
+    'permission denial is explicit and permanent denial opens settings',
+    () async {
+      final session = FakeRtcSession();
+      sessionFactory.sessions.add(session);
+      final controller = createController();
+      await controller.connect();
+
+      permissionGateway.result = MicrophonePermissionResult.denied;
+      await controller.beginTalkback();
+      expect(controller.state.microphoneIssue, LiveMicrophoneIssue.denied);
+      expect(session.calls, isNot(contains('startTalkback')));
+
+      permissionGateway.result = MicrophonePermissionResult.permanentlyDenied;
+      await controller.beginTalkback();
+      expect(
+        controller.state.microphoneIssue,
+        LiveMicrophoneIssue.permanentlyDenied,
+      );
+      expect(await controller.openMicrophoneSettings(), isTrue);
+      expect(permissionGateway.openSettingsCalls, 1);
+
+      await controller.leavePage();
+      controller.dispose();
+    },
+  );
+
+  test(
+    'releasing the gesture while permission is pending never starts input',
+    () async {
+      final session = FakeRtcSession();
+      sessionFactory.sessions.add(session);
+      final permission = Completer<MicrophonePermissionResult>();
+      permissionGateway.pendingResult = permission.future;
+      final controller = createController();
+      await controller.connect();
+
+      final begin = controller.beginTalkback();
+      await controller.endTalkback();
+      permission.complete(MicrophonePermissionResult.granted);
+      await begin;
+
+      expect(session.calls, isNot(contains('startTalkback')));
+      await controller.leavePage();
+      controller.dispose();
+    },
+  );
+}
+
+RtcToken _token() {
+  return const RtcToken(
+    token: 'short-lived-token',
+    appId: 'app-1',
+    endpoint: 'https://rtc.example.com',
+    inCall: false,
+    streamProfile: StreamProfile(
+      cameraRotation: 90,
+      aspectRatio: 16 / 9,
+      horizontalMirror: true,
+      verticalMirror: false,
+      objectFit: 'contain',
+    ),
+  );
+}
+
+Future<void> _flushTimers() async {
+  await Future<void>.delayed(const Duration(milliseconds: 10));
+}
+
+class _FakeRuntime implements RtcRuntime {
+  final calls = <String>[];
+
+  @override
+  Future<void> ensureInitialized({required String appId}) async {
+    calls.add(appId);
+  }
+
+  @override
+  Future<RtcLogExportResult> exportAppLogs() async {
+    return (saved: true, path: '/tmp/thingconnect-tirtc.log');
+  }
+
+  @override
+  Future<RtcLogUploadResult> uploadLogs() async => (code: 0, logId: 'log-1');
+}
+
+class _QueueSessionFactory implements RtcSessionFactory {
+  final sessions = <FakeRtcSession>[];
+  var createdCount = 0;
+
+  @override
+  RtcSession create() {
+    final session = sessions[createdCount];
+    createdCount += 1;
+    return session;
+  }
+}
+
+class _FakeMicrophonePermissionGateway implements MicrophonePermissionGateway {
+  MicrophonePermissionResult result = MicrophonePermissionResult.granted;
+  Future<MicrophonePermissionResult>? pendingResult;
+  var openSettingsCalls = 0;
+
+  @override
+  Future<bool> openSettings() async {
+    openSettingsCalls += 1;
+    return true;
+  }
+
+  @override
+  Future<MicrophonePermissionResult> request() async {
+    return pendingResult ?? result;
+  }
+}

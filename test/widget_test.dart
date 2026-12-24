@@ -1,0 +1,559 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:thingconnect/app/app.dart';
+import 'package:thingconnect/app/app_config.dart';
+import 'package:thingconnect/app/app_theme.dart';
+import 'package:thingconnect/core/storage/session_store.dart';
+import 'package:thingconnect/core/ui/app_empty_view.dart';
+import 'package:thingconnect/core/ui/app_error_view.dart';
+import 'package:thingconnect/features/agents/agent_models.dart';
+import 'package:thingconnect/features/agents/agent_repository.dart';
+import 'package:thingconnect/features/auth/auth_models.dart';
+import 'package:thingconnect/features/auth/auth_repository.dart';
+import 'package:thingconnect/features/contacts/contact_models.dart';
+import 'package:thingconnect/features/contacts/contact_repository.dart';
+import 'package:thingconnect/features/devices/bind_device_page.dart';
+import 'package:thingconnect/features/devices/device_models.dart';
+import 'package:thingconnect/features/devices/device_repository.dart';
+import 'package:thingconnect/features/group_talk/group_talk_models.dart';
+import 'package:thingconnect/features/group_talk/group_talk_repository.dart';
+
+import 'helpers/device_fixtures.dart';
+import 'helpers/in_memory_session_store.dart';
+import 'helpers/mocks.dart';
+
+final _config = AppConfig(
+  apiBaseUri: Uri.parse('https://example.com'),
+  httpLogEnabled: false,
+);
+
+Override _captchaConfigOverride() {
+  return captchaConfigProvider.overrideWith(
+    (ref) async => const CaptchaConfig(captchaId: ''),
+  );
+}
+
+MockDeviceRepository _deviceRepositoryWith(List<DeviceSummary> devices) {
+  final repository = MockDeviceRepository();
+  when(() => repository.getDevices()).thenAnswer((_) async => devices);
+  return repository;
+}
+
+MockGroupTalkRepository _groupTalkRepositoryWith({
+  String desiredState = 'left',
+  String state = 'left',
+}) {
+  final repository = MockGroupTalkRepository();
+  when(() => repository.getSnapshot(any())).thenAnswer(
+    (_) async => GroupTalkSnapshot.fromJson(<String, Object?>{
+      'online': true,
+      'desired_state': desiredState,
+      'state': state,
+      if (desiredState == 'joined') 'room_id': 'room-1',
+      if (desiredState == 'joined') 'room_code': '123456',
+      if (desiredState == 'joined') 'online_count': 2,
+      if (desiredState == 'joined') 'assignment_version': 1,
+    }),
+  );
+  return repository;
+}
+
+MockAgentRepository _agentRepositoryWith({String? roleId = 'role-current'}) {
+  final repository = MockAgentRepository();
+  when(() => repository.getDefaultRole()).thenAnswer(
+    (_) async => AgentRole.fromJson(<String, Object?>{
+      'id': 'default-role',
+      'name': '探鸽小钛',
+    }),
+  );
+  when(() => repository.listRoles()).thenAnswer(
+    (_) async => <AgentRole>[
+      AgentRole.fromJson(<String, Object?>{
+        'id': 'role-current',
+        'name': '哲学家',
+      }),
+    ],
+  );
+  when(() => repository.getBinding(any())).thenAnswer(
+    (_) async =>
+        DeviceRoleBinding(defaultRoleId: 'default-role', roleId: roleId),
+  );
+  return repository;
+}
+
+void main() {
+  testWidgets('fills the device ID field from the scanner result', (
+    tester,
+  ) async {
+    final repository = MockDeviceRepository();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: <Override>[
+          deviceRepositoryProvider.overrideWithValue(repository),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: BindDevicePage(scannerLauncher: (_) async => 'tirz00000009'),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('设备 ID 绑定'));
+    await tester.pump();
+    expect(find.byTooltip('扫描设备 ID'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('扫描设备 ID'));
+    await tester.pumpAndSettle();
+
+    final field = tester.widget<TextField>(
+      find.widgetWithText(TextField, '设备 ID'),
+    );
+    expect(field.controller?.text, 'TIRZ00000009');
+    expect(
+      tester
+          .widget<FilledButton>(find.widgetWithText(FilledButton, '添加设备'))
+          .onPressed,
+      isNotNull,
+    );
+  });
+
+  testWidgets('shows login shell after restoring an empty session', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: <Override>[
+          appConfigProvider.overrideWithValue(_config),
+          sessionStoreProvider.overrideWithValue(InMemorySessionStore()),
+          _captchaConfigOverride(),
+        ],
+        child: const ThingConnectApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('欢迎回来'), findsOneWidget);
+    expect(find.text('XiaoTai.Chat'), findsOneWidget);
+    expect(find.byKey(const Key('auth-brand')), findsOneWidget);
+    expect(find.text('邮箱'), findsOneWidget);
+    expect(find.text('密码'), findsOneWidget);
+
+    final emailField = find.widgetWithText(TextFormField, '邮箱');
+    await tester.tap(emailField);
+    await tester.pump();
+    expect(tester.state<FormFieldState<String>>(emailField).errorText, isNull);
+
+    await tester.enterText(emailField, 'user');
+    await tester.pump();
+    expect(tester.state<FormFieldState<String>>(emailField).errorText, isNull);
+
+    final passwordField = find.widgetWithText(TextFormField, '密码');
+    await tester.tap(passwordField);
+    await tester.pump();
+    expect(tester.state<FormFieldState<String>>(emailField).errorText, isNull);
+    expect(
+      tester.state<FormFieldState<String>>(passwordField).errorText,
+      isNull,
+    );
+
+    await tester.tap(find.widgetWithText(FilledButton, '登录'));
+    await tester.pump();
+    expect(find.text('请输入正确的邮箱地址'), findsOneWidget);
+    expect(tester.state<FormFieldState<String>>(emailField).errorText, isNull);
+    expect(
+      tester.state<FormFieldState<String>>(passwordField).errorText,
+      isNull,
+    );
+
+    await tester.tap(find.text('免费注册'));
+    await tester.pumpAndSettle();
+    expect(find.text('创建账号'), findsNWidgets(2));
+    expect(find.text('验证码'), findsOneWidget);
+    expect(find.text('获取验证码'), findsOneWidget);
+
+    await tester.tap(find.text('返回登录'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('忘记密码'));
+    await tester.pumpAndSettle();
+    expect(find.text('找回密码'), findsOneWidget);
+    expect(find.text('重置密码'), findsOneWidget);
+  });
+
+  testWidgets('routes an authenticated session to devices', (tester) async {
+    final deviceRepository = _deviceRepositoryWith(<DeviceSummary>[]);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: <Override>[
+          appConfigProvider.overrideWithValue(_config),
+          _captchaConfigOverride(),
+          sessionStoreProvider.overrideWithValue(
+            InMemorySessionStore(
+              credentials: const SessionCredentials(
+                token: 'jwt',
+                userId: 'user-1',
+              ),
+            ),
+          ),
+          deviceRepositoryProvider.overrideWithValue(deviceRepository),
+        ],
+        child: const ThingConnectApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('我的设备'), findsOneWidget);
+    expect(find.text('XiaoTai.Chat'), findsOneWidget);
+    expect(find.byKey(const Key('device-page-brand')), findsOneWidget);
+    expect(find.text('还没有设备'), findsOneWidget);
+    expect(find.text('添加设备'), findsOneWidget);
+    expect(find.byIcon(Icons.logout_rounded), findsOneWidget);
+
+    await tester.tap(find.byTooltip('退出登录'));
+    await tester.pumpAndSettle();
+    expect(find.text('确定退出登录'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(find.text('我的设备'), findsOneWidget);
+  });
+
+  testWidgets('submits login and routes to devices', (tester) async {
+    final repository = MockAuthRepository();
+    final deviceRepository = _deviceRepositoryWith(<DeviceSummary>[]);
+    when(
+      () => repository.signIn(
+        email: 'user@example.com',
+        password: 'password',
+        captchaToken: null,
+      ),
+    ).thenAnswer(
+      (_) async => const SessionCredentials(token: 'jwt', userId: 'user-1'),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: <Override>[
+          appConfigProvider.overrideWithValue(_config),
+          sessionStoreProvider.overrideWithValue(InMemorySessionStore()),
+          authRepositoryProvider.overrideWithValue(repository),
+          deviceRepositoryProvider.overrideWithValue(deviceRepository),
+          _captchaConfigOverride(),
+        ],
+        child: const ThingConnectApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.widgetWithText(TextFormField, '邮箱'),
+      'user@example.com',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, '密码'),
+      'password',
+    );
+    await tester.tap(find.widgetWithText(FilledButton, '登录'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('我的设备'), findsOneWidget);
+    expect(find.text('还没有设备'), findsOneWidget);
+  });
+
+  testWidgets('renders device details and opens the bind flow', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final repository = _deviceRepositoryWith(<DeviceSummary>[deviceFixture()]);
+    final groupTalkRepository = _groupTalkRepositoryWith();
+    final agentRepository = _agentRepositoryWith();
+    when(
+      () => repository.getQuota(),
+    ).thenAnswer((_) async => const DeviceQuota(quota: 1));
+    when(() => repository.bindWithCode('123456')).thenAnswer(
+      (_) async => const DeviceBindingResult(
+        deviceId: 'TIRZ00000002',
+        message: 'bind success',
+      ),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: <Override>[
+          appConfigProvider.overrideWithValue(_config),
+          _captchaConfigOverride(),
+          sessionStoreProvider.overrideWithValue(
+            InMemorySessionStore(
+              credentials: const SessionCredentials(
+                token: 'jwt',
+                userId: 'user-1',
+              ),
+            ),
+          ),
+          deviceRepositoryProvider.overrideWithValue(repository),
+          groupTalkRepositoryProvider.overrideWithValue(groupTalkRepository),
+          agentRepositoryProvider.overrideWithValue(agentRepository),
+        ],
+        child: const ThingConnectApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('客厅学习机'), findsOneWidget);
+    expect(find.textContaining('TIRZ00000001'), findsOneWidget);
+    expect(find.text('在线'), findsOneWidget);
+    expect(tester.widget<Text>(find.text('我的设备')).style?.fontSize, 18);
+    expect(tester.widget<Text>(find.text('客厅学习机')).style?.fontSize, 14);
+    expect(
+      tester.widget<Text>(find.textContaining('TIRZ00000001')).style?.fontSize,
+      12,
+    );
+    expect(tester.widget<Text>(find.text('在线')).style?.fontSize, 12);
+    expect(
+      tester.widget<Text>(find.text('在线')).style?.color,
+      AppColors.success,
+    );
+    expect(AppColors.primary, const Color(0xFF10B981));
+    expect(AppColors.success, const Color(0xFF059669));
+    expect(
+      Theme.of(tester.element(find.text('我的设备'))).colorScheme.primary,
+      AppColors.primary,
+    );
+    expect(find.text('视频'), findsNothing);
+    expect(find.text('带屏'), findsNothing);
+    expect(find.text('实时'), findsOneWidget);
+    expect(
+      tester.widget(find.byKey(const Key('device-live-action'))),
+      isA<OutlinedButton>(),
+    );
+    expect(find.byKey(const Key('device-live-icon')), findsOneWidget);
+    expect(find.byKey(const Key('device-contacts-icon')), findsOneWidget);
+    expect(find.byKey(const Key('device-agent-summary')), findsOneWidget);
+    expect(find.byKey(const Key('device-group-talk-summary')), findsOneWidget);
+    expect(find.text('当前：哲学家'), findsOneWidget);
+    expect(find.text('当前未加入房间'), findsOneWidget);
+    final actionsSection = tester.widget<Container>(
+      find.byKey(const Key('device-actions-section')),
+    );
+    expect(
+      (actionsSection.decoration! as BoxDecoration).color,
+      AppColors.surface,
+    );
+    expect(
+      tester
+          .widget<OutlinedButton>(find.byKey(const Key('device-live-action')))
+          .style
+          ?.textStyle
+          ?.resolve(<WidgetState>{})
+          ?.fontSize,
+      12,
+    );
+    expect(
+      tester
+          .widget<OutlinedButton>(find.byKey(const Key('device-live-action')))
+          .style
+          ?.backgroundColor
+          ?.resolve(<WidgetState>{}),
+      AppColors.controlSurface,
+    );
+    expect(
+      tester
+          .widget<OutlinedButton>(
+            find.byKey(const Key('device-contacts-action')),
+          )
+          .style
+          ?.textStyle
+          ?.resolve(<WidgetState>{})
+          ?.fontSize,
+      12,
+    );
+    expect(find.text('1'), findsOneWidget);
+    expect(find.text('AI 角色'), findsOneWidget);
+    expect(find.byKey(const Key('device-agent-action')), findsNothing);
+    expect(find.text('多人对讲'), findsOneWidget);
+    expect(find.byKey(const Key('device-group-talk-action')), findsNothing);
+
+    final headerActions = tester.getRect(
+      find.byKey(const Key('device-header-actions')),
+    );
+    final deviceCard = tester.getRect(
+      find.byKey(const ValueKey<String>('TIRZ00000001')),
+    );
+    expect(headerActions.right, closeTo(deviceCard.right, 1));
+
+    final nameRow = tester.getRect(find.byKey(const Key('device-name-row')));
+    final moreButton = tester.getRect(
+      find.byKey(const Key('device-more-action')),
+    );
+    final idRow = tester.getRect(find.byKey(const Key('device-id-row')));
+    final onlineStatus = tester.getRect(
+      find.byKey(const Key('device-online-status')),
+    );
+    final agentSummary = tester.getRect(
+      find.byKey(const Key('device-agent-summary')),
+    );
+    final groupTalkSummary = tester.getRect(
+      find.byKey(const Key('device-group-talk-summary')),
+    );
+    final liveAction = tester.getRect(
+      find.byKey(const Key('device-live-action')),
+    );
+    final contactsAction = tester.getRect(
+      find.byKey(const Key('device-contacts-action')),
+    );
+    final deviceVisual = tester.getRect(find.byKey(const Key('device-visual')));
+    expect(moreButton.center.dy, closeTo(nameRow.center.dy, 1));
+    expect(onlineStatus.center.dy, closeTo(idRow.center.dy, 1));
+    expect(idRow.top - nameRow.bottom, closeTo(4, 1));
+    expect(moreButton.right, closeTo(nameRow.right, 1));
+    expect(onlineStatus.right, closeTo(idRow.right, 1));
+    expect(liveAction.left, closeTo(agentSummary.left, 1));
+    expect(contactsAction.right, closeTo(groupTalkSummary.right, 1));
+    expect(moreButton.right, closeTo(groupTalkSummary.right, 1));
+    expect(onlineStatus.right, closeTo(groupTalkSummary.right, 1));
+    expect(nameRow.top, closeTo(deviceVisual.top, 1));
+    expect(deviceVisual.bottom - idRow.bottom, lessThanOrEqualTo(8));
+
+    await tester.tap(find.byTooltip('更多设备操作'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('设备信息'));
+    await tester.pumpAndSettle();
+    expect(find.text('设备能力'), findsNothing);
+    await tester.tap(find.text('关闭'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('添加设备'));
+    await tester.pumpAndSettle();
+    expect(find.text('添加设备'), findsWidgets);
+    expect(find.text('验证码绑定'), findsOneWidget);
+    await tester.tap(find.text('设备 ID 绑定'));
+    await tester.pump();
+    expect(find.widgetWithText(TextField, '设备 ID'), findsOneWidget);
+    expect(find.byTooltip('扫描设备 ID'), findsOneWidget);
+    await tester.tap(find.text('验证码绑定'));
+    await tester.pump();
+    expect(find.widgetWithText(TextField, '6 位数字验证码'), findsOneWidget);
+
+    await tester.enterText(
+      find.widgetWithText(TextField, '6 位数字验证码'),
+      '123456',
+    );
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, '添加设备'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('绑定成功'), findsOneWidget);
+    expect(find.textContaining('TIRZ00000002'), findsOneWidget);
+  });
+
+  testWidgets('opens contacts for the selected device card', (tester) async {
+    final deviceRepository = _deviceRepositoryWith(<DeviceSummary>[
+      deviceFixture(),
+    ]);
+    final contactRepository = MockContactRepository();
+    final groupTalkRepository = _groupTalkRepositoryWith();
+    final agentRepository = _agentRepositoryWith();
+    when(
+      () => contactRepository.getContacts('TIRZ00000001'),
+    ).thenAnswer((_) async => <Contact>[]);
+    when(
+      () => contactRepository.getPendingContacts(),
+    ).thenAnswer((_) async => <PendingContact>[]);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: <Override>[
+          appConfigProvider.overrideWithValue(_config),
+          _captchaConfigOverride(),
+          sessionStoreProvider.overrideWithValue(
+            InMemorySessionStore(
+              credentials: const SessionCredentials(
+                token: 'jwt',
+                userId: 'user-1',
+              ),
+            ),
+          ),
+          deviceRepositoryProvider.overrideWithValue(deviceRepository),
+          groupTalkRepositoryProvider.overrideWithValue(groupTalkRepository),
+          agentRepositoryProvider.overrideWithValue(agentRepository),
+          contactRepositoryProvider.overrideWithValue(contactRepository),
+        ],
+        child: const ThingConnectApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('联系人'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('设备联系人'), findsOneWidget);
+    expect(find.textContaining('客厅学习机'), findsOneWidget);
+    expect(find.text('还没有联系人'), findsOneWidget);
+    verify(() => contactRepository.getContacts('TIRZ00000001')).called(1);
+  });
+
+  testWidgets('opens group talk and refreshes the card summary on return', (
+    tester,
+  ) async {
+    final deviceRepository = _deviceRepositoryWith(<DeviceSummary>[
+      deviceFixture(),
+    ]);
+    final groupTalkRepository = _groupTalkRepositoryWith();
+    final agentRepository = _agentRepositoryWith();
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: <Override>[
+          appConfigProvider.overrideWithValue(_config),
+          _captchaConfigOverride(),
+          sessionStoreProvider.overrideWithValue(
+            InMemorySessionStore(
+              credentials: const SessionCredentials(
+                token: 'jwt',
+                userId: 'user-1',
+              ),
+            ),
+          ),
+          deviceRepositoryProvider.overrideWithValue(deviceRepository),
+          groupTalkRepositoryProvider.overrideWithValue(groupTalkRepository),
+          agentRepositoryProvider.overrideWithValue(agentRepository),
+        ],
+        child: const ThingConnectApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('device-group-talk-summary')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('group-talk-page')), findsOneWidget);
+    expect(find.text('创建房间'), findsNWidgets(2));
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('我的设备'), findsOneWidget);
+    verify(() => groupTalkRepository.getSnapshot('TIRZ00000001')).called(3);
+  });
+
+  testWidgets('renders reusable empty and error states', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: Column(
+            children: <Widget>[
+              Expanded(child: AppEmptyView(title: '没有内容')),
+              Expanded(child: AppErrorView(message: '加载失败')),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('没有内容'), findsOneWidget);
+    expect(find.text('加载失败'), findsOneWidget);
+  });
+}

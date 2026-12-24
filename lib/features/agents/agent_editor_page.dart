@@ -1,0 +1,829 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:thingconnect/app/app_router.dart';
+import 'package:thingconnect/app/app_theme.dart';
+import 'package:thingconnect/core/ui/app_components.dart';
+import 'package:thingconnect/core/ui/app_confirm_dialog.dart';
+import 'package:thingconnect/core/ui/app_error_view.dart';
+import 'package:thingconnect/core/ui/app_snackbar.dart';
+import 'package:thingconnect/features/agents/agent_controllers.dart';
+import 'package:thingconnect/features/agents/agent_form_components.dart';
+import 'package:thingconnect/features/agents/agent_models.dart';
+import 'package:thingconnect/features/agents/ai_resource_controllers.dart';
+
+class AgentEditorPane extends ConsumerStatefulWidget {
+  const AgentEditorPane({
+    required this.deviceId,
+    this.roleId,
+    this.readOnlyRole,
+    super.key,
+  });
+
+  final String deviceId;
+  final String? roleId;
+  final AgentRole? readOnlyRole;
+
+  @override
+  ConsumerState<AgentEditorPane> createState() => _AgentEditorPaneState();
+}
+
+class _AgentEditorPaneState extends ConsumerState<AgentEditorPane>
+    with WidgetsBindingObserver {
+  var _allowPop = false;
+  final _nameController = TextEditingController();
+  final _descriptionController = TextEditingController();
+  final _promptController = TextEditingController();
+  final _welcomeController = TextEditingController();
+
+  AgentEditorKey get _editorKey =>
+      AgentEditorKey(deviceId: widget.deviceId, roleId: widget.roleId);
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      final role = widget.readOnlyRole;
+      if (role == null) {
+        unawaited(
+          ref
+              .read(agentEditorControllerProvider(_editorKey).notifier)
+              .stopVoicePreview(),
+        );
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _nameController.dispose();
+    _descriptionController.dispose();
+    _promptController.dispose();
+    _welcomeController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final readOnlyRole = widget.readOnlyRole;
+    final editorProvider = agentEditorControllerProvider(_editorKey);
+    final editorState = readOnlyRole == null ? ref.watch(editorProvider) : null;
+    final editorController = readOnlyRole == null
+        ? ref.read(editorProvider.notifier)
+        : null;
+    final draft = readOnlyRole == null
+        ? editorState!.draft
+        : AgentDraft.fromRole(readOnlyRole);
+    final isSaving = editorState?.isSaving ?? false;
+    final draftControlsEnabled = readOnlyRole == null && !isSaving;
+    final isDirty = editorController?.isDirty ?? false;
+    final workspaceProvider = agentWorkspaceControllerProvider(widget.deviceId);
+    final workspaceState = ref.watch(workspaceProvider);
+    final workspaceController = ref.read(workspaceProvider.notifier);
+    final catalogProvider = aiResourceCatalogControllerProvider;
+    final catalog = ref.watch(catalogProvider);
+    final catalogController = ref.read(catalogProvider.notifier);
+
+    if (editorState?.isLoading ?? false) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (editorState?.loadError case final message?) {
+      final staleOrForbidden =
+          editorState?.loadBusinessCode == 40300 ||
+          editorState?.loadBusinessCode == 40400;
+      return AppErrorView(
+        message: message,
+        onRetry: staleOrForbidden ? null : editorController?.load,
+        actionLabel: staleOrForbidden ? '返回角色列表' : null,
+        onAction: staleOrForbidden
+            ? () async {
+                await workspaceController.refresh();
+                if (context.mounted) {
+                  context.go(AppRoutes.agentDevicePath(widget.deviceId));
+                }
+              }
+            : null,
+      );
+    }
+    _syncTextController(_nameController, draft.name);
+    _syncTextController(_descriptionController, draft.description);
+    _syncTextController(_promptController, draft.prompt);
+    _syncTextController(_welcomeController, draft.welcomeText);
+    final knowledgeIndexes = catalog.knowledgeIndexes;
+    final knowledgeCatalogConfirmed =
+        knowledgeIndexes != null &&
+        !catalog.isLoadingKnowledge &&
+        catalog.knowledgeError == null;
+    final selectedKnowledgeId = draft.knowledgeIndexId;
+    final selectedKnowledgeExists =
+        selectedKnowledgeId != null &&
+        knowledgeIndexes?.any((index) => index.id == selectedKnowledgeId) ==
+            true;
+    final selectedKnowledgeMissing =
+        selectedKnowledgeId != null &&
+        knowledgeCatalogConfirmed &&
+        !selectedKnowledgeExists;
+    final knowledgeHelperText = switch ((
+      catalog.knowledgeError,
+      catalog.isLoadingKnowledge,
+      knowledgeIndexes,
+      selectedKnowledgeMissing,
+    )) {
+      (final String error, _, _, _) => '$error；当前选择会保留',
+      (null, true, null, _) => '正在加载知识库目录，当前选择会保留',
+      (null, false, null, _) => '知识库目录尚未确认，当前选择会保留',
+      (null, _, _, true) => '当前知识库已失效，可清除关联或选择其他知识库',
+      _ => null,
+    };
+
+    return PopScope(
+      canPop: _allowPop || (!isDirty && !isSaving),
+      onPopInvokedWithResult: (didPop, result) async {
+        if (didPop || isSaving || !isDirty) {
+          return;
+        }
+        final discard = await showAppConfirmDialog(
+          context,
+          title: '放弃未保存修改？',
+          message: '当前角色草稿尚未保存，返回后这些修改会丢失。',
+          confirmLabel: '放弃修改',
+          destructive: true,
+        );
+        if (!mounted || !discard) {
+          return;
+        }
+        setState(() => _allowPop = true);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) Navigator.of(context).pop();
+        });
+      },
+      child: SingleChildScrollView(
+        key: const Key('agent-editor-scroll'),
+        padding: const EdgeInsets.fromLTRB(16, 18, 16, 40),
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 680),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                if (readOnlyRole != null)
+                  const AppInlineNotice(
+                    message: '这是系统默认角色，只能查看。要自定义请新建角色。',
+                    tone: AppStatusTone.warning,
+                  ),
+                if (readOnlyRole != null) const SizedBox(height: AppSpacing.md),
+                AgentFormSection(
+                  title: '基础与行为',
+                  child: Column(
+                    children: <Widget>[
+                      TextFormField(
+                        key: ValueKey<String>(
+                          'agent-name-${widget.roleId ?? 'new'}',
+                        ),
+                        controller: _nameController,
+                        style: AgentFormTextStyles.input(context),
+                        readOnly: !draftControlsEnabled,
+                        decoration: InputDecoration(
+                          labelText: '智能体名称 *',
+                          errorText: editorState?.validationErrors['name'],
+                        ),
+                        onChanged: (value) => _updateDraft(
+                          editorController,
+                          (current) => current.copyWith(name: value),
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      TextFormField(
+                        controller: _descriptionController,
+                        style: AgentFormTextStyles.input(context),
+                        readOnly: !draftControlsEnabled,
+                        decoration: const InputDecoration(labelText: '描述'),
+                        onChanged: (value) => _updateDraft(
+                          editorController,
+                          (current) => current.copyWith(description: value),
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      TextFormField(
+                        key: ValueKey<String>(
+                          'agent-prompt-${widget.roleId ?? 'new'}',
+                        ),
+                        controller: _promptController,
+                        style: AgentFormTextStyles.input(context),
+                        readOnly: !draftControlsEnabled,
+                        minLines: 4,
+                        maxLines: 8,
+                        decoration: InputDecoration(
+                          labelText: '角色设定 *',
+                          alignLabelWithHint: true,
+                          errorText: editorState?.validationErrors['prompt'],
+                        ),
+                        onChanged: (value) => _updateDraft(
+                          editorController,
+                          (current) => current.copyWith(prompt: value),
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      TextFormField(
+                        controller: _welcomeController,
+                        style: AgentFormTextStyles.input(context),
+                        readOnly: !draftControlsEnabled,
+                        decoration: const InputDecoration(labelText: '开场白'),
+                        onChanged: (value) => _updateDraft(
+                          editorController,
+                          (current) => current.copyWith(welcomeText: value),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                AgentFormSection(
+                  title: '语音与模型',
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      Wrap(
+                        spacing: AppSpacing.xs,
+                        children:
+                            const <(String, String)>[
+                                  ('', '全部'),
+                                  ('zh', '中文'),
+                                  ('en', '英文'),
+                                  ('ja', '日文'),
+                                  ('ko', '韩文'),
+                                ]
+                                .map((entry) {
+                                  return ChoiceChip(
+                                    label: Text(entry.$2),
+                                    selected:
+                                        (editorState?.voiceLanguage ?? '') ==
+                                        entry.$1,
+                                    onSelected: !draftControlsEnabled
+                                        ? null
+                                        : (_) => unawaited(
+                                            editorController?.loadVoices(
+                                              language: entry.$1,
+                                            ),
+                                          ),
+                                  );
+                                })
+                                .toList(growable: false),
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                      if (editorState?.isLoadingVoices ?? false)
+                        const LinearProgressIndicator()
+                      else if (editorState?.voicesError case final message?)
+                        AppInlineNotice(
+                          message: message,
+                          tone: AppStatusTone.warning,
+                        )
+                      else
+                        Builder(
+                          builder: (context) {
+                            final items = <AgentVoice>[...?editorState?.voices];
+                            if (draft.voiceId.isNotEmpty &&
+                                !items.any(
+                                  (voice) => voice.id == draft.voiceId,
+                                )) {
+                              items.add(
+                                AgentVoice(
+                                  id: draft.voiceId,
+                                  name: draft.voiceId,
+                                  languages: const <String>[],
+                                  sampleUrl: null,
+                                ),
+                              );
+                            }
+                            final ids = items.map((voice) => voice.id).toSet();
+                            final value = ids.contains(draft.voiceId)
+                                ? draft.voiceId
+                                : null;
+                            final selected = items
+                                .cast<AgentVoice?>()
+                                .firstWhere(
+                                  (voice) => voice?.id == draft.voiceId,
+                                  orElse: () => null,
+                                );
+                            return Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: <Widget>[
+                                Expanded(
+                                  child: DropdownButtonFormField<String>(
+                                    isExpanded: true,
+                                    key: ValueKey<String>(
+                                      'voice-${draft.voiceId}-${editorState?.voiceLanguage}',
+                                    ),
+                                    initialValue: value,
+                                    style: AgentFormTextStyles.input(context),
+                                    decoration: const InputDecoration(
+                                      labelText: '音色',
+                                    ),
+                                    items: <DropdownMenuItem<String>>[
+                                      const DropdownMenuItem(
+                                        value: '',
+                                        child: Text('未选择'),
+                                      ),
+                                      ...items.map(
+                                        (voice) => DropdownMenuItem(
+                                          value: voice.id,
+                                          child: Text(voice.name),
+                                        ),
+                                      ),
+                                    ],
+                                    onChanged: !draftControlsEnabled
+                                        ? null
+                                        : (value) {
+                                            unawaited(
+                                              editorController
+                                                  ?.stopVoicePreview(),
+                                            );
+                                            _updateDraft(
+                                              editorController,
+                                              (current) => current.copyWith(
+                                                voiceId: value ?? '',
+                                              ),
+                                            );
+                                          },
+                                  ),
+                                ),
+                                const SizedBox(width: AppSpacing.xs),
+                                IconButton.filledTonal(
+                                  key: const Key('voice-preview-action'),
+                                  tooltip: selected?.hasHttpsSample == true
+                                      ? '试听音色'
+                                      : '暂无 HTTPS 试听',
+                                  onPressed:
+                                      readOnlyRole == null &&
+                                          selected?.hasHttpsSample == true
+                                      ? () => editorController?.previewVoice(
+                                          selected!,
+                                        )
+                                      : null,
+                                  icon: Icon(
+                                    editorState?.isPreviewing == true
+                                        ? Icons.stop_rounded
+                                        : Icons.play_arrow_rounded,
+                                  ),
+                                ),
+                              ],
+                            );
+                          },
+                        ),
+                      if (editorState?.previewError
+                          case final message?) ...<Widget>[
+                        const SizedBox(height: AppSpacing.xs),
+                        AppInlineNotice(
+                          message: message,
+                          tone: AppStatusTone.warning,
+                        ),
+                      ],
+                      const SizedBox(height: AppSpacing.md),
+                      AgentValueSlider(
+                        label: '语速',
+                        value: draft.rate,
+                        enabled: draftControlsEnabled,
+                        onChanged: (value) => _updateDraft(
+                          editorController,
+                          (current) => current.copyWith(rate: value),
+                        ),
+                      ),
+                      AgentValueSlider(
+                        label: '音调',
+                        value: draft.pitch,
+                        enabled: draftControlsEnabled,
+                        onChanged: (value) => _updateDraft(
+                          editorController,
+                          (current) => current.copyWith(pitch: value),
+                        ),
+                      ),
+                      DropdownButtonFormField<String>(
+                        key: ValueKey<String>('model-${draft.model}'),
+                        initialValue: draft.model,
+                        style: AgentFormTextStyles.input(context),
+                        decoration: InputDecoration(
+                          labelText: '模型',
+                          errorText: editorState?.validationErrors['model'],
+                        ),
+                        items: AgentDraft.supportedModels
+                            .map(
+                              (model) => DropdownMenuItem(
+                                value: model,
+                                child: Text(model),
+                              ),
+                            )
+                            .toList(growable: false),
+                        onChanged: !draftControlsEnabled
+                            ? null
+                            : (value) => _updateDraft(
+                                editorController,
+                                (current) => current.copyWith(model: value),
+                              ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                AgentFormSection(
+                  title: '知识与记忆',
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      DropdownButtonFormField<String>(
+                        key: ValueKey<String>(
+                          'knowledge-${draft.knowledgeIndexId}',
+                        ),
+                        isExpanded: true,
+                        initialValue: selectedKnowledgeId ?? '',
+                        style: AgentFormTextStyles.input(context),
+                        decoration: InputDecoration(
+                          labelText: '知识库',
+                          helperText: knowledgeHelperText,
+                        ),
+                        items: <DropdownMenuItem<String>>[
+                          const DropdownMenuItem(value: '', child: Text('无')),
+                          if (selectedKnowledgeId != null &&
+                              !selectedKnowledgeExists)
+                            DropdownMenuItem<String>(
+                              value: selectedKnowledgeId,
+                              child: Text(
+                                !knowledgeCatalogConfirmed
+                                    ? '$selectedKnowledgeId（目录未确认，已保留）'
+                                    : '$selectedKnowledgeId（已失效，可清除）',
+                              ),
+                            ),
+                          ...(knowledgeIndexes ?? const []).map(
+                            (index) => DropdownMenuItem<String>(
+                              value: index.id,
+                              child: Text(index.name),
+                            ),
+                          ),
+                        ],
+                        onChanged:
+                            !draftControlsEnabled || !knowledgeCatalogConfirmed
+                            ? null
+                            : (value) {
+                                final latest = ref.read(catalogProvider);
+                                final confirmed =
+                                    latest.knowledgeIndexes != null &&
+                                    !latest.isLoadingKnowledge &&
+                                    latest.knowledgeError == null;
+                                final normalized = value?.trim() ?? '';
+                                if (!confirmed ||
+                                    (normalized.isNotEmpty &&
+                                        latest.knowledgeIndexes!.every(
+                                          (index) => index.id != normalized,
+                                        ))) {
+                                  return;
+                                }
+                                _updateDraft(
+                                  editorController,
+                                  (current) => current.copyWith(
+                                    knowledgeIndexId: normalized.isEmpty
+                                        ? null
+                                        : normalized,
+                                  ),
+                                );
+                              },
+                      ),
+                      if (selectedKnowledgeMissing)
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton.icon(
+                            key: const Key(
+                              'agent-clear-missing-knowledge-action',
+                            ),
+                            onPressed: draftControlsEnabled
+                                ? () {
+                                    final latest = ref.read(catalogProvider);
+                                    final stillMissing =
+                                        latest.knowledgeIndexes != null &&
+                                        !latest.isLoadingKnowledge &&
+                                        latest.knowledgeError == null &&
+                                        latest.knowledgeIndexes!.every(
+                                          (index) =>
+                                              index.id != selectedKnowledgeId,
+                                        );
+                                    if (!stillMissing) return;
+                                    _updateDraft(
+                                      editorController,
+                                      (current) => current.copyWith(
+                                        knowledgeIndexId: null,
+                                      ),
+                                    );
+                                  }
+                                : null,
+                            icon: const Icon(Icons.link_off_rounded),
+                            label: const Text('清除已失效知识库关联'),
+                          ),
+                        ),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          key: const Key('agent-manage-knowledge-action'),
+                          onPressed: draftControlsEnabled
+                              ? () => _openKnowledge(editorController)
+                              : null,
+                          icon: const Icon(Icons.library_books_outlined),
+                          label: const Text('管理知识库和文件'),
+                        ),
+                      ),
+                      SwitchListTile.adaptive(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          '长期记忆',
+                          style: Theme.of(context).textTheme.bodyMedium
+                              ?.copyWith(color: AppColors.inkSoft),
+                        ),
+                        value: draft.longTermMemoryEnabled,
+                        onChanged: !draftControlsEnabled
+                            ? null
+                            : (value) => _updateDraft(
+                                editorController,
+                                (current) => current.copyWith(
+                                  longTermMemoryEnabled: value,
+                                ),
+                              ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                AgentFormSection(
+                  title: '工具',
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      Text(
+                        'MCP 工具',
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          color: AppColors.inkSoft,
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      AgentMultiSelect(
+                        key: const Key('agent-mcp-tool-selector'),
+                        emptyLabel: catalog.isLoadingMcp
+                            ? '加载中…'
+                            : catalog.mcpError ?? '暂无可用 MCP 工具',
+                        options: {
+                          for (final tool in catalog.mcpTools ?? const [])
+                            tool.id: tool.name,
+                        },
+                        optionsLoaded:
+                            catalog.mcpTools != null &&
+                            !catalog.isLoadingMcp &&
+                            catalog.mcpError == null,
+                        selectedIds: draft.mcpToolIds.toSet(),
+                        canChange: (id, listed) {
+                          final latest = ref.read(catalogProvider);
+                          final confirmed =
+                              latest.mcpTools != null &&
+                              !latest.isLoadingMcp &&
+                              latest.mcpError == null;
+                          final isListed =
+                              latest.mcpTools?.any((tool) => tool.id == id) ??
+                              false;
+                          return confirmed && isListed == listed;
+                        },
+                        enabled: draftControlsEnabled,
+                        onChanged: (ids) => _updateDraft(
+                          editorController,
+                          (current) => current.copyWith(
+                            mcpToolIds: ids.toList(growable: false),
+                          ),
+                        ),
+                      ),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          key: const Key('agent-manage-mcp-action'),
+                          onPressed: draftControlsEnabled
+                              ? () async {
+                                  await editorController?.stopVoicePreview();
+                                  if (!context.mounted) {
+                                    return;
+                                  }
+                                  await context.push<void>(
+                                    AppRoutes.agentMcpPath(widget.deviceId),
+                                  );
+                                  if (mounted) {
+                                    await catalogController.refreshMcp();
+                                  }
+                                }
+                              : null,
+                          icon: const Icon(Icons.extension_outlined),
+                          label: const Text('管理 MCP 工具'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (editorState?.actionError case final message?) ...<Widget>[
+                  const SizedBox(height: AppSpacing.md),
+                  AppInlineNotice(message: message, tone: AppStatusTone.danger),
+                ],
+                if (workspaceState.actionError case final message?) ...<Widget>[
+                  const SizedBox(height: AppSpacing.md),
+                  AppInlineNotice(message: message, tone: AppStatusTone.danger),
+                ],
+                const SizedBox(height: AppSpacing.lg),
+                if (readOnlyRole != null)
+                  FilledButton.icon(
+                    key: const Key('agent-restore-default-action'),
+                    onPressed:
+                        workspaceState.isMutating ||
+                            workspaceState.effectiveRoleId == readOnlyRole.id
+                        ? null
+                        : () async {
+                            final ok = await workspaceController
+                                .restoreDefaultRole();
+                            if (context.mounted && ok) {
+                              AppSnackbar.showMessage(context, '已恢复系统默认角色');
+                            }
+                          },
+                    icon: const Icon(Icons.restore_rounded),
+                    label: Text(
+                      workspaceState.effectiveRoleId == readOnlyRole.id
+                          ? '当前设备使用中'
+                          : '恢复默认角色',
+                    ),
+                  )
+                else ...<Widget>[
+                  Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: FilledButton.icon(
+                          key: const Key('agent-save-action'),
+                          onPressed:
+                              editorState!.isSaving ||
+                                  workspaceState.isMutating ||
+                                  editorState.createQuotaReached
+                              ? null
+                              : () async {
+                                  final saved = await editorController!.save();
+                                  if (!context.mounted || saved == null) {
+                                    return;
+                                  }
+                                  AppSnackbar.showMessage(context, '智能体已保存');
+                                  if (widget.roleId == null) {
+                                    context.replace(
+                                      AppRoutes.agentEditPath(
+                                        widget.deviceId,
+                                        saved.id,
+                                      ),
+                                    );
+                                  }
+                                },
+                          icon: editorState.isSaving
+                              ? const SizedBox.square(
+                                  dimension: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.save_outlined),
+                          label: Text(
+                            editorState.createQuotaReached ? '额度已用尽' : '保存',
+                          ),
+                        ),
+                      ),
+                      if (editorState.savedRoleId != null) ...<Widget>[
+                        const SizedBox(width: AppSpacing.sm),
+                        OutlinedButton.icon(
+                          key: const Key('agent-delete-action'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppColors.danger,
+                            side: const BorderSide(color: AppColors.danger),
+                          ),
+                          onPressed:
+                              workspaceState.isMutating || editorState.isSaving
+                              ? null
+                              : () async {
+                                  final confirmed = await showAppConfirmDialog(
+                                    context,
+                                    title: '删除？',
+                                    message: '删除后客户端会重新读取设备绑定事实，已绑定角色会尝试恢复默认。',
+                                    confirmLabel: '删除',
+                                    destructive: true,
+                                  );
+                                  if (!confirmed || !context.mounted) {
+                                    return;
+                                  }
+                                  final ok = await workspaceController
+                                      .deleteRole(editorState.savedRoleId!);
+                                  if (!context.mounted || !ok) {
+                                    return;
+                                  }
+                                  AppSnackbar.showMessage(context, '智能体已删除');
+                                  context.go(
+                                    AppRoutes.agentDevicePath(widget.deviceId),
+                                  );
+                                },
+                          icon: const Icon(Icons.delete_outline_rounded),
+                          label: const Text('删除'),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  OutlinedButton.icon(
+                    key: const Key('agent-bind-action'),
+                    onPressed:
+                        workspaceState.isMutating ||
+                            editorState.isSaving ||
+                            editorState.savedRoleId == null
+                        ? null
+                        : () async {
+                            if (editorController!.isDirty) {
+                              AppSnackbar.showError(context, '请先保存角色修改');
+                              return;
+                            }
+                            final ok = await workspaceController.bindRole(
+                              editorState.savedRoleId!,
+                            );
+                            if (context.mounted && ok) {
+                              AppSnackbar.showMessage(context, '已绑定到当前设备');
+                            }
+                          },
+                    icon: const Icon(Icons.link_rounded),
+                    label: Text(
+                      editorState.savedRoleId == workspaceState.effectiveRoleId
+                          ? '当前设备使用中'
+                          : editorState.savedRoleId == null
+                          ? '保存后再绑定'
+                          : '绑定到当前设备',
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _syncTextController(TextEditingController controller, String value) {
+    if (controller.text == value) {
+      return;
+    }
+    controller.value = TextEditingValue(
+      text: value,
+      selection: TextSelection.collapsed(offset: value.length),
+    );
+  }
+
+  void _updateDraft(
+    AgentEditorController? controller,
+    AgentDraft Function(AgentDraft current) update,
+  ) {
+    if (controller == null) {
+      return;
+    }
+    controller.updateDraft(update(controller.currentDraft));
+  }
+
+  Future<void> _openKnowledge(AgentEditorController? controller) async {
+    await controller?.stopVoicePreview();
+    if (!mounted) {
+      return;
+    }
+    final selected = await context.push<String>(
+      AppRoutes.agentKnowledgePath(widget.deviceId),
+    );
+    if (!context.mounted) {
+      return;
+    }
+    await ref
+        .read(aiResourceCatalogControllerProvider.notifier)
+        .refreshKnowledge();
+    if (selected != null) {
+      final catalog = ref.read(aiResourceCatalogControllerProvider);
+      final selectedIsConfirmed =
+          catalog.knowledgeIndexes != null &&
+          !catalog.isLoadingKnowledge &&
+          catalog.knowledgeError == null &&
+          catalog.knowledgeIndexes!.any((index) => index.id == selected);
+      if (selectedIsConfirmed) {
+        _updateDraft(
+          controller,
+          (current) => current.copyWith(knowledgeIndexId: selected),
+        );
+      } else if (mounted) {
+        AppSnackbar.showError(context, '知识库目录未确认该选择，已保留原选择');
+      }
+    }
+  }
+}

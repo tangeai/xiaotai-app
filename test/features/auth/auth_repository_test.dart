@@ -1,0 +1,123 @@
+import 'package:dio/dio.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:thingconnect/core/network/api_client.dart';
+import 'package:thingconnect/core/network/api_failure.dart';
+import 'package:thingconnect/core/network/service_kind.dart';
+import 'package:thingconnect/features/auth/auth_models.dart';
+import 'package:thingconnect/features/auth/auth_repository.dart';
+
+import '../../helpers/stub_http_client_adapter.dart';
+
+void main() {
+  test('loads captcha config and decodes login credentials', () async {
+    final requests = <RequestOptions>[];
+    final dio = Dio(BaseOptions(baseUrl: 'https://example.com'))
+      ..httpClientAdapter = StubHttpClientAdapter((options) {
+        requests.add(options);
+        if (options.path == '/v1/config/captcha') {
+          return (
+            statusCode: 200,
+            body: <String, Object?>{
+              'code': 200,
+              'msg': 'ok',
+              'data': <String, Object?>{'captcha_id': 'captcha-1'},
+            },
+          );
+        }
+        return (
+          statusCode: 200,
+          body: <String, Object?>{
+            'code': 200,
+            'msg': 'ok',
+            'data': <String, Object?>{'token': 'jwt', 'user_id': 42},
+          },
+        );
+      });
+    final repository = ApiAuthRepository(ApiClient(dio));
+
+    final config = await repository.getCaptchaConfig();
+    final credentials = await repository.signIn(
+      email: ' user@example.com ',
+      password: 'password',
+      captchaToken: const CaptchaToken(
+        captchaId: 'captcha-1',
+        validate: 'ticket',
+      ),
+    );
+
+    expect(config.captchaId, 'captcha-1');
+    expect(credentials.token, 'jwt');
+    expect(credentials.userId, '42');
+    final loginData = Map<String, Object?>.from(
+      requests.last.data! as Map<dynamic, dynamic>,
+    );
+    expect(loginData, <String, Object?>{
+      'email': 'user@example.com',
+      'password': 'password',
+      'captcha_id': 'captcha-1',
+      'validate': 'ticket',
+      'user': '',
+    });
+  });
+
+  test('preserves a non-2xx login business code', () async {
+    final dio = Dio(BaseOptions(baseUrl: 'https://example.com'))
+      ..httpClientAdapter = StubHttpClientAdapter(
+        (options) => (
+          statusCode: 401,
+          body: <String, Object?>{
+            'code': 4091,
+            'msg': 'invalid credentials',
+            'data': null,
+          },
+        ),
+      );
+    final repository = ApiAuthRepository(ApiClient(dio));
+
+    expect(
+      repository.signIn(email: 'user@example.com', password: 'wrong'),
+      throwsA(
+        isA<AppFailure>()
+            .having((failure) => failure.businessCode, 'businessCode', 4091)
+            .having((failure) => failure.httpStatus, 'httpStatus', 401),
+      ),
+    );
+  });
+
+  test(
+    'uses separate endpoints for registration and password reset codes',
+    () async {
+      final paths = <String>[];
+      final dio = Dio(BaseOptions(baseUrl: 'https://example.com'))
+        ..httpClientAdapter = StubHttpClientAdapter((options) {
+          paths.add(options.path);
+          return (
+            statusCode: 200,
+            body: <String, Object?>{'code': 200, 'msg': 'ok', 'data': null},
+          );
+        });
+      final repository = ApiAuthRepository(ApiClient(dio));
+
+      await repository.sendRegistrationCode(email: 'user@example.com');
+      await repository.sendPasswordResetCode(email: 'user@example.com');
+
+      expect(paths, <String>[
+        '/v1/user/send-code',
+        '/v1/user/password-reset/send-code',
+      ]);
+    },
+  );
+
+  test('maps account business errors to actionable messages', () {
+    AppFailure failure(int code) => AppFailure.business(
+      code: code,
+      message: 'server message',
+      serviceKind: ServiceKind.user,
+    );
+
+    expect(AuthErrorMessages.from(failure(4091)), '邮箱或密码错误');
+    expect(AuthErrorMessages.from(failure(40012)), '人机验证失败，请重试');
+    expect(AuthErrorMessages.from(failure(40013)), '验证码错误或已过期');
+    expect(AuthErrorMessages.from(failure(4090)), '该邮箱已注册，请直接登录');
+  });
+}

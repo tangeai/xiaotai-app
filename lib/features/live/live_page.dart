@@ -1,0 +1,872 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:thingconnect/app/app_theme.dart';
+import 'package:thingconnect/features/devices/device_models.dart';
+import 'package:thingconnect/features/live/live_controller.dart';
+import 'package:thingconnect/features/live/live_state.dart';
+
+class LivePage extends ConsumerStatefulWidget {
+  const LivePage({required this.deviceId, this.device, super.key});
+
+  final String deviceId;
+  final DeviceSummary? device;
+
+  @override
+  ConsumerState<LivePage> createState() => _LivePageState();
+}
+
+class _LivePageState extends ConsumerState<LivePage>
+    with WidgetsBindingObserver {
+  late final LiveController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _controller = ref.read(liveControllerProvider(widget.deviceId).notifier);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        unawaited(_controller.connect());
+      }
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.inactive:
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.paused:
+      case AppLifecycleState.detached:
+        unawaited(_controller.pause());
+      case AppLifecycleState.resumed:
+        unawaited(_controller.resume());
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    unawaited(_controller.leavePage());
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = ref.watch(liveControllerProvider(widget.deviceId));
+    final title = widget.device?.displayName ?? widget.deviceId;
+
+    return Scaffold(
+      backgroundColor: AppColors.liveBackground,
+      appBar: AppBar(
+        backgroundColor: AppColors.liveBackground,
+        foregroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        shape: const Border(bottom: BorderSide(color: AppColors.liveLine)),
+        titleSpacing: 4,
+        title: Text(
+          title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        actions: <Widget>[
+          _ConnectionBadge(state: state),
+          PopupMenuButton<String>(
+            tooltip: '更多',
+            color: AppColors.liveSurface,
+            onSelected: (value) {
+              if (value == 'diagnostics') {
+                _showDiagnostics(context, state);
+              }
+            },
+            itemBuilder: (context) => const <PopupMenuEntry<String>>[
+              PopupMenuItem<String>(
+                value: 'diagnostics',
+                child: Row(
+                  children: <Widget>[
+                    Icon(
+                      Icons.receipt_long_outlined,
+                      size: 19,
+                      color: Colors.white,
+                    ),
+                    SizedBox(width: 10),
+                    Text('连接诊断', style: TextStyle(color: Colors.white)),
+                  ],
+                ),
+              ),
+            ],
+            icon: const Icon(Icons.more_vert_rounded, color: Colors.white),
+          ),
+          const SizedBox(width: 4),
+        ],
+      ),
+      body: SafeArea(
+        top: false,
+        child: Column(
+          children: <Widget>[
+            if (state.inCall) const _InCallBanner(),
+            Expanded(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 980),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+                    child: _VideoSurface(
+                      state: state,
+                      device: widget.device,
+                      hasVideoView: _controller.hasVideoView,
+                      videoView: _controller.buildVideoView(),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            _LiveControlPanel(state: state, controller: _controller),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showDiagnostics(BuildContext context, LiveState state) {
+    var uploading = false;
+    var exporting = false;
+    return showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.liveSurface,
+      showDragHandle: true,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setModalState) => SafeArea(
+          child: SizedBox(
+            height: 500,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  const Text(
+                    '连接诊断',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    '可下载应用侧关键路径日志；SDK 内部日志仍需上传排查。'
+                    '日志不包含连接 Token。',
+                    style: TextStyle(color: Color(0xFF91A49F), fontSize: 12),
+                  ),
+                  const SizedBox(height: 16),
+                  Expanded(
+                    child: state.diagnostics.isEmpty
+                        ? const Center(
+                            child: Text(
+                              '暂无诊断记录',
+                              style: TextStyle(color: Color(0xFF91A49F)),
+                            ),
+                          )
+                        : ListView.separated(
+                            itemCount: state.diagnostics.length,
+                            separatorBuilder: (context, index) => const Divider(
+                              color: AppColors.liveLine,
+                              height: 1,
+                            ),
+                            itemBuilder: (context, index) {
+                              final event = state.diagnostics[index];
+                              return Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 10,
+                                ),
+                                child: Row(
+                                  children: <Widget>[
+                                    SizedBox(
+                                      width: 62,
+                                      child: Text(
+                                        '${event.elapsedMilliseconds} ms',
+                                        style: const TextStyle(
+                                          color: Color(0xFF70D7BF),
+                                          fontFamily: 'monospace',
+                                          fontSize: 11,
+                                        ),
+                                      ),
+                                    ),
+                                    Expanded(
+                                      child: Text(
+                                        event.stage,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 13,
+                                        ),
+                                      ),
+                                    ),
+                                    if (event.errorCode case final code?)
+                                      Text(
+                                        'code $code',
+                                        style: const TextStyle(
+                                          color: Color(0xFFFFB4A9),
+                                          fontFamily: 'monospace',
+                                          fontSize: 11,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: Colors.white,
+                            disabledForegroundColor: AppColors.liveMuted,
+                            backgroundColor: Colors.transparent,
+                            side: const BorderSide(color: AppColors.liveLine),
+                          ),
+                          onPressed: uploading || exporting
+                              ? null
+                              : () async {
+                                  setModalState(() => exporting = true);
+                                  try {
+                                    final result = await _controller
+                                        .exportAppLogs();
+                                    if (!context.mounted) {
+                                      return;
+                                    }
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          result.saved
+                                              ? '本地日志已保存'
+                                              : '已取消保存本地日志',
+                                        ),
+                                      ),
+                                    );
+                                  } on Object {
+                                    if (context.mounted) {
+                                      ScaffoldMessenger.of(
+                                        context,
+                                      ).showSnackBar(
+                                        const SnackBar(
+                                          content: Text('本地日志下载失败，请稍后重试'),
+                                        ),
+                                      );
+                                    }
+                                  } finally {
+                                    if (context.mounted) {
+                                      setModalState(() => exporting = false);
+                                    }
+                                  }
+                                },
+                          icon: exporting
+                              ? const SizedBox.square(
+                                  dimension: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.download_outlined),
+                          label: Text(exporting ? '正在保存...' : '下载本地日志'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: Colors.white,
+                            foregroundColor: AppColors.liveBackground,
+                          ),
+                          onPressed: uploading || exporting
+                              ? null
+                              : () async {
+                                  setModalState(() => uploading = true);
+                                  try {
+                                    final result = await _controller
+                                        .uploadLogs();
+                                    if (!context.mounted) {
+                                      return;
+                                    }
+                                    final logId = result.logId;
+                                    if (result.code == 0 &&
+                                        logId != null &&
+                                        logId.isNotEmpty) {
+                                      unawaited(
+                                        showDialog<void>(
+                                          context: context,
+                                          builder: (context) => AlertDialog(
+                                            title: const Text('日志上传成功'),
+                                            content: SelectableText(
+                                              '日志 ID：$logId\n'
+                                              '请将此编号提供给技术支持。',
+                                            ),
+                                            actionsAlignment:
+                                                MainAxisAlignment.center,
+                                            actions: <Widget>[
+                                              SizedBox(
+                                                width: 112,
+                                                height: 44,
+                                                child: FilledButton(
+                                                  onPressed: () =>
+                                                      Navigator.pop(context),
+                                                  child: const Text('确定'),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      );
+                                    } else {
+                                      ScaffoldMessenger.of(
+                                        context,
+                                      ).showSnackBar(
+                                        SnackBar(
+                                          content: Text(
+                                            '日志上传失败，错误码 ${result.code}',
+                                          ),
+                                        ),
+                                      );
+                                    }
+                                  } on Object {
+                                    if (context.mounted) {
+                                      ScaffoldMessenger.of(
+                                        context,
+                                      ).showSnackBar(
+                                        const SnackBar(
+                                          content: Text('日志上传失败，请稍后重试'),
+                                        ),
+                                      );
+                                    }
+                                  } finally {
+                                    if (context.mounted) {
+                                      setModalState(() => uploading = false);
+                                    }
+                                  }
+                                },
+                          icon: uploading
+                              ? const SizedBox.square(
+                                  dimension: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.cloud_upload_outlined),
+                          label: Text(uploading ? '正在上传...' : '上传 SDK 日志'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ConnectionBadge extends StatelessWidget {
+  const _ConnectionBadge({required this.state});
+
+  final LiveState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = switch (state.phase) {
+      LivePhase.connected => const Color(0xFF4DD6B4),
+      LivePhase.failed => const Color(0xFFFF8B7B),
+      LivePhase.paused => const Color(0xFFFFC768),
+      _ => const Color(0xFF91A49F),
+    };
+    final label = switch (state.phase) {
+      LivePhase.connected => '已连接',
+      LivePhase.failed => '连接异常',
+      LivePhase.paused => '已暂停',
+      LivePhase.reconnecting => '重连中',
+      _ => '连接中',
+    };
+    return Container(
+      margin: const EdgeInsets.only(right: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: TextStyle(
+              color: color,
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _VideoSurface extends StatelessWidget {
+  const _VideoSurface({
+    required this.state,
+    required this.device,
+    required this.hasVideoView,
+    required this.videoView,
+  });
+
+  final LiveState state;
+  final DeviceSummary? device;
+  final bool hasVideoView;
+  final Widget videoView;
+
+  @override
+  Widget build(BuildContext context) {
+    final profile = state.streamProfile;
+    final configuredAspectRatio = profile?.aspectRatio ?? device?.aspectRatio;
+    final sourceAspectRatio =
+        configuredAspectRatio != null && configuredAspectRatio > 0
+        ? configuredAspectRatio
+        : 16 / 9;
+    Widget transformedVideo = videoView;
+    final cameraRotation = profile?.cameraRotation ?? device?.cameraRotation;
+    final quarterTurns = switch (cameraRotation) {
+      90 => 1,
+      180 => 2,
+      270 => 3,
+      _ => 0,
+    };
+    final horizontalMirror =
+        profile?.horizontalMirror ?? device?.horizontalMirror ?? false;
+    final verticalMirror =
+        profile?.verticalMirror ?? device?.verticalMirror ?? false;
+    if (horizontalMirror || verticalMirror) {
+      transformedVideo = Transform.flip(
+        flipX: horizontalMirror,
+        flipY: verticalMirror,
+        child: transformedVideo,
+      );
+    }
+    if (quarterTurns != 0) {
+      transformedVideo = RotatedBox(
+        quarterTurns: quarterTurns,
+        child: transformedVideo,
+      );
+    }
+    final displayAspectRatio = quarterTurns.isOdd
+        ? 1 / sourceAspectRatio
+        : sourceAspectRatio;
+    transformedVideo = FittedBox(
+      fit: switch (profile?.objectFit ?? device?.objectFit) {
+        'fill' => BoxFit.fill,
+        'cover' => BoxFit.cover,
+        _ => BoxFit.contain,
+      },
+      clipBehavior: Clip.hardEdge,
+      child: SizedBox(
+        width: displayAspectRatio * 1000,
+        height: 1000,
+        child: transformedVideo,
+      ),
+    );
+
+    return AspectRatio(
+      key: const Key('live-video-stage'),
+      aspectRatio: 3 / 4,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(18),
+        child: DecoratedBox(
+          decoration: const BoxDecoration(
+            color: Colors.black,
+            boxShadow: <BoxShadow>[
+              BoxShadow(
+                color: Color(0x66000000),
+                blurRadius: 28,
+                offset: Offset(0, 12),
+              ),
+            ],
+          ),
+          child: Stack(
+            fit: StackFit.expand,
+            children: <Widget>[
+              if (hasVideoView) transformedVideo,
+              if (!state.videoRendering)
+                ColoredBox(
+                  color: const Color(0xB30A1211),
+                  child: Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          if (state.isBusy)
+                            const SizedBox.square(
+                              dimension: 30,
+                              child: CircularProgressIndicator(
+                                color: Color(0xFF70D7BF),
+                                strokeWidth: 2.5,
+                              ),
+                            )
+                          else
+                            const Icon(
+                              Icons.videocam_outlined,
+                              color: Color(0xFF91A49F),
+                              size: 36,
+                            ),
+                          const SizedBox(height: 14),
+                          Text(
+                            state.statusLabel,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              Positioned(
+                left: 12,
+                top: 12,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xB307100F),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          color: state.videoRendering
+                              ? const Color(0xFF4DD6B4)
+                              : const Color(0xFF91A49F),
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        state.videoRendering ? 'LIVE' : 'WAITING',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.8,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LiveControlPanel extends StatelessWidget {
+  const _LiveControlPanel({required this.state, required this.controller});
+
+  final LiveState state;
+  final LiveController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final talkEnabled = state.isConnected;
+    return Container(
+      width: double.infinity,
+      decoration: const BoxDecoration(
+        color: AppColors.liveSurface,
+        border: Border(top: BorderSide(color: AppColors.liveLine)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              if (state.errorMessage case final message?)
+                _MessageRow(
+                  icon: Icons.error_outline_rounded,
+                  color: const Color(0xFFFF8B7B),
+                  message: message,
+                  actionLabel: state.canRetry ? '重试' : null,
+                  onAction: state.canRetry ? controller.retry : null,
+                )
+              else if (state.noticeMessage case final message?)
+                _MessageRow(
+                  icon: Icons.info_outline_rounded,
+                  color: const Color(0xFFFFC768),
+                  message: message,
+                  actionLabel:
+                      state.microphoneIssue ==
+                          LiveMicrophoneIssue.permanentlyDenied
+                      ? '去设置'
+                      : null,
+                  onAction:
+                      state.microphoneIssue ==
+                          LiveMicrophoneIssue.permanentlyDenied
+                      ? controller.openMicrophoneSettings
+                      : null,
+                )
+              else if (state.phase == LivePhase.paused)
+                _MessageRow(
+                  icon: Icons.pause_circle_outline_rounded,
+                  color: const Color(0xFFFFC768),
+                  message: 'App 进入后台时已安全断开实时连接',
+                  actionLabel: '重新连接',
+                  onAction: controller.retry,
+                ),
+              if (state.errorMessage != null ||
+                  state.noticeMessage != null ||
+                  state.phase == LivePhase.paused)
+                const SizedBox(height: 14),
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          state.statusLabel,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          state.audioPlaying
+                              ? (state.muted ? '远端声音已静音' : '远端声音播放中')
+                              : '等待远端声音',
+                          style: const TextStyle(
+                            color: AppColors.liveMuted,
+                            fontSize: 11,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  _RoundControlButton(
+                    tooltip: state.muted ? '恢复声音' : '静音',
+                    onPressed: state.isConnected
+                        ? controller.toggleMuted
+                        : null,
+                    icon: state.muted
+                        ? Icons.volume_off_rounded
+                        : Icons.volume_up_rounded,
+                  ),
+                  const SizedBox(width: 16),
+                  Semantics(
+                    button: true,
+                    enabled: talkEnabled,
+                    label: '按住说话',
+                    child: Listener(
+                      key: const Key('live-talkback-control'),
+                      behavior: HitTestBehavior.opaque,
+                      onPointerDown: talkEnabled
+                          ? (_) => unawaited(controller.beginTalkback())
+                          : null,
+                      onPointerUp: talkEnabled
+                          ? (_) => unawaited(controller.endTalkback())
+                          : null,
+                      onPointerCancel: talkEnabled
+                          ? (_) => unawaited(controller.endTalkback())
+                          : null,
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 160),
+                        width: 88,
+                        height: 56,
+                        decoration: BoxDecoration(
+                          color: !talkEnabled
+                              ? const Color(0xFF2A3835)
+                              : state.talking
+                              ? const Color(0xFFFFB74D)
+                              : const Color(0xFF29A98D),
+                          borderRadius: BorderRadius.circular(28),
+                          boxShadow: state.talking
+                              ? const <BoxShadow>[
+                                  BoxShadow(
+                                    color: Color(0x5539D4B3),
+                                    blurRadius: 18,
+                                    spreadRadius: 2,
+                                  ),
+                                ]
+                              : null,
+                        ),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: <Widget>[
+                            Icon(
+                              state.talking
+                                  ? Icons.graphic_eq_rounded
+                                  : Icons.mic_none_rounded,
+                              color: talkEnabled
+                                  ? Colors.white
+                                  : const Color(0xFF71817D),
+                              size: 20,
+                            ),
+                            const SizedBox(height: 1),
+                            Text(
+                              state.talking ? '说话中' : '按住说话',
+                              style: TextStyle(
+                                color: talkEnabled
+                                    ? Colors.white
+                                    : const Color(0xFF71817D),
+                                fontSize: 9,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RoundControlButton extends StatelessWidget {
+  const _RoundControlButton({
+    required this.tooltip,
+    required this.onPressed,
+    required this.icon,
+  });
+
+  final String tooltip;
+  final VoidCallback? onPressed;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      tooltip: tooltip,
+      onPressed: onPressed,
+      style: IconButton.styleFrom(
+        backgroundColor: const Color(0xFF20302D),
+        disabledBackgroundColor: const Color(0xFF192522),
+        foregroundColor: Colors.white,
+        disabledForegroundColor: const Color(0xFF657570),
+        minimumSize: const Size.square(52),
+      ),
+      icon: Icon(icon),
+    );
+  }
+}
+
+class _MessageRow extends StatelessWidget {
+  const _MessageRow({
+    required this.icon,
+    required this.color,
+    required this.message,
+    this.actionLabel,
+    this.onAction,
+  });
+
+  final IconData icon;
+  final Color color;
+  final String message;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 9, 8, 9),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(AppRadii.control),
+        border: Border.all(color: color.withValues(alpha: 0.2)),
+      ),
+      child: Row(
+        children: <Widget>[
+          Icon(icon, color: color, size: 18),
+          const SizedBox(width: 9),
+          Expanded(
+            child: Text(
+              message,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: color, fontSize: 12, height: 1.35),
+            ),
+          ),
+          if (actionLabel != null && onAction != null)
+            TextButton(
+              style: TextButton.styleFrom(
+                foregroundColor: color,
+                minimumSize: const Size(44, 36),
+              ),
+              onPressed: onAction,
+              child: Text(actionLabel!),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _InCallBanner extends StatelessWidget {
+  const _InCallBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+      color: const Color(0xFF4A3515),
+      child: const Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: <Widget>[
+          Icon(Icons.call_outlined, color: Color(0xFFFFC768), size: 17),
+          SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              '设备正在其他通话中，预览可能失败或被中断',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Color(0xFFFFD99B), fontSize: 12),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
