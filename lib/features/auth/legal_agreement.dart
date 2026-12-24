@@ -64,7 +64,7 @@ class AgreementLink extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return TextButton(
-      onPressed: () => _showAgreement(context),
+      onPressed: () => showAgreement(context),
       style: TextButton.styleFrom(
         minimumSize: const Size(0, 30),
         padding: const EdgeInsets.symmetric(horizontal: 3),
@@ -74,7 +74,7 @@ class AgreementLink extends StatelessWidget {
     );
   }
 
-  Future<void> _showAgreement(BuildContext context) async {
+  Future<void> showAgreement(BuildContext context) async {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
 import 'package:thingconnect/app/app_router.dart';
 import 'package:thingconnect/app/app_theme.dart';
@@ -342,7 +343,7 @@ class _DeviceListState extends ConsumerState<DeviceListPage> {
     final confirmed = await showAppConfirmDialog(
       context,
       title: '确定退出登录',
-      message: '退出后需要重新登录才能继续管理设备。',
+      message: '设备绑定和已保存的设置会保留。',
       confirmLabel: '退出登录',
     );
     if (!confirmed || !context.mounted) {
@@ -354,6 +355,18 @@ class _DeviceListState extends ConsumerState<DeviceListPage> {
 
 class _Profile extends ConsumerWidget {
   const _Profile({required this.onSignOut});
+  Widget _profileLink(String label, VoidCallback? action) => ListTile(
+    contentPadding: EdgeInsets.zero,
+    minTileHeight: 52,
+    title: Text(label, style: const TextStyle(fontSize: 14)),
+    enabled: action != null,
+    trailing: const Icon(
+      Icons.chevron_right,
+      size: 18,
+      color: Color(0xff89938d),
+    ),
+    onTap: action,
+  );
   final VoidCallback onSignOut;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -362,14 +375,39 @@ class _Profile extends ConsumerWidget {
       padding: const EdgeInsets.all(14),
       children: [
         AppSurface(
-          padding: const EdgeInsets.all(14),
+          shadow: null,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 18),
           child: ListTile(
             contentPadding: EdgeInsets.zero,
-            leading: Image.asset(
-              'assets/wechat/xiaotai-green-small.png',
+            horizontalTitleGap: 12,
+            minVerticalPadding: 0,
+            minTileHeight: 44,
+            leading: Container(
               width: 44,
+              height: 44,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: const Color(0xffe5f7ed),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: SvgPicture.string(
+                deviceRobotSvg,
+                width: 30,
+                height: 30,
+                colorFilter: const ColorFilter.mode(
+                  Color(0xff079b50),
+                  BlendMode.srcIn,
+                ),
+              ),
             ),
-            title: const Text('我的账号'),
+            title: const Text(
+              '我的账号',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+            ),
+            subtitleTextStyle: const TextStyle(
+              fontSize: 13,
+              color: Color(0xff758078),
+            ),
             subtitle: account.when(
               loading: () => const Text('正在加载…'),
               data: (value) => Text(
@@ -392,35 +430,38 @@ class _Profile extends ConsumerWidget {
         ),
         const SizedBox(height: 12),
         AppSurface(
-          padding: const EdgeInsets.all(12),
+          shadow: null,
+          padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 14),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              TextButton(
-                onPressed: () =>
+              _profileLink(
+                '全部 AI 识别记录',
+                () =>
                     openDevicePage<void>(context, const ActivityPage.records()),
-                child: const Text('全部 AI 识别记录'),
               ),
-              const Divider(),
-              TextButton(
-                onPressed: account.hasValue
+              const Divider(height: 1),
+              _profileLink(
+                '修改密码',
+                account.hasValue
                     ? () => context.push<void>(
                         AppRoutes.changePassword,
                         extra: account.requireValue.phone,
                       )
                     : null,
-                child: const Text('修改密码'),
               ),
-              const Divider(),
-              const AgreementLink(
-                label: '用户协议',
-                assetPath: 'assets/legal/terms_of_service_v1.md',
-              ),
-              const Divider(),
-              const AgreementLink(
-                label: '隐私政策',
-                assetPath: 'assets/legal/privacy_policy_v1.md',
-              ),
+              for (final link in const [
+                AgreementLink(
+                  label: '用户协议',
+                  assetPath: 'assets/legal/terms_of_service_v1.md',
+                ),
+                AgreementLink(
+                  label: '隐私政策',
+                  assetPath: 'assets/legal/privacy_policy_v1.md',
+                ),
+              ]) ...[
+                const Divider(height: 1),
+                _profileLink(link.label, () => link.showAgreement(context)),
+              ],
             ],
           ),
         ),

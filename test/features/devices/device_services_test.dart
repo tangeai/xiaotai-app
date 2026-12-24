@@ -1,9 +1,11 @@
 import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:thingconnect/core/network/api_client.dart';
 import 'package:thingconnect/core/rtc/tirtc_session.dart';
+import 'package:thingconnect/features/devices/device_activity.dart';
 import 'package:thingconnect/features/devices/device_models.dart';
 import 'package:thingconnect/features/devices/device_services.dart';
 import 'package:thingconnect/features/live/hardware_controls.dart';
@@ -141,4 +143,69 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     expect(sent.skip(3), ['hold_start', 'hold_stop']);
   });
+
+  testWidgets(
+    'record detail loads ASR segments only when expanded and continues by cursor',
+    (tester) async {
+      final dio = Dio(BaseOptions(baseUrl: origin));
+      final cursors = <Object?>[];
+      dio.httpClientAdapter = StubHttpClientAdapter((options) {
+        final Json data;
+        if (options.path == recordsPath) {
+          data = {
+            'items': [
+              {'device_id': 'demo', 'public_id': 'qa', 'status': 'succeeded'},
+            ],
+          };
+        } else if (options.path == '$recordsPath/qa') {
+          data = {
+            'task': {
+              'results': [
+                {
+                  'asr': {'status': 'succeeded'},
+                  'name': '测试',
+                  'result': {'summary': '测试摘要'},
+                },
+              ],
+            },
+          };
+        } else {
+          expect(options.path, '$recordsPath/qa/segments');
+          cursors.add(options.queryParameters['cursor']);
+          data = {
+            'items': [
+              {'content': '段落${cursors.length}'},
+            ],
+            'next_cursor': cursors.length == 1 ? 22 : null,
+          };
+        }
+        return (
+          statusCode: 200,
+          body: <String, Object?>{'code': 200, 'msg': 'ok', 'data': data},
+        );
+      });
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            deviceServicesProvider.overrideWithValue(
+              DeviceServices(ApiClient(dio)),
+            ),
+          ],
+          child: const MaterialApp(home: ActivityPage.records()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('demo · 已完成'));
+      await tester.pumpAndSettle();
+      expect(cursors, isEmpty);
+      await tester.tap(find.text('转写原文'));
+      await tester.pumpAndSettle();
+      expect(find.text('段落1'), findsOneWidget);
+      await tester.tap(find.text('加载更多'));
+      await tester.pumpAndSettle();
+      expect(find.text('段落2'), findsOneWidget);
+      expect(cursors, [null, 22]);
+      expect(find.text('加载更多'), findsNothing);
+    },
+  );
 }

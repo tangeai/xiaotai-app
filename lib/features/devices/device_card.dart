@@ -626,7 +626,7 @@ class _Link extends StatelessWidget {
   );
 }
 
-const _robot =
+const deviceRobotSvg =
     '''<svg viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg"><g fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="14" width="30" height="25" rx="7"/><path d="M24 6v8 M20 30q4 5 8 0"/></g><g fill="currentColor"><circle cx="24" cy="7" r="2"/><circle cx="18" cy="24" r="2"/><circle cx="30" cy="24" r="2"/><rect x="4" y="23" width="4" height="9" rx="2"/><rect x="40" y="23" width="4" height="9" rx="2"/></g></svg>''';
 
 class _DeviceVisual extends StatelessWidget {
@@ -651,7 +651,7 @@ class _DeviceVisual extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           SvgPicture.string(
-            _robot,
+            deviceRobotSvg,
             width: 24 * scale,
             height: 24 * scale,
             colorFilter: ColorFilter.mode(

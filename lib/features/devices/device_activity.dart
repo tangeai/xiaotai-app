@@ -25,6 +25,7 @@ class _ActivityState extends ConsumerState<ActivityPage> {
   final items = <Json>[];
   int? cursor;
   int page = 1;
+  String filter = '';
   bool busy = false, more = false;
   String? error;
   DeviceServices get api => ref.read(deviceServicesProvider);
@@ -52,6 +53,7 @@ class _ActivityState extends ConsumerState<ActivityPage> {
               query: {
                 if (widget.device != null) 'device_id': widget.device,
                 if (next) 'cursor': cursor,
+                if (filter.isNotEmpty) 'status': filter,
               },
             );
       final batch = rows(result['items'] ?? []);
@@ -82,6 +84,7 @@ class _ActivityState extends ConsumerState<ActivityPage> {
       final content = rows(
         widget.history ? result['items'] : task?['results'] ?? [],
       );
+      setState(() => busy = false);
       final deleted = await showModalBottomSheet<bool>(
         context: context,
         isScrollControlled: true,
@@ -107,13 +110,23 @@ class _ActivityState extends ConsumerState<ActivityPage> {
                     ),
                     SelectableText('${item['content'] ?? ''}'),
                   ] else ...[
-                    Text('${item['name'] ?? ''} · ${status(item['status'])}'),
+                    Text(
+                      '${item['name'] ?? item['scheme_id'] ?? ''} · ${status(item['overall_status'] ?? item['status'])}',
+                    ),
+                    if (item['result'] case {'labels': final List labels})
+                      Text(labels.whereType<String>().join(' · ')),
+                    if (item['result'] case {'alarm': true}) const Text('异常告警'),
                     if (item['result'] case final Map value)
                       SelectableText(
                         '${value['summary'] ?? value['speech_text'] ?? ''}',
                       ),
                   ],
                 ],
+                if (content.firstOrNull?['asr'] case {'status': 'succeeded'})
+                  _Transcript(
+                    path:
+                        '$recordsPath/${segment(entry['public_id'])}/segments',
+                  ),
                 if (widget.history)
                   TextButton(
                     onPressed: () => Navigator.pop(context, true),
@@ -133,8 +146,21 @@ class _ActivityState extends ConsumerState<ActivityPage> {
             destructive: true,
           ) &&
           mounted) {
+        setState(() => busy = true);
         await api.deleteConversation(widget.device!, entry);
         items.remove(entry);
+        // A deletion shifts all subsequent page offsets.
+        if (mounted) {
+          page = 1;
+          more = false;
+          items.clear();
+          final updated = await api.read(
+            api.historyPath(widget.device!),
+            query: {'page': 1, 'page_size': 10},
+          );
+          items.addAll(rows(updated['items'] ?? []));
+          more = updated['has_more'] == true;
+        }
       }
     } catch (e) {
       error = operationFailure(e);
@@ -174,6 +200,33 @@ class _ActivityState extends ConsumerState<ActivityPage> {
     body: ListView(
       padding: const EdgeInsets.all(14),
       children: [
+        if (!widget.history)
+          DropdownButton<String>(
+            value: filter,
+            isExpanded: true,
+            items: [
+              const DropdownMenuItem(value: '', child: Text('全部状态')),
+              for (final code in [
+                'queued',
+                'processing',
+                'succeeded',
+                'partial_failed',
+                'failed',
+                'cancelled',
+                'unknown',
+              ])
+                DropdownMenuItem(value: code, child: Text(status(code))),
+            ],
+            onChanged: busy
+                ? null
+                : (value) {
+                    if (value == null || value == filter) return;
+                    filter = value;
+                    items.clear();
+                    more = false;
+                    unawaited(load());
+                  },
+          ),
         if (error != null)
           ListTile(
             title: Text(error!),
@@ -343,4 +396,68 @@ class _RecognitionState extends ConsumerState<RecognitionPage> {
       ),
     );
   }
+}
+
+class _Transcript extends ConsumerStatefulWidget {
+  const _Transcript({required this.path});
+  final String path;
+  @override
+  ConsumerState<_Transcript> createState() => _TranscriptState();
+}
+
+class _TranscriptState extends ConsumerState<_Transcript> {
+  final items = <Json>[];
+  int? cursor;
+  bool busy = false, loaded = false;
+  String? error;
+  Future<void> load() async {
+    if (busy || (loaded && cursor == null)) return;
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      final result = await ref
+          .read(deviceServicesProvider)
+          .read(widget.path, query: {if (cursor != null) 'cursor': cursor});
+      if (!mounted) return;
+      final next = result['next_cursor'] as int?;
+      items.addAll(rows(result['items'] ?? []));
+      cursor = next != null && next > 0 && next != cursor ? next : null;
+      loaded = true;
+    } catch (e) {
+      error = operationFailure(e);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ExpansionTile(
+    title: const Text('转写原文'),
+    onExpansionChanged: (open) {
+      if (open && !loaded) unawaited(load());
+    },
+    children: [
+      for (final entry in items)
+        ListTile(
+          title: SelectableText('${entry['content'] ?? ''}'),
+          subtitle: Text(
+            [
+              if (entry['speaker_id'] != null) '说话人 ${entry['speaker_id']}',
+              if (entry['start_ms'] case final int ms)
+                Duration(milliseconds: ms).toString().split('.').first,
+            ].join(' · '),
+          ),
+        ),
+      if (busy)
+        const LinearProgressIndicator()
+      else if (error != null)
+        TextButton(onPressed: load, child: Text('$error · 重试'))
+      else if (cursor != null)
+        TextButton(onPressed: load, child: const Text('加载更多'))
+      else if (loaded && items.isEmpty)
+        const Text('暂无转写内容'),
+    ],
+  );
 }
