@@ -60,31 +60,48 @@ class _DeviceListState extends ConsumerState<DeviceListPage> {
           key: const Key('device-page-brand'),
         ),
       ),
-      bottomNavigationBar: BottomNavigationBar(
-        elevation: 0,
-        currentIndex: _tab,
-        onTap: (index) => setState(() => _tab = index),
-        backgroundColor: Colors.white,
-        selectedItemColor: const Color(0xff07b75b),
-        unselectedItemColor: const Color(0xff939b96),
-        selectedFontSize: 12,
-        unselectedFontSize: 12,
-        items: [
-          for (final item in [('devices', '设备'), ('account', '我的')])
-            BottomNavigationBarItem(
-              label: item.$2,
-              icon: Image.asset(
-                'assets/wechat/${item.$1}.png',
-                width: 24,
-                height: 24,
-              ),
-              activeIcon: Image.asset(
-                'assets/wechat/${item.$1}-active.png',
-                width: 24,
-                height: 24,
-              ),
-            ),
-        ],
+      bottomNavigationBar: Material(
+        color: Colors.white,
+        child: SafeArea(
+          top: false,
+          child: Row(
+            children: [
+              for (final item in [(0, 'devices', '设备'), (1, 'account', '我的')])
+                Expanded(
+                  child: Semantics(
+                    selected: _tab == item.$1,
+                    button: true,
+                    child: InkWell(
+                      onTap: () => setState(() => _tab = item.$1),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 49),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Image.asset(
+                              'assets/wechat/${item.$2}${_tab == item.$1 ? '-active' : ''}.png',
+                              width: 26,
+                              height: 26,
+                            ),
+                            Text(
+                              item.$3,
+                              style: TextStyle(
+                                fontSize: 10,
+                                height: 1.4,
+                                color: _tab == item.$1
+                                    ? const Color(0xff07b75b)
+                                    : const Color(0xff939b96),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
       ),
       body: SafeArea(
         child: IndexedStack(
@@ -182,21 +199,56 @@ class _DeviceListState extends ConsumerState<DeviceListPage> {
                               final name = state
                                   .agentRoleSummaries[device.deviceId]
                                   ?.roleName;
-                              await showDialog<void>(
-                                context: context,
-                                builder: (context) => AlertDialog(
-                                  title: const Text('当前使用的角色'),
-                                  content: Text(
-                                    name == null || name.isEmpty
-                                        ? '当前角色暂不可用'
-                                        : name,
+                              await openDevicePage<void>(
+                                context,
+                                Scaffold(
+                                  appBar: AppBar(title: const Text('AI 角色')),
+                                  body: ListView(
+                                    padding: const EdgeInsets.all(14),
+                                    children: [
+                                      Text(
+                                        device.displayName,
+                                        style: const TextStyle(
+                                          fontSize: 18,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 12),
+                                      AppSurface(
+                                        shadow: null,
+                                        padding: EdgeInsets.zero,
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.stretch,
+                                          children: [
+                                            const Padding(
+                                              padding: EdgeInsets.all(14),
+                                              child: Text('当前使用的角色'),
+                                            ),
+                                            const Divider(height: 1),
+                                            ListTile(
+                                              title: Text(
+                                                name == null || name.isEmpty
+                                                    ? '当前角色暂不可用'
+                                                    : name,
+                                              ),
+                                              trailing:
+                                                  name == null || name.isEmpty
+                                                  ? null
+                                                  : const Text(
+                                                      '✓ 使用中',
+                                                      style: TextStyle(
+                                                        color: Color(
+                                                          0xff078544,
+                                                        ),
+                                                      ),
+                                                    ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                  actions: [
-                                    TextButton(
-                                      onPressed: () => Navigator.pop(context),
-                                      child: const Text('关闭'),
-                                    ),
-                                  ],
                                 ),
                               );
                               return;

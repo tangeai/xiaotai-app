@@ -144,6 +144,8 @@ void main() {
     await tester.tap(find.byTooltip('更多设备操作'));
     await tester.pumpAndSettle();
     expect(find.text('退出分享'), findsOneWidget);
+    expect(find.text('取消'), findsNothing);
+    expect(find.byType(CloseButton), findsOneWidget);
     for (final label in ['管理分享', '分享设备', '解绑设备']) {
       expect(find.text(label), findsNothing);
     }

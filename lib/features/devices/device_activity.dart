@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:thingconnect/core/network/api_failure.dart';
 import 'package:thingconnect/core/ui/app_confirm_dialog.dart';
 import 'package:thingconnect/features/devices/device_services.dart';
+import 'package:thingconnect/features/devices/recognition_media.dart';
 import 'package:thingconnect/features/devices/reminders.dart';
 
 Future<T?> openDevicePage<T>(BuildContext context, Widget page) =>
@@ -101,6 +102,11 @@ class _ActivityState extends ConsumerState<ActivityPage> {
                   trailing: const CloseButton(),
                 ),
                 const Text('内容由 AI 生成，请注意核实。'),
+                if (!widget.history)
+                  RecognitionMedia(
+                    path: '$recordsPath/${segment(entry['public_id'])}',
+                    detail: result,
+                  ),
                 if (content.isEmpty) const Text('暂无内容'),
                 for (final item in content) ...[
                   const Divider(),

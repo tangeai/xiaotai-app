@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -41,6 +42,66 @@ class LiveController extends StateNotifier<LiveState> {
   RtcSession? _session;
   List<HardwareKey> hardware = const [];
   bool collapsed = true;
+  Map<String, Object?>? controlView;
+  final _latest = <String, String>{};
+  final activeControls = <String, bool>{};
+  String? feedback;
+  bool warning = false;
+  Timer? _feedbackTimer;
+  void _clearControls() {
+    _feedbackTimer?.cancel();
+    feedback = null;
+    _latest.clear();
+    activeControls.clear();
+    controlView = null;
+  }
+
+  void updateControls(int epoch, Map<String, Object?> view) {
+    if (!_accept(epoch) ||
+        !state.isConnected ||
+        controlView?['can_edit'] != true) {
+      return;
+    }
+    _stopControl();
+    _clearControls();
+    controlView = view;
+    final config = view['effective'] as Map;
+    hardware = HardwareKey.parse(config);
+    collapsed = config['default_collapsed'] == true;
+    _setState(state.copyWith());
+  }
+
+  void _receipt(int epoch, List<int> bytes) {
+    if (!_accept(epoch) || !state.isConnected || bytes.length > 4096) return;
+    try {
+      final data = jsonDecode(utf8.decode(bytes));
+      if (data is! Map) return;
+      final id = data['control'], req = data['req_id'];
+      if (id is! String || req is! String || _latest[id] != req) return;
+      _latest.remove(id);
+      if (data['active'] case final bool active) activeControls[id] = active;
+      final message = data['message'], ok = data['ok'];
+      if ((message is String && message.isNotEmpty) || ok is bool) {
+        warning = ok == false;
+        feedback = message is String && message.isNotEmpty
+            ? String.fromCharCodes(message.runes.take(160))
+            : ok == true
+            ? '操作成功'
+            : '操作失败';
+        _feedbackTimer?.cancel();
+        _feedbackTimer = Timer(const Duration(milliseconds: 2500), () {
+          if (_accept(epoch)) {
+            feedback = null;
+            _setState(state.copyWith());
+          }
+        });
+      }
+      _setState(state.copyWith());
+    } on FormatException {
+      return;
+    }
+  }
+
   int _seq = 0;
   int get generation => _generation;
   HardwareKey? _heldControl;
@@ -71,15 +132,22 @@ class LiveController extends StateNotifier<LiveState> {
     if (action == 'hold_stop') _heldControl = null;
     final ts = DateTime.now().millisecondsSinceEpoch;
     final seq = ++_seq;
-    final sent = (channel as HardwareChannel).sendHardware({
-      'req_id': 'ctl-$seq-$ts',
-      'control': key.id,
-      'field': key.field,
-      'action': action,
-      'value': action == 'hold_stop' ? key.stop : key.value,
-      'seq': seq,
-      'ts': ts,
-    });
+    _latest[key.id] = 'ctl-$seq-$ts';
+    bool sent;
+    try {
+      sent = (channel as HardwareChannel).sendHardware({
+        'req_id': 'ctl-$seq-$ts',
+        'control': key.id,
+        'field': key.field,
+        'action': action,
+        'value': action == 'hold_stop' ? key.stop : key.value,
+        'seq': seq,
+        'ts': ts,
+      });
+    } on Object {
+      sent = false;
+    }
+    if (!sent) _latest.remove(key.id);
     if (sent && action == 'hold_start') _heldControl = key;
     return sent;
   }
@@ -162,6 +230,7 @@ class LiveController extends StateNotifier<LiveState> {
       if (!_accept(generation)) {
         return;
       }
+      controlView = token.controlView;
       hardware = HardwareKey.parse(token.controls);
       collapsed = token.controls?['default_collapsed'] == true;
       _record('token_received');
@@ -203,6 +272,7 @@ class LiveController extends StateNotifier<LiveState> {
           appId: token.appId,
           remoteId: deviceId,
           watchGrant: token.watchGrant,
+          onReceipt: (bytes) => _receipt(generation, bytes),
           token: token.token,
         ),
       );
@@ -515,6 +585,7 @@ class LiveController extends StateNotifier<LiveState> {
     final session = _session;
     _sessionSubscription = null;
     _heldControl = null;
+    _clearControls();
     hardware = const [];
     _session = null;
     try {

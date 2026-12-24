@@ -80,9 +80,17 @@ class HardwarePanel extends StatefulWidget {
     required this.collapsed,
     required this.enabled,
     required this.send,
+    this.edit,
+    this.active = const {},
+    this.feedback,
+    this.warning = false,
     super.key,
   });
   final List<HardwareKey> keys;
+  final VoidCallback? edit;
+  final Map<String, bool> active;
+  final String? feedback;
+  final bool warning;
   final bool collapsed, enabled;
   final bool Function(HardwareKey, String) send;
   @override
@@ -105,7 +113,7 @@ class _PanelState extends State<HardwarePanel> {
   @override
   void didUpdateWidget(HardwarePanel oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!widget.enabled) stop();
+    if (!widget.enabled || oldWidget.keys != widget.keys) stop();
   }
 
   @override
@@ -126,6 +134,11 @@ class _PanelState extends State<HardwarePanel> {
   Widget button(HardwareKey key) {
     if (key.mode != 'hold') {
       return OutlinedButton(
+        style: OutlinedButton.styleFrom(
+          backgroundColor: widget.active[key.id] == true
+              ? const Color(0xffc4efd6)
+              : null,
+        ),
         onPressed: !widget.enabled
             ? null
             : () async {
@@ -174,7 +187,11 @@ class _PanelState extends State<HardwarePanel> {
         width: 72,
         height: 44,
         decoration: BoxDecoration(
-          color: widget.enabled ? const Color(0xffe9efeb) : Colors.black12,
+          color: widget.active[key.id] == true
+              ? const Color(0xffc4efd6)
+              : widget.enabled
+              ? const Color(0xffe9efeb)
+              : Colors.black12,
           borderRadius: BorderRadius.circular(8),
         ),
         child: Text(key.label, maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -188,17 +205,43 @@ class _PanelState extends State<HardwarePanel> {
     child: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        TextButton(
-          onPressed: () {
-            stop();
-            setState(() => collapsed = !collapsed);
-          },
-          child: Text(collapsed ? '展开控制' : '收起控制'),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (widget.keys.isNotEmpty)
+              TextButton(
+                onPressed: () {
+                  stop();
+                  setState(() => collapsed = !collapsed);
+                },
+                child: Text(collapsed ? '展开控制' : '收起控制'),
+              ),
+            if (widget.edit != null)
+              IconButton(
+                tooltip: '控制设置',
+                icon: const Icon(Icons.tune),
+                onPressed: widget.enabled
+                    ? () {
+                        stop();
+                        widget.edit!();
+                      }
+                    : null,
+              ),
+          ],
         ),
+        if (widget.feedback != null)
+          Text(
+            widget.feedback!,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: widget.warning ? Colors.red : Colors.green),
+          ),
         if (!collapsed)
           ConstrainedBox(
             constraints: BoxConstraints(
-              maxHeight: MediaQuery.sizeOf(context).height * .23,
+              maxHeight:
+                  MediaQuery.sizeOf(context).height *
+                  (MediaQuery.sizeOf(context).height < 500 ? 0.46 : 0.23),
             ),
             child: SingleChildScrollView(
               child: Wrap(

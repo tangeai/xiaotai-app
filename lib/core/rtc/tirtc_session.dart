@@ -110,7 +110,7 @@ class TiRtcSession implements RtcSession, HardwareChannel {
     _diagnostics.clear();
     final generation = _callbackGeneration.advance();
     _started = true;
-    _bindCallbacks(generation, config.watchGrant);
+    _bindCallbacks(generation, config.watchGrant, config.onReceipt);
     _emit(
       const RtcSessionState(phase: RtcSessionPhase.connecting),
       stage: 'session_start',
@@ -377,7 +377,11 @@ class TiRtcSession implements RtcSession, HardwareChannel {
         0;
   }
 
-  void _bindCallbacks(int generation, String? grant) {
+  void _bindCallbacks(
+    int generation,
+    String? grant,
+    void Function(List<int>)? receipt,
+  ) {
     var connecting = true;
     var waiting = false;
     bool acceptsCallback() {
@@ -386,6 +390,26 @@ class TiRtcSession implements RtcSession, HardwareChannel {
           !_isDisposed;
     }
 
+    _connection.onCommand = (id, bytes) {
+      if (!acceptsCallback()) return;
+      if (id == 0x18005 && _connected) {
+        receipt?.call(bytes);
+        return;
+      }
+
+      if (!waiting ||
+          !acceptsCallback() ||
+          id != 0x18001 ||
+          _state.phase != RtcSessionPhase.connecting) {
+        return;
+      }
+      waiting = false;
+      if (admissionAccepted(bytes)) {
+        _onConnected();
+      } else {
+        _fail('watch_admission', null, '设备拒绝观看，请重新连接');
+      }
+    };
     _connection.onStateChanged = (connectionState, errorCode) {
       if (!acceptsCallback()) {
         return;
@@ -410,20 +434,6 @@ class TiRtcSession implements RtcSession, HardwareChannel {
             return;
           }
           waiting = true;
-          _connection.onCommand = (id, bytes) {
-            if (!waiting ||
-                !acceptsCallback() ||
-                id != 0x18001 ||
-                _state.phase != RtcSessionPhase.connecting) {
-              return;
-            }
-            waiting = false;
-            if (admissionAccepted(bytes)) {
-              _onConnected();
-            } else {
-              _fail('watch_admission', null, '设备拒绝观看，请重新连接');
-            }
-          };
           final code = _connection.sendCommand(
             commandId: 0x18000,
             data: Uint8List.fromList(

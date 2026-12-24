@@ -104,6 +104,19 @@ void main() {
     final repository = MockDeviceRepository();
     when(() => repository.getRtcToken('TIRZ00000001')).thenAnswer(
       (_) async => const RtcToken(
+        controls: {
+          'keys': [
+            {
+              'slot': 'k1',
+              'visible': true,
+              'label': '开关',
+              'field': 'led',
+              'value': 'on',
+              'mode': 'click',
+            },
+          ],
+        },
+        controlView: {'can_edit': false},
         token: 'short-lived-token',
         appId: 'app-1',
         endpoint: null,
@@ -166,6 +179,8 @@ void main() {
         greaterThanOrEqualTo(44),
       );
       expect(find.text('关闭声音'), findsOneWidget);
+      expect(find.text('开关'), findsOneWidget);
+      expect(find.byTooltip('控制设置'), findsNothing);
       expect(tester.takeException(), isNull);
     }
     tester.view.resetPhysicalSize();
@@ -230,6 +245,19 @@ void main() {
     final repository = MockDeviceRepository();
     when(() => repository.getRtcToken('TIRZ00000001')).thenAnswer(
       (_) async => const RtcToken(
+        controls: {
+          'keys': [
+            {
+              'slot': 'k1',
+              'visible': true,
+              'label': '开关',
+              'field': 'led',
+              'value': 'on',
+              'mode': 'click',
+            },
+          ],
+        },
+        controlView: {'can_edit': false},
         token: 'short-lived-token',
         appId: 'app-1',
         endpoint: null,

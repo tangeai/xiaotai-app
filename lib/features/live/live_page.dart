@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:thingconnect/app/app_theme.dart';
 import 'package:thingconnect/features/devices/device_models.dart';
+import 'package:thingconnect/features/live/control_editor.dart';
 import 'package:thingconnect/features/live/hardware_controls.dart';
 import 'package:thingconnect/features/live/live_controller.dart';
 import 'package:thingconnect/features/live/live_state.dart';
@@ -21,6 +22,24 @@ class LivePage extends ConsumerStatefulWidget {
 class _LivePageState extends ConsumerState<LivePage>
     with WidgetsBindingObserver {
   late final LiveController _controller;
+  Future<void> _edit() async {
+    final view = _controller.controlView;
+    final epoch = _controller.generation;
+    if (view == null || view['can_edit'] != true) return;
+    final result = await Navigator.of(context).push<Map<String, Object?>>(
+      MaterialPageRoute(
+        builder: (_) => ControlEditor(
+          view: view,
+          device: widget.deviceId,
+          current: () =>
+              mounted &&
+              epoch == _controller.generation &&
+              ref.read(liveControllerProvider(widget.deviceId)).isConnected,
+        ),
+      ),
+    );
+    if (mounted && result != null) _controller.updateControls(epoch, result);
+  }
 
   @override
   void initState() {
@@ -57,6 +76,25 @@ class _LivePageState extends ConsumerState<LivePage>
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(liveControllerProvider(widget.deviceId));
+    final hardware =
+        (state.isConnected &&
+            (_controller.hardware.isNotEmpty ||
+                _controller.controlView?['can_edit'] == true))
+        ? HardwarePanel(
+            key: ObjectKey(_controller.hardware),
+            edit: _controller.controlView?['can_edit'] == true ? _edit : null,
+            feedback: _controller.feedback,
+            warning: _controller.warning,
+            active: _controller.activeControls,
+            keys: _controller.hardware,
+            collapsed: _controller.collapsed,
+            enabled: !state.inCall && !state.talking,
+            send: _controller.sendControl,
+          )
+        : null;
+    final horizontal =
+        MediaQuery.sizeOf(context).height < 500 &&
+        MediaQuery.sizeOf(context).width >= 560;
     final title = widget.device?.displayName ?? widget.deviceId;
 
     return Scaffold(
@@ -105,33 +143,37 @@ class _LivePageState extends ConsumerState<LivePage>
       ),
       body: SafeArea(
         top: false,
-        child: Column(
-          children: <Widget>[
-            if (state.inCall) const _InCallBanner(),
+        child: Row(
+          children: [
             Expanded(
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 980),
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
-                    child: _VideoSurface(
-                      state: state,
-                      device: widget.device,
-                      hasVideoView: _controller.hasVideoView,
-                      videoView: _controller.buildVideoView(),
+              child: Column(
+                children: <Widget>[
+                  if (state.inCall) const _InCallBanner(),
+                  Expanded(
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 980),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
+                          child: _VideoSurface(
+                            state: state,
+                            device: widget.device,
+                            hasVideoView: _controller.hasVideoView,
+                            videoView: _controller.buildVideoView(),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
-                ),
+                  _LiveControlPanel(state: state, controller: _controller),
+                  if (!horizontal && hardware != null) hardware,
+                ],
               ),
             ),
-            _LiveControlPanel(state: state, controller: _controller),
-            if (state.isConnected && _controller.hardware.isNotEmpty)
-              HardwarePanel(
-                key: ValueKey(_controller.generation),
-                keys: _controller.hardware,
-                collapsed: _controller.collapsed,
-                enabled: !state.inCall && !state.talking,
-                send: _controller.sendControl,
+            if (horizontal && hardware != null)
+              SizedBox(
+                width: 196,
+                child: SingleChildScrollView(child: hardware),
               ),
           ],
         ),

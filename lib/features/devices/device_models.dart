@@ -152,6 +152,7 @@ class RtcToken {
     required this.inCall,
     this.watchGrant,
     this.controls,
+    this.controlView,
     this.streamProfile,
   });
 
@@ -174,6 +175,9 @@ class RtcToken {
     }
     return RtcToken(
       watchGrant: _asNullableString(map['watch_grant']),
+      controlView: map['player_controls'] is Map
+          ? Map<String, Object?>.from(map['player_controls'] as Map)
+          : null,
       controls: map['player_controls'] is Map
           ? (map['player_controls'] as Map)['effective'] as Map?
           : null,
@@ -189,6 +193,7 @@ class RtcToken {
 
   final String? watchGrant;
   final Map? controls;
+  final Map<String, Object?>? controlView;
   final String token;
   final String appId;
   final String? endpoint;

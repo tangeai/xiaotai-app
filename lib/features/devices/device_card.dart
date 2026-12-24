@@ -162,6 +162,7 @@ class DeviceCard extends StatelessWidget {
                       key: const Key('device-more-action'),
                       tooltip: '更多设备操作',
                       style: IconButton.styleFrom(
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         minimumSize: const Size.square(44),
                         backgroundColor: const Color(0xfff2f2f2),
                         shape: RoundedRectangleBorder(
@@ -169,7 +170,11 @@ class DeviceCard extends StatelessWidget {
                         ),
                       ),
                       onPressed: () => _showActionSheet(context),
-                      icon: const Icon(Icons.more_horiz_rounded),
+                      icon: const Icon(
+                        Icons.more_horiz,
+                        size: 18,
+                        color: AppColors.ink,
+                      ),
                     ),
                 ],
               ),
@@ -180,6 +185,7 @@ class DeviceCard extends StatelessWidget {
                     child: TextButton.icon(
                       onPressed: isBusy ? null : onGroupTalk,
                       style: TextButton.styleFrom(
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         minimumSize: const Size(0, 44),
                         backgroundColor: const Color(0xffebf5ef),
                         foregroundColor: const Color(0xff216342),
@@ -200,12 +206,13 @@ class DeviceCard extends StatelessWidget {
                     child: OutlinedButton.icon(
                       key: const Key('device-live-action'),
                       style: OutlinedButton.styleFrom(
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         minimumSize: const Size(0, 44),
                         padding: const EdgeInsets.symmetric(horizontal: 4),
-                        backgroundColor: effectiveOnline
+                        backgroundColor: blocked == null
                             ? const Color(0xfff2f2f2)
                             : AppColors.surfaceMuted,
-                        foregroundColor: effectiveOnline
+                        foregroundColor: blocked == null
                             ? AppColors.ink
                             : AppColors.muted,
                         textStyle: TextStyle(
@@ -224,17 +231,24 @@ class DeviceCard extends StatelessWidget {
                           : () => ScaffoldMessenger.of(
                               context,
                             ).showSnackBar(SnackBar(content: Text(blocked))),
-                      icon: const Icon(
-                        Icons.play_circle_outline,
-                        key: Key('device-live-icon'),
-                        size: 17,
+                      icon: SvgPicture.string(
+                        '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.2" fill="none" stroke="black" stroke-width="1.8"/><path d="M10.2 8.6 15.8 12l-5.6 3.4Z" fill="black"/></svg>''',
+                        key: const Key('device-live-icon'),
+                        width: 15 * scale,
+                        height: 15 * scale,
+                        colorFilter: ColorFilter.mode(
+                          blocked == null ? AppColors.ink : AppColors.muted,
+                          BlendMode.srcIn,
+                        ),
                       ),
                       label: const Text('实时查看'),
                     ),
                   ),
                 ],
               ),
-              const Divider(height: 14),
+              if (!device.shared) SizedBox(height: 7 * scale),
+              const Divider(height: 1, thickness: .5, color: Color(0xffe6ebe8)),
+              SizedBox(height: 3 * scale),
               Row(
                 key: const Key('device-actions-section'),
                 children: [
@@ -338,56 +352,82 @@ class DeviceCard extends StatelessWidget {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(14)),
       ),
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * .9,
+      ),
       builder: (context) => SafeArea(
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              ListTile(
-                title: const Text(
-                  '更多操作',
-                  textAlign: TextAlign.start,
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-                ),
-                subtitle: Text(
-                  device.displayName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: Color(0xff89938d),
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 4, 10),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          '更多操作',
+                          style: TextStyle(
+                            fontSize: 16,
+                            height: 1.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          device.displayName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: Color(0xff89938d),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
+                  const CloseButton(),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Flexible(
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _sheetItem(context, _DeviceMenuAction.group, '多人对讲'),
+                    _sheetItem(context, _DeviceMenuAction.history, 'AI 对话记录'),
+                    _sheetItem(
+                      context,
+                      _DeviceMenuAction.rename,
+                      device.deviceName.isEmpty ? '设置设备名称' : '修改设备名称',
+                    ),
+                    _sheetItem(context, _DeviceMenuAction.information, '设备信息'),
+                    if (!device.shared) ...[
+                      const Divider(height: 1),
+                      _sheetItem(context, _DeviceMenuAction.invite, '分享设备'),
+                      _sheetItem(context, _DeviceMenuAction.manage, '管理分享'),
+                    ],
+                    const Divider(
+                      height: 6,
+                      thickness: 6,
+                      color: Color(0xfff5f6f5),
+                    ),
+                    _sheetItem(
+                      context,
+                      _DeviceMenuAction.reset,
+                      device.shared ? '退出分享' : '解绑设备',
+                      destructive: true,
+                    ),
+                  ],
                 ),
-                trailing: const CloseButton(),
               ),
-              const Divider(),
-              _sheetItem(context, _DeviceMenuAction.group, '多人对讲'),
-              _sheetItem(context, _DeviceMenuAction.history, 'AI 对话记录'),
-              _sheetItem(
-                context,
-                _DeviceMenuAction.rename,
-                device.deviceName.isEmpty ? '设置设备名称' : '修改设备名称',
-              ),
-              _sheetItem(context, _DeviceMenuAction.information, '设备信息'),
-              if (!device.shared) ...[
-                const Divider(),
-                _sheetItem(context, _DeviceMenuAction.invite, '分享设备'),
-                _sheetItem(context, _DeviceMenuAction.manage, '管理分享'),
-              ],
-              const Divider(thickness: 6),
-              _sheetItem(
-                context,
-                _DeviceMenuAction.reset,
-                device.shared ? '退出分享' : '解绑设备',
-                destructive: true,
-              ),
-              const Divider(height: 1),
-              ListTile(
-                title: const Center(child: Text('取消')),
-                onTap: () => Navigator.pop(context),
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -402,38 +442,52 @@ class DeviceCard extends StatelessWidget {
   }) {
     final color = destructive ? AppColors.danger : null;
     return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16),
       minLeadingWidth: 20,
       horizontalTitleGap: 11,
       minVerticalPadding: 11,
-      visualDensity: VisualDensity.compact,
+      minTileHeight: 64,
       key: action == _DeviceMenuAction.group
           ? const Key('device-group-talk-summary')
           : null,
-      leading: Icon(
-        switch (action) {
-          _DeviceMenuAction.group => Icons.groups_outlined,
-          _DeviceMenuAction.history => Icons.history,
-          _DeviceMenuAction.invite => Icons.qr_code,
-          _DeviceMenuAction.manage => Icons.people_outline,
-          _DeviceMenuAction.rename => Icons.edit_outlined,
-          _DeviceMenuAction.information => Icons.info_outline,
-          _DeviceMenuAction.reset => Icons.link_off,
-        },
-        color: color ?? const Color(0xff6e7b73),
-        size: 20,
+      leading: SvgPicture.string(
+        _menuIcon(action, device.shared),
+        width: 20,
+        height: 20,
+        colorFilter: ColorFilter.mode(
+          color ?? const Color(0xff6e7b73),
+          BlendMode.srcIn,
+        ),
       ),
-      title: Text(label, style: TextStyle(color: color, fontSize: 14)),
-      subtitle: Text(switch (action) {
-        _DeviceMenuAction.group => groupTalkSummary.label,
-        _DeviceMenuAction.history => '查看设备与 AI 的历史文字对话',
-        _DeviceMenuAction.invite => '用二维码邀请他人使用这台设备',
-        _DeviceMenuAction.manage => '查看邀请和已分享的账号，可撤回分享',
-        _DeviceMenuAction.rename => '为设备设置方便辨认的名称',
-        _DeviceMenuAction.information => '查看设备 ID 及播放、通话能力',
-        _DeviceMenuAction.reset =>
-          device.shared ? '退出后，此设备将从你的列表移除' : '移除设备并清除绑定关系',
-      }, style: const TextStyle(fontSize: 12, color: Color(0xff89938d))),
-      trailing: destructive ? null : const Icon(Icons.chevron_right),
+      title: Text(
+        label,
+        style: TextStyle(
+          color: color ?? const Color(0xff242b27),
+          fontSize: 14,
+          height: 1.5,
+          fontWeight: FontWeight.w500,
+        ),
+      ),
+      subtitle: Text(
+        switch (action) {
+          _DeviceMenuAction.group => groupTalkSummary.label,
+          _DeviceMenuAction.history => '查看设备与 AI 的历史文字对话',
+          _DeviceMenuAction.invite => '用二维码邀请他人使用这台设备',
+          _DeviceMenuAction.manage => '查看邀请和已分享的账号，可撤回分享',
+          _DeviceMenuAction.rename => '为设备设置方便辨认的名称',
+          _DeviceMenuAction.information => '查看设备 ID 及播放、通话能力',
+          _DeviceMenuAction.reset =>
+            device.shared ? '退出后，此设备将从你的列表移除' : '移除设备并清除绑定关系',
+        },
+        style: const TextStyle(
+          fontSize: 12,
+          height: 1.5,
+          color: Color(0xff89938d),
+        ),
+      ),
+      trailing: destructive
+          ? null
+          : const Icon(Icons.chevron_right, size: 16, color: Color(0xffa1aaa5)),
       onTap: () => Navigator.pop(context, action),
     );
   }
@@ -601,6 +655,7 @@ class _Link extends StatelessWidget {
     child: TextButton(
       style: TextButton.styleFrom(
         padding: EdgeInsets.zero,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         minimumSize: const Size(0, 44),
         foregroundColor: const Color(0xff2c594a),
       ),
@@ -609,17 +664,17 @@ class _Link extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Icon(
-            active == null ? Icons.circle_outlined : Icons.circle,
+            active == true ? Icons.circle : Icons.circle_outlined,
             size: 7,
             color: active == null
-                ? AppColors.disabled
+                ? const Color(0xffa1aaa5)
                 : active!
                 ? const Color(0xff078544)
                 : const Color(0xff909992),
           ),
           const SizedBox(width: 4),
           Flexible(child: Text(label, style: const TextStyle(fontSize: 13.5))),
-          const Icon(Icons.chevron_right, size: 14),
+          const Icon(Icons.chevron_right, size: 12, color: Color(0xff758c80)),
         ],
       ),
     ),
@@ -717,4 +772,27 @@ class _DeviceInfoRow extends StatelessWidget {
       ],
     );
   }
+}
+
+// Geometry follows the 40 rpx WeChat menu canvas and 2 rpx strokes.
+String _menuIcon(_DeviceMenuAction action, bool shared) {
+  final shape = switch (action) {
+    _DeviceMenuAction.group =>
+      '<ellipse cx="20" cy="11" rx="6" ry="8"/><path d="M7 34v-2a13 11 0 0 1 26 0v2Z"/>',
+    _DeviceMenuAction.history =>
+      '<rect x="6" y="6" width="28" height="28" rx="5"/><path d="M12 15h16M12 23h16"/>',
+    _DeviceMenuAction.rename =>
+      '<rect x="15" y="4" width="10" height="32" rx="1" transform="rotate(40 20 20)"/>',
+    _DeviceMenuAction.information =>
+      '<circle cx="20" cy="20" r="14"/><path d="M20 18v9M20 12v1"/>',
+    _DeviceMenuAction.invite =>
+      '<path d="M6 31V22Q6 13 16 13H33M25 5L33 13L25 21"/>',
+    _DeviceMenuAction.manage =>
+      '<circle cx="13" cy="12" r="6"/><circle cx="28" cy="13" r="5"/><path d="M4 32v-3a9 9 0 0 1 18 0v3ZM24 21q11-1 11 11h-9"/>',
+    _DeviceMenuAction.reset =>
+      shared
+          ? '<path d="M22 6H6V34H22M15 20H35M27 12L35 20L27 28"/>'
+          : '<path d="M6 6H34M11 11H29V34H11Z"/>',
+  };
+  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><g stroke="black" stroke-width="2" fill="none" stroke-linejoin="round" stroke-linecap="round">$shape</g></svg>';
 }

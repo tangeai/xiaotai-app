@@ -13,6 +13,7 @@ import 'package:thingconnect/features/agents/agent_controllers.dart';
 import 'package:thingconnect/features/agents/agent_form_components.dart';
 import 'package:thingconnect/features/agents/agent_models.dart';
 import 'package:thingconnect/features/agents/ai_resource_controllers.dart';
+import 'package:thingconnect/features/agents/role_import.dart';
 
 class AgentEditorPane extends ConsumerStatefulWidget {
   const AgentEditorPane({
@@ -183,6 +184,54 @@ class _AgentEditorPaneState extends ConsumerState<AgentEditorPane>
                     tone: AppStatusTone.warning,
                   ),
                 if (readOnlyRole != null) const SizedBox(height: AppSpacing.md),
+                if (readOnlyRole == null)
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      onPressed:
+                          isSaving ||
+                              workspaceState.isMutating ||
+                              editorState!.createQuotaReached
+                          ? null
+                          : () async {
+                              if (isDirty &&
+                                  !await showAppConfirmDialog(
+                                    context,
+                                    title: '导入角色配置',
+                                    message: '保存导入结果后将替换未保存的编辑，继续吗？',
+                                  )) {
+                                return;
+                              }
+                              if (!context.mounted) return;
+                              final id = await Navigator.of(context)
+                                  .push<String>(
+                                    MaterialPageRoute(
+                                      builder: (_) => RoleImport(
+                                        id: widget.roleId,
+                                        taken: {
+                                          for (final role
+                                              in workspaceState.roles ??
+                                                  <AgentRole>[])
+                                            role.name,
+                                        },
+                                      ),
+                                    ),
+                                  );
+                              if (!context.mounted || id == null) return;
+                              await workspaceController.refresh();
+                              if (!context.mounted) return;
+                              if (widget.roleId == null) {
+                                context.replace(
+                                  AppRoutes.agentEditPath(widget.deviceId, id),
+                                );
+                              } else {
+                                await editorController!.load();
+                              }
+                            },
+                      icon: const Icon(Icons.file_open_outlined),
+                      label: Text(widget.roleId == null ? '从文件导入' : '导入角色配置'),
+                    ),
+                  ),
                 AgentFormSection(
                   title: '基础与行为',
                   child: Column(
