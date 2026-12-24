@@ -41,117 +41,134 @@ class DeviceCard extends StatelessWidget {
     final roomSnapshot = groupTalkSummary.snapshot;
     final effectiveOnline = roomSnapshot?.online ?? device.online;
     final actionButtonStyle = OutlinedButton.styleFrom(
-      textStyle: Theme.of(context).textTheme.labelMedium,
-      backgroundColor: AppColors.controlSurface,
-      foregroundColor: AppColors.inkSoft,
-      side: const BorderSide(color: AppColors.lineStrong),
+      textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+      backgroundColor: const Color(0xffebf5ef),
+      foregroundColor: const Color(0xff216342),
+      side: BorderSide.none,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
     );
-
     return AppSurface(
-      padding: EdgeInsets.zero,
+      padding: const EdgeInsets.all(14),
+      shadow: null,
+      borderColor: effectiveOnline ? const Color(0xffa8d4be) : AppColors.line,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          Padding(
-            padding: const EdgeInsets.fromLTRB(18, 14, 18, 10),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                _DeviceVisual(device: device, online: effectiveOnline),
-                const SizedBox(width: AppSpacing.sm),
-                Expanded(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 52),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.start,
-                      children: <Widget>[
-                        Row(
-                          key: const Key('device-name-row'),
-                          children: <Widget>[
-                            Expanded(
-                              child: Text(
-                                device.displayName,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: Theme.of(
-                                  context,
-                                ).textTheme.titleMedium?.copyWith(fontSize: 14),
-                              ),
+        children: [
+          Row(
+            children: [
+              _DeviceVisual(online: effectiveOnline),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      key: const Key('device-name-row'),
+                      children: [
+                        Flexible(
+                          child: Text(
+                            device.displayName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
                             ),
-                            const SizedBox(width: AppSpacing.xs),
-                            if (isBusy)
-                              const SizedBox(
-                                width: 32,
-                                height: 28,
-                                child: Center(
-                                  child: SizedBox.square(
-                                    dimension: 18,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  ),
-                                ),
-                              )
-                            else
-                              IconButton(
-                                key: const Key('device-more-action'),
-                                tooltip: '更多设备操作',
-                                style: IconButton.styleFrom(
-                                  minimumSize: const Size(32, 28),
-                                  maximumSize: const Size(32, 28),
-                                  padding: EdgeInsets.zero,
-                                  tapTargetSize:
-                                      MaterialTapTargetSize.shrinkWrap,
-                                  visualDensity: VisualDensity.compact,
-                                ),
-                                onPressed: () => _showActionSheet(context),
-                                icon: const Icon(
-                                  Icons.more_horiz_rounded,
-                                  size: 21,
-                                ),
-                              ),
-                          ],
+                          ),
                         ),
-                        const SizedBox(height: 4),
-                        Row(
-                          key: const Key('device-id-row'),
-                          children: <Widget>[
-                            Expanded(
-                              child: Text(
-                                'ID: ${device.deviceId}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: AppColors.subtle,
-                                  fontFamily: 'monospace',
-                                  fontSize: 12,
-                                  letterSpacing: 0.1,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: AppSpacing.xs),
-                            AppStatusBadge(
-                              key: const Key('device-online-status'),
-                              label: effectiveOnline ? '在线' : '离线',
-                              tone: effectiveOnline
-                                  ? AppStatusTone.success
-                                  : AppStatusTone.neutral,
-                              showDot: true,
-                              plain: true,
-                              fontSize: 12,
-                            ),
-                          ],
-                        ),
+                        if (device.deviceName.isEmpty)
+                          IconButton(
+                            tooltip: '设置设备名称',
+                            onPressed: isBusy ? null : onRename,
+                            icon: const Icon(Icons.edit_outlined, size: 16),
+                          ),
                       ],
                     ),
-                  ),
+                    const SizedBox(height: 3),
+                    Text(
+                      'ID: ${device.deviceId}',
+                      key: const Key('device-id-row'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Color(0xff888888),
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+              if (isBusy)
+                const SizedBox.square(
+                  dimension: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              else
+                IconButton(
+                  key: const Key('device-more-action'),
+                  tooltip: '更多设备操作',
+                  style: IconButton.styleFrom(
+                    minimumSize: const Size.square(44),
+                    backgroundColor: const Color(0xfff2f2f2),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                  ),
+                  onPressed: () => _showActionSheet(context),
+                  icon: const Icon(Icons.more_horiz_rounded),
+                ),
+            ],
           ),
           Container(
-            margin: const EdgeInsets.fromLTRB(18, 0, 18, 4),
-            color: AppColors.surfaceMuted,
+            key: const Key('device-actions-section'),
+            padding: const EdgeInsets.only(top: 11),
+            decoration: const BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.vertical(
+                bottom: Radius.circular(AppRadii.card),
+              ),
+            ),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final actions = <Widget>[
+                  _DeviceActionButton(
+                    actionKey: const Key('device-live-action'),
+                    style: effectiveOnline
+                        ? actionButtonStyle
+                        : actionButtonStyle.copyWith(
+                            backgroundColor: const WidgetStatePropertyAll(
+                              AppColors.surfaceMuted,
+                            ),
+                            foregroundColor: const WidgetStatePropertyAll(
+                              AppColors.muted,
+                            ),
+                          ),
+                    onPressed: effectiveOnline
+                        ? onLive
+                        : () => ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('设备离线，请下拉刷新后重试')),
+                          ),
+                    iconKey: const Key('device-live-icon'),
+                    iconSvg: _liveActionIconSvg,
+                    label: '实时查看',
+                  ),
+                  _DeviceActionButton(
+                    actionKey: const Key('device-contacts-action'),
+                    style: actionButtonStyle,
+                    onPressed: onContacts,
+                    iconKey: const Key('device-contacts-icon'),
+                    iconSvg: _contactsActionIconSvg,
+                    label: '联系人',
+                  ),
+                ];
+                return _DeviceActionRow(actions: actions);
+              },
+            ),
+          ),
+          const Divider(height: 16),
+          Container(
+            margin: EdgeInsets.zero,
+            color: AppColors.surface,
             child: Material(
               color: Colors.transparent,
               child: Row(
@@ -186,39 +203,6 @@ class DeviceCard extends StatelessWidget {
               ),
             ),
           ),
-          Container(
-            key: const Key('device-actions-section'),
-            padding: const EdgeInsets.fromLTRB(18, 4, 18, 7),
-            decoration: const BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.vertical(
-                bottom: Radius.circular(AppRadii.card),
-              ),
-            ),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final actions = <Widget>[
-                  _DeviceActionButton(
-                    actionKey: const Key('device-live-action'),
-                    style: actionButtonStyle,
-                    onPressed: onLive,
-                    iconKey: const Key('device-live-icon'),
-                    iconSvg: _liveActionIconSvg,
-                    label: '实时',
-                  ),
-                  _DeviceActionButton(
-                    actionKey: const Key('device-contacts-action'),
-                    style: actionButtonStyle,
-                    onPressed: onContacts,
-                    iconKey: const Key('device-contacts-icon'),
-                    iconSvg: _contactsActionIconSvg,
-                    label: '联系人',
-                  ),
-                ];
-                return _DeviceActionRow(actions: actions);
-              },
-            ),
-          ),
         ],
       ),
     );
@@ -238,25 +222,35 @@ class DeviceCard extends StatelessWidget {
   Future<void> _showActionSheet(BuildContext context) async {
     final action = await showModalBottomSheet<_DeviceMenuAction>(
       context: context,
-      showDragHandle: true,
+      isScrollControlled: true,
+      useSafeArea: true,
       builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            _sheetItem(context, _DeviceMenuAction.rename, '修改设备名称'),
-            _sheetItem(context, _DeviceMenuAction.information, '设备信息'),
-            _sheetItem(
-              context,
-              _DeviceMenuAction.reset,
-              '解绑设备',
-              destructive: true,
-            ),
-            const Divider(height: 1),
-            ListTile(
-              title: const Center(child: Text('取消')),
-              onTap: () => Navigator.pop(context),
-            ),
-          ],
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              ListTile(
+                title: const Text('更多操作'),
+                subtitle: Text(device.displayName),
+                trailing: const CloseButton(),
+              ),
+              const Divider(),
+              _sheetItem(context, _DeviceMenuAction.rename, '修改设备名称'),
+              _sheetItem(context, _DeviceMenuAction.information, '设备信息'),
+              const Divider(thickness: 6),
+              _sheetItem(
+                context,
+                _DeviceMenuAction.reset,
+                '解绑设备',
+                destructive: true,
+              ),
+              const Divider(height: 1),
+              ListTile(
+                title: const Center(child: Text('取消')),
+                onTap: () => Navigator.pop(context),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -271,9 +265,18 @@ class DeviceCard extends StatelessWidget {
   }) {
     final color = destructive ? AppColors.danger : null;
     return ListTile(
-      title: Center(
-        child: Text(label, style: TextStyle(color: color)),
-      ),
+      leading: Icon(switch (action) {
+        _DeviceMenuAction.rename => Icons.edit_outlined,
+        _DeviceMenuAction.information => Icons.info_outline,
+        _DeviceMenuAction.reset => Icons.link_off,
+      }, color: color),
+      title: Text(label, style: TextStyle(color: color, fontSize: 14)),
+      subtitle: Text(switch (action) {
+        _DeviceMenuAction.rename => '给设备设置易于辨认的名称',
+        _DeviceMenuAction.information => '查看设备 ID 及播放、通话能力',
+        _DeviceMenuAction.reset => '移除设备并清除绑定关系',
+      }, style: const TextStyle(fontSize: 12)),
+      trailing: destructive ? null : const Icon(Icons.chevron_right),
       onTap: () => Navigator.pop(context, action),
     );
   }
@@ -282,61 +285,86 @@ class DeviceCard extends StatelessWidget {
     final bindTime = device.bindTime == null
         ? '未知'
         : DateFormat('yyyy-MM-dd HH:mm').format(device.bindTime!);
-    return showDialog<void>(
+    return showModalBottomSheet<void>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('设备信息'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            _DeviceInfoRow(
-              label: '设备名称',
-              value: device.displayName,
-              showDivider: false,
-            ),
-            _DeviceInfoRow(
-              label: '设备 ID',
-              value: device.deviceId,
-              showDivider: false,
-            ),
-            _DeviceInfoRow(
-              label: 'MAC 地址',
-              value: device.mac.isEmpty ? '未提供' : device.mac,
-              showDivider: false,
-            ),
-            _DeviceInfoRow(label: '绑定时间', value: bindTime, showDivider: false),
-          ],
-        ),
-        actionsAlignment: MainAxisAlignment.center,
-        actions: <Widget>[
-          SizedBox(
-            width: 112,
-            height: 44,
-            child: OutlinedButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('关闭'),
-            ),
-          ),
-          SizedBox(
-            width: 112,
-            height: 44,
-            child: FilledButton(
-              onPressed: () {
-                Clipboard.setData(
-                  ClipboardData(
-                    text:
-                        '设备名称: ${device.displayName}\n设备 ID: ${device.deviceId}\nMAC 地址: ${device.mac.isEmpty ? '未提供' : device.mac}\n绑定时间: $bindTime',
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (context) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                '设备信息',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+              ),
+              _DeviceInfoRow(
+                label: '设备名称',
+                value: device.displayName,
+                showDivider: false,
+              ),
+              _DeviceInfoRow(
+                label: '设备 ID',
+                value: device.deviceId,
+                showDivider: false,
+              ),
+              _DeviceInfoRow(
+                label: 'MAC 地址',
+                value: device.mac.isEmpty ? '未提供' : device.mac,
+                showDivider: false,
+              ),
+              _DeviceInfoRow(label: '绑定时间', value: bindTime),
+              const Text('设备能力', style: TextStyle(fontWeight: FontWeight.w600)),
+              for (final item in [
+                ('上行视频', device.upVideoMediaType),
+                ('下行视频', device.downVideoMediaType),
+                ('下行音频', device.downAudioMediaType),
+                ('通话类型', device.voipRoomType),
+              ])
+                _DeviceInfoRow(
+                  label: item.$1,
+                  value: item.$2.isEmpty ? '未上报' : item.$2,
+                  showDivider: false,
+                ),
+              const SizedBox(height: 12),
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 12,
+                runSpacing: 8,
+                children: [
+                  SizedBox(
+                    width: 112,
+                    height: 44,
+                    child: OutlinedButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      child: const Text('关闭'),
+                    ),
                   ),
-                );
-                ScaffoldMessenger.of(
-                  context,
-                ).showSnackBar(const SnackBar(content: Text('设备信息已复制')));
-              },
-              child: const Text('复制信息'),
-            ),
+                  SizedBox(
+                    width: 112,
+                    height: 44,
+                    child: FilledButton(
+                      onPressed: () {
+                        Clipboard.setData(
+                          ClipboardData(
+                            text:
+                                '设备名称: ${device.displayName}\n设备 ID: ${device.deviceId}\nMAC 地址: ${device.mac.isEmpty ? '未提供' : device.mac}\n绑定时间: $bindTime',
+                          ),
+                        );
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('设备信息已复制')),
+                        );
+                      },
+                      child: const Text('复制信息'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -529,9 +557,8 @@ const _contactsActionIconSvg = '''
 ''';
 
 class _DeviceVisual extends StatelessWidget {
-  const _DeviceVisual({required this.device, required this.online});
+  const _DeviceVisual({required this.online});
 
-  final DeviceSummary device;
   final bool online;
 
   @override
@@ -539,16 +566,30 @@ class _DeviceVisual extends StatelessWidget {
     final active = online;
     return Container(
       key: const Key('device-visual'),
-      width: 52,
-      height: 52,
+      width: 44,
+      constraints: const BoxConstraints(minHeight: 44),
       decoration: BoxDecoration(
-        color: active ? AppColors.primarySoft : AppColors.surfaceStrong,
-        borderRadius: BorderRadius.circular(12),
+        color: active ? AppColors.primarySoft : AppColors.surfaceMuted,
+        borderRadius: BorderRadius.circular(11),
       ),
-      child: Icon(
-        Icons.desktop_windows_outlined,
-        color: active ? AppColors.primary : AppColors.disabled,
-        size: 26,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Image.asset(
+            'assets/wechat/xiaotai-green-small.png',
+            width: 26,
+            height: 26,
+            color: active ? null : AppColors.subtle,
+          ),
+          Text(
+            active ? '在线' : '离线',
+            key: const Key('device-online-status'),
+            style: TextStyle(
+              fontSize: 10,
+              color: active ? const Color(0xff078544) : AppColors.muted,
+            ),
+          ),
+        ],
       ),
     );
   }

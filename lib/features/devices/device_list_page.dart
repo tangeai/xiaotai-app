@@ -3,139 +3,171 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:thingconnect/app/app_router.dart';
 import 'package:thingconnect/app/app_theme.dart';
-import 'package:thingconnect/core/ui/app_brand.dart';
 import 'package:thingconnect/core/ui/app_components.dart';
 import 'package:thingconnect/core/ui/app_confirm_dialog.dart';
-import 'package:thingconnect/core/ui/app_empty_view.dart';
 import 'package:thingconnect/core/ui/app_error_view.dart';
 import 'package:thingconnect/core/ui/app_snackbar.dart';
 import 'package:thingconnect/features/agents/agent_models.dart';
+import 'package:thingconnect/features/auth/auth_repository.dart';
+import 'package:thingconnect/features/auth/legal_agreement.dart';
 import 'package:thingconnect/features/auth/session_controller.dart';
 import 'package:thingconnect/features/devices/device_card.dart';
 import 'package:thingconnect/features/devices/device_controllers.dart';
 import 'package:thingconnect/features/devices/device_models.dart';
 import 'package:thingconnect/features/group_talk/group_talk_models.dart';
 
-class DeviceListPage extends ConsumerWidget {
+class DeviceListPage extends ConsumerStatefulWidget {
   const DeviceListPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<DeviceListPage> createState() => _DeviceListState();
+}
+
+class _DeviceListState extends ConsumerState<DeviceListPage> {
+  int _tab = 0;
+  @override
+  Widget build(BuildContext context) {
     final state = ref.watch(deviceListControllerProvider);
     final controller = ref.read(deviceListControllerProvider.notifier);
     final count = state.devices?.length;
 
     return Scaffold(
+      appBar: AppBar(
+        centerTitle: true,
+        title: Text(
+          _tab == 0 ? '小钛' : '我的',
+          key: const Key('device-page-brand'),
+        ),
+      ),
+      bottomNavigationBar: BottomNavigationBar(
+        elevation: 0,
+        currentIndex: _tab,
+        onTap: (index) => setState(() => _tab = index),
+        backgroundColor: Colors.white,
+        selectedItemColor: const Color(0xff07b75b),
+        unselectedItemColor: const Color(0xff939b96),
+        selectedFontSize: 12,
+        unselectedFontSize: 12,
+        items: [
+          for (final item in [('devices', '设备'), ('account', '我的')])
+            BottomNavigationBarItem(
+              label: item.$2,
+              icon: Image.asset(
+                'assets/wechat/${item.$1}.png',
+                width: 24,
+                height: 24,
+              ),
+              activeIcon: Image.asset(
+                'assets/wechat/${item.$1}-active.png',
+                width: 24,
+                height: 24,
+              ),
+            ),
+        ],
+      ),
       body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1200),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  Row(
-                    children: <Widget>[
-                      const Expanded(
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: AppBrand(
-                            key: Key('device-page-brand'),
-                            markSize: 32,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: AppSpacing.sm),
+        child: IndexedStack(
+          index: _tab,
+          children: [
+            Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1200),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 14, 14, 0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
                       Row(
-                        key: const Key('device-header-actions'),
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[
-                          IconButton.outlined(
-                            tooltip: '刷新设备',
-                            onPressed: state.isLoading || state.isRefreshing
-                                ? null
-                                : controller.load,
-                            icon: state.isRefreshing
-                                ? const SizedBox.square(
-                                    dimension: 16,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
+                        children: [
+                          Expanded(
+                            child: Wrap(
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                const Text(
+                                  '我的设备',
+                                  style: TextStyle(
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                if (count != null)
+                                  Text(
+                                    '（$count 台）',
+                                    style: const TextStyle(
+                                      fontSize: 13,
+                                      color: AppColors.muted,
                                     ),
-                                  )
-                                : const Icon(Icons.refresh_rounded, size: 19),
+                                  ),
+                              ],
+                            ),
                           ),
-                          const SizedBox(width: AppSpacing.xs),
-                          _AccountActions(
-                            onSignOut: () => _signOut(context, ref),
+                          FilledButton.icon(
+                            key: const Key('device-header-actions'),
+                            style: FilledButton.styleFrom(
+                              minimumSize: const Size(44, 44),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                            ),
+                            onPressed: state.isCheckingQuota
+                                ? null
+                                : () => _openBindPage(context, ref),
+                            icon: const Icon(Icons.add, size: 18),
+                            label: Text(
+                              state.isCheckingQuota ? '检查额度…' : '添加设备',
+                            ),
                           ),
                         ],
                       ),
+                      const SizedBox(height: 12),
+                      if (state.isLoading || state.isRefreshing)
+                        const Text(
+                          '正在更新设备…',
+                          style: TextStyle(color: AppColors.muted),
+                        ),
+                      Expanded(
+                        child: _DeviceListContent(
+                          state: state,
+                          onRefresh: controller.load,
+                          onRename: (device) => _rename(context, ref, device),
+                          onReset: (device) => _reset(context, ref, device),
+                          onLive: (device) => context.push<void>(
+                            AppRoutes.liveDevicePath(device.deviceId),
+                            extra: device,
+                          ),
+                          onAgents: (device) => context.push<void>(
+                            AppRoutes.agentDevicePath(device.deviceId),
+                            extra: device,
+                          ),
+                          onContacts: (device) => context.push<void>(
+                            AppRoutes.contactDevicePath(device.deviceId),
+                          ),
+                          onGroupTalk: (device) =>
+                              _openGroupTalk(context, ref, device),
+                        ),
+                      ),
                     ],
                   ),
-                  const SizedBox(height: AppSpacing.lg),
-                  AppPageHeader(
-                    title: '我的设备',
-                    subtitle: '查看设备状态，进入实时画面与语音对讲',
-                    count: count,
-                    showSubtitle: false,
-                    titleStyle: Theme.of(
-                      context,
-                    ).textTheme.titleLarge?.copyWith(fontSize: 18),
-                  ),
-                  const SizedBox(height: AppSpacing.xl),
-                  Expanded(
-                    child: _DeviceListContent(
-                      state: state,
-                      onRefresh: controller.load,
-                      onRename: (device) => _rename(context, ref, device),
-                      onReset: (device) => _reset(context, ref, device),
-                      onLive: (device) => context.push<void>(
-                        AppRoutes.liveDevicePath(device.deviceId),
-                        extra: device,
-                      ),
-                      onAgents: (device) => context.push<void>(
-                        AppRoutes.agentDevicePath(device.deviceId),
-                        extra: device,
-                      ),
-                      onContacts: (device) => context.push<void>(
-                        AppRoutes.contactDevicePath(device.deviceId),
-                      ),
-                      onGroupTalk: (device) =>
-                          _openGroupTalk(context, ref, device),
-                      onAdd: () => _openBindPage(context, ref),
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
-          ),
+            if (_tab == 0)
+              const SizedBox.shrink()
+            else
+              _Profile(onSignOut: () => _signOut(context, ref)),
+          ],
         ),
       ),
-      floatingActionButton: state.devices?.isEmpty == true
-          ? null
-          : FloatingActionButton.extended(
-              onPressed: state.isCheckingQuota
-                  ? null
-                  : () => _openBindPage(context, ref),
-              icon: state.isCheckingQuota
-                  ? const SizedBox.square(
-                      dimension: 18,
-                      child: CircularProgressIndicator(
-                        color: Colors.white,
-                        strokeWidth: 2,
-                      ),
-                    )
-                  : const Icon(Icons.add_rounded),
-              label: Text(state.isCheckingQuota ? '检查额度...' : '添加设备'),
-            ),
     );
   }
 
   Future<void> _openBindPage(BuildContext context, WidgetRef ref) async {
     final controller = ref.read(deviceListControllerProvider.notifier);
     final quota = await controller.checkQuota();
-    if (!context.mounted) {
+    if (!context.mounted || _tab != 0) {
       return;
     }
     if (quota == null) {
@@ -178,7 +210,11 @@ class DeviceListPage extends ConsumerWidget {
     WidgetRef ref,
     DeviceSummary device,
   ) async {
-    final saved = await showDialog<bool>(
+    final saved = await showModalBottomSheet<bool>(
+      isScrollControlled: true,
+      useSafeArea: true,
+      isDismissible: false,
+      enableDrag: false,
       context: context,
       builder: (context) => _RenameDeviceDialog(
         device: device,
@@ -232,21 +268,82 @@ class DeviceListPage extends ConsumerWidget {
   }
 }
 
-class _AccountActions extends StatelessWidget {
-  const _AccountActions({required this.onSignOut});
-
+class _Profile extends ConsumerWidget {
+  const _Profile({required this.onSignOut});
   final VoidCallback onSignOut;
-
   @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      label: '退出登录',
-      child: IconButton.outlined(
-        tooltip: '退出登录',
-        onPressed: onSignOut,
-        icon: const Icon(Icons.logout_rounded, size: 19),
-      ),
+  Widget build(BuildContext context, WidgetRef ref) {
+    final account = ref.watch(currentAccountProvider);
+    return ListView(
+      padding: const EdgeInsets.all(14),
+      children: [
+        AppSurface(
+          padding: const EdgeInsets.all(14),
+          child: ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Image.asset(
+              'assets/wechat/xiaotai-green-small.png',
+              width: 44,
+            ),
+            title: const Text('我的账号'),
+            subtitle: account.when(
+              loading: () => const Text('正在加载…'),
+              data: (value) => Text(
+                value.phone
+                    ? value.value.replaceFirst(
+                        RegExp(r'^\+86(?=1[3-9]\d{9}$)'),
+                        '',
+                      )
+                    : value.value,
+              ),
+              error: (_, _) => const Text('账号信息暂不可用'),
+            ),
+            trailing: account.hasError
+                ? TextButton(
+                    onPressed: () => ref.invalidate(currentAccountProvider),
+                    child: const Text('重试'),
+                  )
+                : null,
+          ),
+        ),
+        const SizedBox(height: 12),
+        AppSurface(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextButton(
+                onPressed: account.hasValue
+                    ? () => context.push<void>(
+                        AppRoutes.changePassword,
+                        extra: account.requireValue.phone,
+                      )
+                    : null,
+                child: const Text('修改密码'),
+              ),
+              const Divider(),
+              const AgreementLink(
+                label: '用户协议',
+                assetPath: 'assets/legal/terms_of_service_v1.md',
+              ),
+              const Divider(),
+              const AgreementLink(
+                label: '隐私政策',
+                assetPath: 'assets/legal/privacy_policy_v1.md',
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        TextButton(
+          style: TextButton.styleFrom(
+            backgroundColor: const Color(0xfffff0f0),
+            foregroundColor: AppColors.danger,
+          ),
+          onPressed: onSignOut,
+          child: const Text('退出登录'),
+        ),
+      ],
     );
   }
 }
@@ -261,7 +358,6 @@ class _DeviceListContent extends StatelessWidget {
     required this.onAgents,
     required this.onContacts,
     required this.onGroupTalk,
-    required this.onAdd,
   });
 
   final DeviceListState state;
@@ -272,12 +368,11 @@ class _DeviceListContent extends StatelessWidget {
   final ValueChanged<DeviceSummary> onAgents;
   final ValueChanged<DeviceSummary> onContacts;
   final ValueChanged<DeviceSummary> onGroupTalk;
-  final VoidCallback onAdd;
 
   @override
   Widget build(BuildContext context) {
     if (state.isLoading && !state.hasLoaded) {
-      return const _DeviceLoadingView();
+      return const SizedBox.shrink();
     }
     if (!state.hasLoaded) {
       return AppErrorView(
@@ -289,41 +384,35 @@ class _DeviceListContent extends StatelessWidget {
     if (devices.isEmpty) {
       return RefreshIndicator(
         onRefresh: onRefresh,
-        child: LayoutBuilder(
-          builder: (context, constraints) => ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            children: <Widget>[
-              SizedBox(
-                height: constraints.maxHeight,
-                child: AppEmptyView(
-                  title: '还没有设备',
-                  description: '添加第一台设备，即可查看实时画面并进行语音对讲。',
-                  icon: Icons.devices_other_outlined,
-                  action: FilledButton.icon(
-                    onPressed: onAdd,
-                    icon: const Icon(Icons.add_rounded, size: 18),
-                    label: const Text('添加设备'),
-                  ),
-                ),
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          children: [
+            if (state.refreshErrorMessage case final message?)
+              _RefreshErrorBanner(message: message, onRetry: onRefresh),
+            const AppSurface(
+              padding: EdgeInsets.symmetric(vertical: 24, horizontal: 8),
+              child: Text(
+                '添加第一台设备，开始使用小钛',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: AppColors.muted),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       );
     }
-
     return RefreshIndicator(
       onRefresh: onRefresh,
       child: LayoutBuilder(
         builder: (context, constraints) {
-          const gap = AppSpacing.md;
+          const gap = AppSpacing.sm;
           final useTwoColumns = constraints.maxWidth >= 720;
           final cardWidth = useTwoColumns
               ? (constraints.maxWidth - gap) / 2
               : constraints.maxWidth;
           return ListView(
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.only(bottom: 104),
+            padding: const EdgeInsets.only(bottom: 16),
             children: <Widget>[
               if (state.refreshErrorMessage case final message?) ...<Widget>[
                 _RefreshErrorBanner(message: message, onRetry: onRefresh),
@@ -381,26 +470,6 @@ class _RefreshErrorBanner extends StatelessWidget {
   }
 }
 
-class _DeviceLoadingView extends StatelessWidget {
-  const _DeviceLoadingView();
-
-  @override
-  Widget build(BuildContext context) {
-    return ListView.separated(
-      itemCount: 2,
-      separatorBuilder: (context, index) =>
-          const SizedBox(height: AppSpacing.md),
-      itemBuilder: (context, index) => const AppSurface(
-        padding: EdgeInsets.zero,
-        child: SizedBox(
-          height: 180,
-          child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
-        ),
-      ),
-    );
-  }
-}
-
 class _RenameDeviceDialog extends StatefulWidget {
   const _RenameDeviceDialog({required this.device, required this.controller});
 
@@ -438,6 +507,7 @@ class _RenameDeviceDialogState extends State<_RenameDeviceDialog> {
   }
 
   Future<void> _save() async {
+    if (_isSaving) return;
     final name = _nameController.text.trim();
     if (name.isEmpty) {
       setState(() => _errorMessage = '请输入设备名称');
@@ -467,14 +537,26 @@ class _RenameDeviceDialogState extends State<_RenameDeviceDialog> {
     final count = _characterCount;
     return PopScope(
       canPop: !_isSaving,
-      child: AlertDialog(
-        title: const Text('设置设备名称'),
-        content: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 380),
+      child: SafeArea(
+        child: SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(
+            16,
+            16,
+            16,
+            16 + MediaQuery.viewInsetsOf(context).bottom,
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
+              Text(
+                widget.device.deviceName.isEmpty ? '设置设备名称' : '修改设备名称',
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 12),
               const Text(
                 '最多 13 个字符，用于设备列表显示。',
                 maxLines: 1,
@@ -518,28 +600,34 @@ class _RenameDeviceDialogState extends State<_RenameDeviceDialog> {
                   ),
                 ],
               ),
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 12,
+                runSpacing: 8,
+                children: [
+                  SizedBox(
+                    width: 112,
+                    height: 44,
+                    child: OutlinedButton(
+                      onPressed: _isSaving
+                          ? null
+                          : () => Navigator.of(context).pop(),
+                      child: const Text('取消'),
+                    ),
+                  ),
+                  SizedBox(
+                    width: 112,
+                    height: 44,
+                    child: FilledButton(
+                      onPressed: _isSaving ? null : _save,
+                      child: Text(_isSaving ? '保存中…' : '保存名称'),
+                    ),
+                  ),
+                ],
+              ),
             ],
           ),
         ),
-        actionsAlignment: MainAxisAlignment.center,
-        actions: <Widget>[
-          SizedBox(
-            width: 112,
-            height: 44,
-            child: OutlinedButton(
-              onPressed: _isSaving ? null : () => Navigator.of(context).pop(),
-              child: const Text('取消'),
-            ),
-          ),
-          SizedBox(
-            width: 112,
-            height: 44,
-            child: FilledButton(
-              onPressed: _isSaving ? null : _save,
-              child: Text(_isSaving ? '保存中...' : '保存'),
-            ),
-          ),
-        ],
       ),
     );
   }

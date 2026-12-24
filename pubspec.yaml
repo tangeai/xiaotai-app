@@ -81,6 +81,7 @@ flutter:
   assets:
     - config/app_config.json
     - assets/branding/pure_logo.svg
+    - assets/wechat/
     - assets/legal/privacy_policy_v1.md
     - assets/legal/terms_of_service_v1.md
 

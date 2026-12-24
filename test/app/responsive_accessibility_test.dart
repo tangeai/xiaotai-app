@@ -58,8 +58,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('欢迎回来'), findsOneWidget);
-    expect(find.text('XiaoTai.Chat'), findsOneWidget);
+    expect(find.text('连接设备，随时相伴'), findsOneWidget);
+    expect(find.text('小钛'), findsOneWidget);
     final brandBottom = tester
         .getBottomLeft(find.byKey(const Key('auth-brand')))
         .dy;
@@ -67,8 +67,8 @@ void main() {
     final formTopLeft = tester.getTopLeft(find.byType(Form));
     expect(brandBottom, lessThan(formTopLeft.dy));
     expect(brandLeft, closeTo(formTopLeft.dx, 1));
-    final brandText = tester.widget<Text>(find.text('XiaoTai.Chat'));
-    final pageTitle = tester.widget<Text>(find.text('欢迎回来'));
+    final brandText = tester.widget<Text>(find.text('小钛'));
+    final pageTitle = tester.widget<Text>(find.text('连接设备，随时相伴'));
     expect(brandText.style?.fontSize, greaterThan(pageTitle.style!.fontSize!));
     expect(find.widgetWithText(TextFormField, '邮箱'), findsOneWidget);
     expect(find.widgetWithText(TextFormField, '密码'), findsOneWidget);
@@ -125,7 +125,7 @@ void main() {
       expect(find.text('客厅学习机'), findsOneWidget);
       expect(find.text('书房摄像头'), findsOneWidget);
       expect(find.byKey(const Key('device-page-brand')), findsOneWidget);
-      expect(find.bySemanticsLabel('退出登录'), findsWidgets);
+      expect(find.text('我的'), findsOneWidget);
       expect(find.bySemanticsLabel('添加设备'), findsOneWidget);
       expect(tester.takeException(), isNull);
       semantics.dispose();

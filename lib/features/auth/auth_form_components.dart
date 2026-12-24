@@ -283,6 +283,11 @@ class AuthSubmitButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return FilledButton(
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(64, 44),
+        textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      ),
       onPressed: isLoading ? null : onPressed,
       child: AnimatedSwitcher(
         duration: const Duration(milliseconds: 150),

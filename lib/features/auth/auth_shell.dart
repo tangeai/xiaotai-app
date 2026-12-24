@@ -1,160 +1,167 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:thingconnect/app/app_router.dart';
 import 'package:thingconnect/app/app_theme.dart';
-import 'package:thingconnect/core/ui/app_brand.dart';
 import 'package:thingconnect/core/ui/app_components.dart';
+
+enum AuthScreen { login, register, recovery }
 
 class AuthShell extends StatelessWidget {
   const AuthShell({
-    required this.title,
-    required this.subtitle,
+    required this.screen,
+    required this.busy,
     required this.child,
-    this.titleBrand,
     this.footerAction,
     super.key,
   });
-
-  final String title;
-  final String subtitle;
+  final AuthScreen screen;
+  final bool busy;
   final Widget child;
-  final String? titleBrand;
   final Widget? footerAction;
-
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    const line = UnderlineInputBorder(
+      borderSide: BorderSide(color: AppColors.line),
+    );
     return Scaffold(
       body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            return SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(20, 32, 20, 24),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  minHeight: constraints.maxHeight - 56,
-                ),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 430),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: <Widget>[
-                        const Padding(
-                          padding: EdgeInsets.only(left: 28),
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: AppBrand(
-                              key: Key('auth-brand'),
-                              markSize: 48,
-                              textSize: 28,
-                            ),
-                          ),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 410),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(15, 4, 0, 16),
+                    child: Row(
+                      key: const Key('auth-brand'),
+                      children: [
+                        Image.asset(
+                          'assets/wechat/xiaotai-green-small.png',
+                          width: 54,
+                          height: 54,
                         ),
-                        const SizedBox(height: AppSpacing.lg),
-                        AppSurface(
-                          padding: const EdgeInsets.all(28),
-                          borderColor: AppColors.line,
-                          shadow: AppShadows.floating,
+                        const SizedBox(width: 10),
+                        const Expanded(
                           child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: <Widget>[
-                              _AuthTitle(title: title, brand: titleBrand),
-                              const SizedBox(height: AppSpacing.xs),
-                              _AuthSubtitle(text: subtitle),
-                              const SizedBox(height: AppSpacing.xl),
-                              child,
-                              if (footerAction != null) ...<Widget>[
-                                const SizedBox(height: AppSpacing.sm),
-                                Center(child: footerAction!),
-                              ],
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '小钛',
+                                style: TextStyle(
+                                  fontSize: 21,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              Text(
+                                '连接设备，随时相伴',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.muted,
+                                ),
+                              ),
                             ],
-                          ),
-                        ),
-                        const SizedBox(height: AppSpacing.lg),
-                        const Text(
-                          'IoT 实时音视频连接 · Powered by tange.ai',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: AppColors.subtle,
-                            fontSize: 11,
-                            letterSpacing: 0.15,
                           ),
                         ),
                       ],
                     ),
                   ),
-                ),
+                  AppSurface(
+                    radius: 14,
+                    padding: const EdgeInsets.all(14),
+                    shadow: null,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (screen == AuthScreen.recovery)
+                          const Text(
+                            '找回密码',
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          )
+                        else
+                          Row(
+                            children: [
+                              for (final tab in [
+                                AuthScreen.login,
+                                AuthScreen.register,
+                              ])
+                                Semantics(
+                                  selected: screen == tab,
+                                  button: true,
+                                  child: TextButton(
+                                    onPressed: busy || screen == tab
+                                        ? null
+                                        : () => context.go(
+                                            tab == AuthScreen.login
+                                                ? AppRoutes.login
+                                                : AppRoutes.register,
+                                          ),
+                                    child: Column(
+                                      children: [
+                                        Text(
+                                          tab == AuthScreen.login ? '登录' : '注册',
+                                          style: TextStyle(
+                                            fontSize: 18,
+                                            fontWeight: FontWeight.w600,
+                                            color: screen == tab
+                                                ? AppColors.ink
+                                                : AppColors.muted,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Container(
+                                          width: 16,
+                                          height: 3,
+                                          color: screen == tab
+                                              ? AppColors.primary
+                                              : Colors.transparent,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        const SizedBox(height: 10),
+                        Theme(
+                          data: theme.copyWith(
+                            textTheme: theme.textTheme.copyWith(
+                              titleMedium: theme.textTheme.titleMedium
+                                  ?.copyWith(fontSize: 14),
+                            ),
+                            inputDecorationTheme:
+                                const InputDecorationThemeData(
+                                  constraints: BoxConstraints(minHeight: 46),
+                                  border: line,
+                                  enabledBorder: line,
+                                  focusedBorder: UnderlineInputBorder(
+                                    borderSide: BorderSide(
+                                      color: AppColors.primary,
+                                    ),
+                                  ),
+                                  contentPadding: EdgeInsets.symmetric(
+                                    vertical: 8,
+                                  ),
+                                ),
+                          ),
+                          child: child,
+                        ),
+                        if (footerAction != null) Center(child: footerAction!),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-            );
-          },
-        ),
-      ),
-    );
-  }
-}
-
-class _AuthTitle extends StatelessWidget {
-  const _AuthTitle({required this.title, this.brand});
-
-  final String title;
-  final String? brand;
-
-  @override
-  Widget build(BuildContext context) {
-    final titleStyle = Theme.of(context).textTheme.headlineSmall;
-    final brandValue = brand;
-    if (brandValue == null || brandValue.isEmpty) {
-      return Text(title, style: titleStyle);
-    }
-    return Wrap(
-      alignment: WrapAlignment.start,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: 8,
-      children: <Widget>[
-        Text(title, style: titleStyle),
-        const Text('·', style: TextStyle(color: AppColors.subtle)),
-        Text(
-          brandValue,
-          style: titleStyle?.copyWith(
-            color: AppColors.primary,
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 0,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _AuthSubtitle extends StatelessWidget {
-  const _AuthSubtitle({required this.text});
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    const brand = 'XiaoTai.Chat';
-    final brandIndex = text.indexOf(brand);
-    final baseStyle = Theme.of(context).textTheme.bodyMedium;
-    if (brandIndex < 0) {
-      return Text(text, style: baseStyle);
-    }
-
-    return Text.rich(
-      TextSpan(
-        style: baseStyle,
-        children: <InlineSpan>[
-          TextSpan(text: text.substring(0, brandIndex)),
-          TextSpan(
-            text: brand,
-            style: baseStyle?.copyWith(
-              color: AppColors.primary,
-              fontWeight: FontWeight.w700,
-              letterSpacing: -0.1,
             ),
           ),
-          TextSpan(text: text.substring(brandIndex + brand.length)),
-        ],
+        ),
       ),
     );
   }

@@ -30,8 +30,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('欢迎回来'), findsOneWidget);
-    expect(find.text('XiaoTai.Chat'), findsOneWidget);
+    expect(find.text('连接设备，随时相伴'), findsOneWidget);
+    expect(find.text('小钛'), findsOneWidget);
   });
 }
 

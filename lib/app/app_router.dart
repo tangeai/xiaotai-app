@@ -22,6 +22,7 @@ abstract final class AppRoutes {
   static const login = '/auth/login';
   static const register = '/auth/register';
   static const resetPassword = '/auth/reset-password';
+  static const changePassword = '/account/change-password';
   static const devices = '/devices';
   static const bindDevice = '/devices/bind';
   static const liveDevice = '/devices/:deviceId/live';
@@ -99,6 +100,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: AppRoutes.resetPassword,
         builder: (context, state) => const ResetPasswordPage(),
+      ),
+      GoRoute(
+        path: AppRoutes.changePassword,
+        builder: (context, state) => ResetPasswordPage(
+          fromProfile: true,
+          initialPhone: state.extra == true,
+        ),
       ),
       GoRoute(
         path: AppRoutes.devices,

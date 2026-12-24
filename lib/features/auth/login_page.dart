@@ -109,8 +109,8 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     final isBusy = action.isLoading || _isVerifying;
 
     return AuthShell(
-      title: '欢迎回来',
-      subtitle: '管理设备并体验实时音视频能力',
+      screen: AuthScreen.login,
+      busy: isBusy,
       child: AutofillGroup(
         child: Form(
           key: _formKey,
@@ -168,11 +168,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                 onPressed: captchaConfig.hasValue && _agreedToLegal
                     ? _submit
                     : null,
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              OutlinedButton(
-                onPressed: isBusy ? null : () => context.go('/auth/register'),
-                child: const Text('免费注册'),
               ),
             ],
           ),

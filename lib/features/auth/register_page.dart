@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:thingconnect/app/app_theme.dart';
 import 'package:thingconnect/core/ui/app_snackbar.dart';
 import 'package:thingconnect/features/auth/auth_controllers.dart';
@@ -242,12 +241,8 @@ class _RegisterPageState extends ConsumerState<RegisterPage>
         _verificationError ?? action.errorMessage ?? codeState.errorMessage;
 
     return AuthShell(
-      title: '创建账号',
-      subtitle: '开始连接和管理设备',
-      footerAction: TextButton(
-        onPressed: isBusy ? null : () => context.go('/auth/login'),
-        child: const Text('返回登录'),
-      ),
+      screen: AuthScreen.register,
+      busy: isBusy,
       child: AutofillGroup(
         child: Form(
           key: _formKey,

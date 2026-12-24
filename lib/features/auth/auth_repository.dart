@@ -8,6 +8,7 @@ import 'package:thingconnect/core/storage/session_store.dart';
 import 'package:thingconnect/features/auth/auth_models.dart';
 
 abstract interface class AuthRepository {
+  Future<AuthAccount> currentAccount();
   Future<CaptchaConfig> getCaptchaConfig();
 
   Future<SessionCredentials> signIn({
@@ -60,6 +61,27 @@ class ApiAuthRepository implements AuthRepository {
   }
 
   final ApiClient _apiClient;
+
+  @override
+  Future<AuthAccount> currentAccount() async {
+    final result = await _apiClient.get<AuthAccount>(
+      '/v1/user/me',
+      serviceKind: ServiceKind.user,
+      decode: (json) {
+        if (json is! Map) throw const FormatException('Missing account');
+        final email = (json['email'] as String?)?.trim() ?? '';
+        final phone = (json['phone'] as String?)?.trim() ?? '';
+        if (email.isEmpty && phone.isEmpty) {
+          throw const FormatException('Missing account');
+        }
+        return authAccount(
+          phone: email.isEmpty,
+          input: email.isEmpty ? phone : email,
+        );
+      },
+    );
+    return result.data;
+  }
 
   @override
   Future<CaptchaConfig> getCaptchaConfig() async {
@@ -246,3 +268,7 @@ final authRepositoryProvider = Provider<AuthRepository>((ref) {
 final captchaConfigProvider = FutureProvider<CaptchaConfig>((ref) {
   return ref.watch(authRepositoryProvider).getCaptchaConfig();
 });
+
+final currentAccountProvider = FutureProvider.autoDispose<AuthAccount>(
+  (ref) => ref.watch(authRepositoryProvider).currentAccount(),
+);

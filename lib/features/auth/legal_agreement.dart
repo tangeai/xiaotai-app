@@ -31,7 +31,7 @@ class AuthAgreementConsent extends StatelessWidget {
                 '我已阅读并同意',
                 style: TextStyle(fontSize: 12, color: AppColors.muted),
               ),
-              _AgreementLink(
+              AgreementLink(
                 label: '隐私政策',
                 assetPath: 'assets/legal/privacy_policy_v1.md',
               ),
@@ -39,7 +39,7 @@ class AuthAgreementConsent extends StatelessWidget {
                 '和',
                 style: TextStyle(fontSize: 12, color: AppColors.muted),
               ),
-              _AgreementLink(
+              AgreementLink(
                 label: '用户服务协议',
                 assetPath: 'assets/legal/terms_of_service_v1.md',
               ),
@@ -51,8 +51,12 @@ class AuthAgreementConsent extends StatelessWidget {
   }
 }
 
-class _AgreementLink extends StatelessWidget {
-  const _AgreementLink({required this.label, required this.assetPath});
+class AgreementLink extends StatelessWidget {
+  const AgreementLink({
+    super.key,
+    required this.label,
+    required this.assetPath,
+  });
 
   final String label;
   final String assetPath;

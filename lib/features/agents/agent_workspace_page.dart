@@ -259,13 +259,21 @@ class _AgentRoleList extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 18, 16, 12),
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               AppPageHeader(
                 title: deviceName ?? '设备 $deviceId',
-                subtitle: '选择系统默认角色，或管理自己的智能体',
+                subtitle: '我的角色',
+                showSubtitle: false,
+                trailingInTitleRow: true,
+                trailing: FilledButton.icon(
+                  key: const Key('agent-new-action'),
+                  onPressed: navigationEnabled ? onCreate : null,
+                  icon: const Icon(Icons.add, size: 18),
+                  label: const Text('创建角色'),
+                ),
                 titleStyle: Theme.of(context).textTheme.titleLarge?.copyWith(
                   fontSize: 18,
                   color: AppColors.ink,
@@ -275,11 +283,19 @@ class _AgentRoleList extends StatelessWidget {
                 ).textTheme.bodySmall?.copyWith(color: AppColors.subtle),
               ),
               const SizedBox(height: AppSpacing.md),
+              Text(
+                '我的角色（${filtered.length}）',
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 8),
               TextField(
                 key: const Key('agent-search-field'),
                 onChanged: onSearch,
                 decoration: const InputDecoration(
-                  hintText: '按名称或描述搜索',
+                  hintText: '搜索角色名称或描述',
                   prefixIcon: Icon(Icons.search_rounded),
                 ),
               ),
@@ -293,7 +309,7 @@ class _AgentRoleList extends StatelessWidget {
         Expanded(
           child: filtered.isEmpty
               ? const AppEmptyView(
-                  title: '没有匹配的智能体',
+                  title: '没有匹配的角色',
                   icon: Icons.smart_toy_outlined,
                 )
               : ListView.separated(
@@ -357,15 +373,6 @@ class _AgentRoleList extends StatelessWidget {
                     );
                   },
                 ),
-        ),
-        Padding(
-          padding: const EdgeInsets.all(12),
-          child: FilledButton.icon(
-            key: const Key('agent-new-action'),
-            onPressed: navigationEnabled ? onCreate : null,
-            icon: const Icon(Icons.add_rounded),
-            label: const Text('新建智能体'),
-          ),
         ),
       ],
     );

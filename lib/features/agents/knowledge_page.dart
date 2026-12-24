@@ -65,11 +65,12 @@ class KnowledgePage extends ConsumerWidget {
                 onRefresh: controller.loadIndexes,
                 child: ListView(
                   physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(16, 18, 16, 40),
+                  padding: const EdgeInsets.fromLTRB(14, 14, 14, 40),
                   children: <Widget>[
                     AppPageHeader(
                       title: '知识库',
-                      subtitle: '管理检索索引和已关联文件；上传与关联是两个独立阶段',
+                      count: state.indexes!.length,
+                      subtitle: '上传文件后，关联到知识库即可供角色使用',
                       titleStyle: Theme.of(context).textTheme.titleLarge
                           ?.copyWith(fontSize: 18, color: AppColors.ink),
                       subtitleStyle: Theme.of(

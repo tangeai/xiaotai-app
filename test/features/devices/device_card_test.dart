@@ -67,6 +67,9 @@ void main() {
     expect(find.byKey(const Key('device-agent-action')), findsNothing);
     expect(find.byKey(const Key('device-group-talk-action')), findsNothing);
     expect(find.text('离线'), findsOneWidget);
+    await tester.tap(find.text('实时查看'));
+    await tester.pump();
+    expect(find.text('设备离线，请下拉刷新后重试'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('device-agent-summary')));
     await tester.tap(find.byKey(const Key('device-group-talk-summary')));

@@ -59,22 +59,17 @@ class _LivePageState extends ConsumerState<LivePage>
     final title = widget.device?.displayName ?? widget.deviceId;
 
     return Scaffold(
-      backgroundColor: AppColors.liveBackground,
+      backgroundColor: const Color(0xfff4f6f5),
       appBar: AppBar(
-        backgroundColor: AppColors.liveBackground,
-        foregroundColor: Colors.white,
+        backgroundColor: const Color(0xfff4f6f5),
+        foregroundColor: AppColors.ink,
         surfaceTintColor: Colors.transparent,
-        shape: const Border(bottom: BorderSide(color: AppColors.liveLine)),
         titleSpacing: 4,
         title: Text(
           title,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
-          ),
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
         ),
         actions: <Widget>[
           _ConnectionBadge(state: state),
@@ -102,7 +97,7 @@ class _LivePageState extends ConsumerState<LivePage>
                 ),
               ),
             ],
-            icon: const Icon(Icons.more_vert_rounded, color: Colors.white),
+            icon: const Icon(Icons.more_vert_rounded, color: AppColors.ink),
           ),
           const SizedBox(width: 4),
         ],
@@ -117,7 +112,7 @@ class _LivePageState extends ConsumerState<LivePage>
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 980),
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+                    padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
                     child: _VideoSurface(
                       state: state,
                       device: widget.device,
@@ -384,10 +379,10 @@ class _ConnectionBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = switch (state.phase) {
-      LivePhase.connected => const Color(0xFF4DD6B4),
-      LivePhase.failed => const Color(0xFFFF8B7B),
-      LivePhase.paused => const Color(0xFFFFC768),
-      _ => const Color(0xFF91A49F),
+      LivePhase.connected => const Color(0xff078547),
+      LivePhase.failed => const Color(0xffb33434),
+      LivePhase.paused => const Color(0xff975800),
+      _ => const Color(0xff59685e),
     };
     final label = switch (state.phase) {
       LivePhase.connected => '已连接',
@@ -494,18 +489,9 @@ class _VideoSurface extends StatelessWidget {
       key: const Key('live-video-stage'),
       aspectRatio: 3 / 4,
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(12),
         child: DecoratedBox(
-          decoration: const BoxDecoration(
-            color: Colors.black,
-            boxShadow: <BoxShadow>[
-              BoxShadow(
-                color: Color(0x66000000),
-                blurRadius: 28,
-                offset: Offset(0, 12),
-              ),
-            ],
-          ),
+          decoration: const BoxDecoration(color: Color(0xff101815)),
           child: Stack(
             fit: StackFit.expand,
             children: <Widget>[
@@ -607,20 +593,20 @@ class _LiveControlPanel extends StatelessWidget {
     return Container(
       width: double.infinity,
       decoration: const BoxDecoration(
-        color: AppColors.liveSurface,
-        border: Border(top: BorderSide(color: AppColors.liveLine)),
+        color: Colors.white,
+        border: Border(top: BorderSide(color: AppColors.line)),
       ),
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 14, 20, 18),
+          padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
               if (state.errorMessage case final message?)
                 _MessageRow(
                   icon: Icons.error_outline_rounded,
-                  color: const Color(0xFFFF8B7B),
+                  color: const Color(0xffb33434),
                   message: message,
                   actionLabel: state.canRetry ? '重试' : null,
                   onAction: state.canRetry ? controller.retry : null,
@@ -628,7 +614,7 @@ class _LiveControlPanel extends StatelessWidget {
               else if (state.noticeMessage case final message?)
                 _MessageRow(
                   icon: Icons.info_outline_rounded,
-                  color: const Color(0xFFFFC768),
+                  color: const Color(0xff975800),
                   message: message,
                   actionLabel:
                       state.microphoneIssue ==
@@ -644,7 +630,7 @@ class _LiveControlPanel extends StatelessWidget {
               else if (state.phase == LivePhase.paused)
                 _MessageRow(
                   icon: Icons.pause_circle_outline_rounded,
-                  color: const Color(0xFFFFC768),
+                  color: const Color(0xff975800),
                   message: 'App 进入后台时已安全断开实时连接',
                   actionLabel: '重新连接',
                   onAction: controller.retry,
@@ -662,7 +648,7 @@ class _LiveControlPanel extends StatelessWidget {
                         Text(
                           state.statusLabel,
                           style: const TextStyle(
-                            color: Colors.white,
+                            color: AppColors.ink,
                             fontSize: 14,
                             fontWeight: FontWeight.w700,
                           ),
@@ -673,15 +659,15 @@ class _LiveControlPanel extends StatelessWidget {
                               ? (state.muted ? '远端声音已静音' : '远端声音播放中')
                               : '等待远端声音',
                           style: const TextStyle(
-                            color: AppColors.liveMuted,
+                            color: AppColors.muted,
                             fontSize: 11,
                           ),
                         ),
                       ],
                     ),
                   ),
-                  _RoundControlButton(
-                    tooltip: state.muted ? '恢复声音' : '静音',
+                  _SoundButton(
+                    muted: state.muted,
                     onPressed: state.isConnected
                         ? controller.toggleMuted
                         : null,
@@ -689,43 +675,25 @@ class _LiveControlPanel extends StatelessWidget {
                         ? Icons.volume_off_rounded
                         : Icons.volume_up_rounded,
                   ),
-                  const SizedBox(width: 16),
+                  const SizedBox(width: 8),
                   Semantics(
                     button: true,
                     enabled: talkEnabled,
                     label: '按住说话',
-                    child: Listener(
-                      key: const Key('live-talkback-control'),
-                      behavior: HitTestBehavior.opaque,
-                      onPointerDown: talkEnabled
-                          ? (_) => unawaited(controller.beginTalkback())
-                          : null,
-                      onPointerUp: talkEnabled
-                          ? (_) => unawaited(controller.endTalkback())
-                          : null,
-                      onPointerCancel: talkEnabled
-                          ? (_) => unawaited(controller.endTalkback())
-                          : null,
+                    child: _TalkGesture(
+                      controller: controller,
+                      enabled: talkEnabled,
                       child: AnimatedContainer(
                         duration: const Duration(milliseconds: 160),
-                        width: 88,
+                        width: 96,
                         height: 56,
                         decoration: BoxDecoration(
                           color: !talkEnabled
-                              ? const Color(0xFF2A3835)
+                              ? const Color(0xffe9efeb)
                               : state.talking
-                              ? const Color(0xFFFFB74D)
-                              : const Color(0xFF29A98D),
-                          borderRadius: BorderRadius.circular(28),
-                          boxShadow: state.talking
-                              ? const <BoxShadow>[
-                                  BoxShadow(
-                                    color: Color(0x5539D4B3),
-                                    blurRadius: 18,
-                                    spreadRadius: 2,
-                                  ),
-                                ]
-                              : null,
+                              ? const Color(0xffb33434)
+                              : const Color(0xff078547),
+                          borderRadius: BorderRadius.circular(10),
                         ),
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
@@ -746,7 +714,7 @@ class _LiveControlPanel extends StatelessWidget {
                                 color: talkEnabled
                                     ? Colors.white
                                     : const Color(0xFF71817D),
-                                fontSize: 9,
+                                fontSize: 13,
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
@@ -765,30 +733,90 @@ class _LiveControlPanel extends StatelessWidget {
   }
 }
 
-class _RoundControlButton extends StatelessWidget {
-  const _RoundControlButton({
-    required this.tooltip,
+class _TalkGesture extends StatefulWidget {
+  const _TalkGesture({
+    required this.controller,
+    required this.enabled,
+    required this.child,
+  });
+  final LiveController controller;
+  final bool enabled;
+  final Widget child;
+  @override
+  State<_TalkGesture> createState() => _TalkGestureState();
+}
+
+class _TalkGestureState extends State<_TalkGesture> {
+  int? _pointer;
+  @override
+  void didUpdateWidget(_TalkGesture oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.enabled) {
+      _pointer = null;
+    }
+  }
+
+  void _release(PointerEvent event) {
+    if (event.pointer != _pointer) return;
+    _pointer = null;
+    unawaited(widget.controller.endTalkback());
+  }
+
+  @override
+  Widget build(BuildContext context) => Listener(
+    key: const Key('live-talkback-control'),
+    behavior: HitTestBehavior.opaque,
+    onPointerDown: (event) {
+      if (!widget.enabled || _pointer != null) return;
+      _pointer = event.pointer;
+      unawaited(widget.controller.beginTalkback());
+    },
+    onPointerMove: (event) {
+      final size = context.size;
+      if (size != null && !size.contains(event.localPosition)) {
+        _release(event);
+      }
+    },
+    onPointerUp: _release,
+    onPointerCancel: _release,
+    child: widget.child,
+  );
+}
+
+class _SoundButton extends StatelessWidget {
+  const _SoundButton({
+    required this.muted,
     required this.onPressed,
     required this.icon,
   });
 
-  final String tooltip;
+  final bool muted;
   final VoidCallback? onPressed;
   final IconData icon;
 
   @override
   Widget build(BuildContext context) {
-    return IconButton(
-      tooltip: tooltip,
-      onPressed: onPressed,
-      style: IconButton.styleFrom(
-        backgroundColor: const Color(0xFF20302D),
-        disabledBackgroundColor: const Color(0xFF192522),
-        foregroundColor: Colors.white,
-        disabledForegroundColor: const Color(0xFF657570),
-        minimumSize: const Size.square(52),
+    return Tooltip(
+      message: muted ? '恢复声音' : '静音',
+      child: TextButton(
+        style: TextButton.styleFrom(
+          backgroundColor: const Color(0xffe9efeb),
+          foregroundColor: AppColors.ink,
+          minimumSize: const Size(84, 56),
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
+        ),
+        onPressed: onPressed,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 20),
+            Text(muted ? '开启声音' : '关闭声音', style: const TextStyle(fontSize: 13)),
+          ],
+        ),
       ),
-      icon: Icon(icon),
     );
   }
 }

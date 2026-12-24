@@ -205,7 +205,7 @@ void main() {
     );
     await tester.tap(find.widgetWithText(FilledButton, '登录'));
     await tester.pumpAndSettle();
-    expect(find.text('还没有设备'), findsOneWidget);
+    expect(find.text('添加第一台设备，开始使用小钛'), findsOneWidget);
 
     await tester.tap(find.text('添加设备'));
     await tester.pumpAndSettle();
