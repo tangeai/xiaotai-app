@@ -84,6 +84,16 @@ class Distribution(unittest.TestCase):
             (Path(d) / "build-tools/35.0.0").mkdir(parents=True)
             cert = "Signer #1 certificate SHA-256 digest: " + "a"*64
             info = f"package: name='{p.APP}' versionCode='2' versionName='1.0.0'"
+            v2 = "V2 Signer: certificate SHA-256 digest: " + "a"*64
+            for valid in (cert, v2):
+                with patch("pgyer.subprocess.run") as run:
+                    run.side_effect = [subprocess.CompletedProcess([], 0, s) for s in (valid, info)]
+                    p.verify("fixture", ("1.0.0", 2), "a"*64)
+            for invalid in (v2[:-1]+"b", v2[:-1], v2.replace("V2", "Unknown"),
+                            v2+"\n"+cert, v2+"\nCN=Android Debug"):
+                with patch("pgyer.subprocess.run") as run, self.assertRaises(p.Stop):
+                    run.return_value = subprocess.CompletedProcess([], 0, invalid)
+                    p.verify("fixture", ("1.0.0", 2), "a"*64)
             for bad_cert, bad_info in [(cert+"\nCN=Android Debug", info), ("", info),
                                        (cert, info+"\napplication-debuggable"),
                                        (cert, info.replace(p.APP, "other"))]:
