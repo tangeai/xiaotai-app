@@ -48,6 +48,7 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
     }
     FocusScope.of(context).unfocus();
 
+    final email = _emailController.text;
     CaptchaToken? captchaToken;
     final config = configState.requireValue;
     if (config.isEnabled) {
@@ -61,7 +62,7 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
           setState(() => _isVerifyingCode = false);
         }
       }
-      if (!mounted || captchaToken == null) {
+      if (!mounted || captchaToken == null || email != _emailController.text) {
         return;
       }
     }

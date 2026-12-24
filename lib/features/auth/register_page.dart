@@ -54,6 +54,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
     }
     FocusScope.of(context).unfocus();
 
+    final email = _emailController.text;
     CaptchaToken? captchaToken;
     final config = configState.requireValue;
     if (config.isEnabled) {
@@ -67,7 +68,10 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
           setState(() => _isVerifyingCode = false);
         }
       }
-      if (!mounted || captchaToken == null) {
+      if (!mounted ||
+          captchaToken == null ||
+          email != _emailController.text ||
+          !_agreedToLegal) {
         return;
       }
     }

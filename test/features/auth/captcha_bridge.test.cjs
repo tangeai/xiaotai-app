@@ -14,7 +14,19 @@ function start(verify, load = true) {
   const state = { messages, verified: 0, destroyed: 0 };
   const context = {
     innerWidth: 320,
+    MutationObserver: class {
+      constructor(inspect) { state.inspect = inspect; }
+      observe() {}
+      disconnect() { state.disconnected = true; }
+    },
+    getComputedStyle: node => ({ opacity: '1', ...node.style }),
+    addEventListener() {},
+    removeEventListener() {},
     document: {
+      addEventListener() {},
+      removeEventListener() {},
+      querySelectorAll: () => state.panel ? [state.panel] : [],
+      elementFromPoint: () => state.hit,
       createElement: () => ({}),
       head: { appendChild: tag => { state.tag = tag; } },
     },
@@ -83,3 +95,55 @@ test('timeout or teardown disposes the old instance before retry', async () => {
   assert.deepEqual(old.messages, [{ type: 'ready' }]);
   assert.equal(retry.messages[1].validate, 'fresh');
 });
+
+function node() {
+  return {
+    getAttribute: () => null,
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 200, height: 100 }),
+    contains(hit) { return hit === this; },
+  };
+}
+
+test('ready, empty popup, spinner and slow silent verification never open UI', () => {
+  const s = start();
+  s.panel = { ...node(), querySelector: () => null, querySelectorAll: () => [] };
+  s.options.onShow();
+  s.options.onReady();
+  s.panel.querySelectorAll = () => [node()];
+  s.inspect();
+  s.options.onVerify(null, { validate: 'silent' });
+  s.inspect();
+  assert.equal(s.disconnected, true);
+  assert.deepEqual(s.messages.map(m => m.type), ['ready', 'success']);
+});
+
+for (const kind of ['slider', 'click']) {
+  test(kind + ' waits for loaded, unobscured content and only opens once', () => {
+    const s = start();
+    const image = { ...node(), complete: false, naturalWidth: 200 };
+    const slider = kind === 'slider' ? node() : null;
+    const spinner = node();
+    s.panel = {
+      ...node(),
+      querySelectorAll: () => [spinner],
+      querySelector: selector => ({ '.yidun_bg-img': image, '.yidun_slider': slider })[selector],
+    };
+    s.hit = slider || image;
+    s.inspect();
+    spinner.style = { display: 'none' };
+    s.inspect();
+    image.complete = true;
+    s.panel.style = { opacity: '0' };
+    s.inspect();
+    s.panel.style = {};
+    s.hit = spinner;
+    s.inspect();
+    assert.deepEqual(s.messages, [{ type: 'ready' }]);
+    s.hit = slider || image;
+    s.inspect();
+    s.options.onShow();
+    s.options.onClose();
+    s.options.onVerify(null, { validate: 'late' });
+    assert.deepEqual(s.messages.map(m => m.type), ['ready', 'challenge', 'close']);
+  });
+}
