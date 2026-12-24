@@ -115,6 +115,7 @@ class ContactController extends StateNotifier<ContactState> {
 
   var _contactsGeneration = 0;
 
+  bool get canManage => state.owner;
   String? get actionError => state.actionError;
 
   Future<void> loadInitial() async {

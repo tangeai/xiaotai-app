@@ -25,6 +25,7 @@ class _GroupTalkPageState extends ConsumerState<GroupTalkPage> {
   late final TextEditingController _roomCodeController;
   late final TextEditingController _joinPasswordController;
   var _usePassword = false;
+  bool _join = false;
 
   @override
   void initState() {
@@ -369,135 +370,148 @@ class _GroupTalkPageState extends ConsumerState<GroupTalkPage> {
         AppSurface(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              Text(
-                '创建房间',
-                style: Theme.of(
-                  context,
-                ).textTheme.titleSmall?.copyWith(color: AppColors.inkSoft),
+            children: [
+              Row(
+                children: [
+                  for (final join in [false, true])
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 3),
+                        child: TextButton(
+                          key: Key(join ? 'room-join-tab' : 'room-create-tab'),
+                          style: TextButton.styleFrom(
+                            backgroundColor: _join == join
+                                ? AppColors.primary
+                                : AppColors.primarySoft,
+                            foregroundColor: _join == join
+                                ? Colors.white
+                                : AppColors.ink,
+                          ),
+                          onPressed: state.isSubmitting || _join == join
+                              ? null
+                              : () => setState(() {
+                                  _join = join;
+                                  _createPasswordController.clear();
+                                  _joinPasswordController.clear();
+                                }),
+                          child: Text(
+                            join ? '加入房间' : '创建房间',
+                            style: TextStyle(
+                              color: _join == join
+                                  ? Colors.white
+                                  : AppColors.ink,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
               ),
-              const SizedBox(height: AppSpacing.xxs),
-              Text(
-                '创建后，此设备自动加入房间。',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-              const SizedBox(height: AppSpacing.md),
-              SwitchListTile.adaptive(
-                key: const Key('group-talk-create-password-toggle'),
-                contentPadding: EdgeInsets.zero,
-                title: Text(
-                  '设置 4 位数字密码',
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodyMedium?.copyWith(color: AppColors.inkSoft),
+              const SizedBox(height: 14),
+              if (!_join) ...[
+                SwitchListTile.adaptive(
+                  key: const Key('group-talk-create-password-toggle'),
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    '设置房间密码',
+                    style: Theme.of(
+                      context,
+                    ).textTheme.bodyMedium?.copyWith(color: AppColors.inkSoft),
+                  ),
+                  value: _usePassword,
+                  onChanged: state.isSubmitting
+                      ? null
+                      : (value) {
+                          setState(() {
+                            _usePassword = value;
+                            if (!value) {
+                              _createPasswordController.clear();
+                            }
+                          });
+                        },
                 ),
-                value: _usePassword,
-                onChanged: state.isSubmitting
-                    ? null
-                    : (value) {
-                        setState(() {
-                          _usePassword = value;
-                          if (!value) {
-                            _createPasswordController.clear();
-                          }
-                        });
-                      },
-              ),
-              if (_usePassword) ...<Widget>[
-                const SizedBox(height: AppSpacing.xs),
+                if (_usePassword) ...<Widget>[
+                  const SizedBox(height: AppSpacing.xs),
+                  TextField(
+                    key: const Key('group-talk-create-password-field'),
+                    controller: _createPasswordController,
+                    style: _inputTextStyle(context),
+                    enabled: !state.isSubmitting,
+                    obscureText: true,
+                    keyboardType: TextInputType.number,
+                    textInputAction: TextInputAction.done,
+                    autofillHints: const <String>[AutofillHints.newPassword],
+                    inputFormatters: <TextInputFormatter>[
+                      FilteringTextInputFormatter.digitsOnly,
+                      LengthLimitingTextInputFormatter(4),
+                    ],
+                    decoration: _inputDecoration(
+                      context,
+                      labelText: '房间密码',
+                      hintText: '输入 4 位数字',
+                    ),
+                  ),
+                ],
+                const SizedBox(height: AppSpacing.md),
+                FilledButton(
+                  key: const Key('group-talk-create-action'),
+                  onPressed: state.isSubmitting
+                      ? null
+                      : () => _createRoom(controller),
+                  child: Text(
+                    state.command == GroupTalkCommand.create ? '正在创建…' : '创建房间',
+                  ),
+                ),
+              ] else ...[
                 TextField(
-                  key: const Key('group-talk-create-password-field'),
-                  controller: _createPasswordController,
+                  key: const Key('group-talk-room-code-field'),
+                  controller: _roomCodeController,
+                  style: _inputTextStyle(context),
+                  enabled: !state.isSubmitting,
+                  keyboardType: TextInputType.number,
+                  textInputAction: TextInputAction.next,
+                  inputFormatters: <TextInputFormatter>[
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(6),
+                  ],
+                  decoration: _inputDecoration(
+                    context,
+                    labelText: '6 位房间号',
+                    hintText: '输入 6 位房间号',
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                TextField(
+                  key: const Key('group-talk-join-password-field'),
+                  controller: _joinPasswordController,
                   style: _inputTextStyle(context),
                   enabled: !state.isSubmitting,
                   obscureText: true,
                   keyboardType: TextInputType.number,
                   textInputAction: TextInputAction.done,
-                  autofillHints: const <String>[AutofillHints.newPassword],
                   inputFormatters: <TextInputFormatter>[
+                    FilteringTextInputFormatter.digitsOnly,
                     LengthLimitingTextInputFormatter(4),
                   ],
                   decoration: _inputDecoration(
                     context,
-                    labelText: '房间密码',
-                    hintText: '输入 4 位数字',
+                    labelText: '4 位密码（无密码则留空）',
+                    hintText: '无密码可留空',
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                FilledButton(
+                  key: const Key('group-talk-join-action'),
+                  onPressed: state.isSubmitting
+                      ? null
+                      : () => _joinRoom(controller),
+                  child: Text(
+                    state.command == GroupTalkCommand.join ? '正在加入…' : '加入房间',
                   ),
                 ),
               ],
-              const SizedBox(height: AppSpacing.md),
-              FilledButton(
-                key: const Key('group-talk-create-action'),
-                onPressed: state.isSubmitting
-                    ? null
-                    : () => _createRoom(controller),
-                child: Text(
-                  state.command == GroupTalkCommand.create ? '正在创建…' : '创建房间',
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: AppSpacing.md),
-        AppSurface(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              Text(
-                '加入房间',
-                style: Theme.of(
-                  context,
-                ).textTheme.titleSmall?.copyWith(color: AppColors.inkSoft),
-              ),
-              const SizedBox(height: AppSpacing.xxs),
-              Text(
-                '输入已有房间号，与其他设备对讲。',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-              const SizedBox(height: AppSpacing.md),
-              TextField(
-                key: const Key('group-talk-room-code-field'),
-                controller: _roomCodeController,
-                style: _inputTextStyle(context),
-                enabled: !state.isSubmitting,
-                keyboardType: TextInputType.number,
-                textInputAction: TextInputAction.next,
-                inputFormatters: <TextInputFormatter>[
-                  LengthLimitingTextInputFormatter(6),
-                ],
-                decoration: _inputDecoration(
-                  context,
-                  labelText: '6 位房间号',
-                  hintText: '输入 6 位房间号',
-                ),
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              TextField(
-                key: const Key('group-talk-join-password-field'),
-                controller: _joinPasswordController,
-                style: _inputTextStyle(context),
-                enabled: !state.isSubmitting,
-                obscureText: true,
-                keyboardType: TextInputType.number,
-                textInputAction: TextInputAction.done,
-                inputFormatters: <TextInputFormatter>[
-                  LengthLimitingTextInputFormatter(4),
-                ],
-                decoration: _inputDecoration(
-                  context,
-                  labelText: '房间密码（可选）',
-                  hintText: '无密码可留空',
-                ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              OutlinedButton(
-                key: const Key('group-talk-join-action'),
-                onPressed: state.isSubmitting
-                    ? null
-                    : () => _joinRoom(controller),
-                child: Text(
-                  state.command == GroupTalkCommand.join ? '正在加入…' : '加入房间',
-                ),
-              ),
+              const SizedBox(height: 12),
+              const Text('加入后设备默认收听，按住设备上的说话键发言。'),
             ],
           ),
         ),

@@ -272,9 +272,6 @@ class _ContactPageState extends ConsumerState<ContactPage> {
                     !state.isMutating &&
                     (state.owner || state.guest && !contact.isVoip),
                 onEdit: () => _editRemark(controller, contact),
-                onDelete: state.owner && contact.canDelete
-                    ? () => _deleteContact(controller, contact)
-                    : null,
               );
             },
           ),
@@ -360,47 +357,18 @@ class _ContactPageState extends ConsumerState<ContactPage> {
     ContactController controller,
     Contact contact,
   ) async {
-    final remark = await showDialog<String>(
+    await showModalBottomSheet<void>(
       context: context,
-      builder: (context) => _RemarkDialog(initialValue: contact.remark),
+      useSafeArea: true,
+      isScrollControlled: true,
+      enableDrag: false,
+      isDismissible: false,
+      builder: (context) => _RemarkDialog(
+        initialValue: contact.remark,
+        contact: contact,
+        controller: controller,
+      ),
     );
-    if (remark == null || !mounted) {
-      return;
-    }
-    final succeeded = await controller.updateRemark(contact, remark);
-    if (!mounted) {
-      return;
-    }
-    if (succeeded) {
-      AppSnackbar.showMessage(context, remark.isEmpty ? '备注已清除' : '备注已更新');
-    } else {
-      AppSnackbar.showError(context, controller.actionError ?? '修改失败');
-    }
-  }
-
-  Future<void> _deleteContact(
-    ContactController controller,
-    Contact contact,
-  ) async {
-    final confirmed = await showAppConfirmDialog(
-      context,
-      title: '删除该联系人？',
-      message: '删除后双方将不再出现在联系人列表中，需要重新发起申请才能恢复。',
-      confirmLabel: '确认删除',
-      destructive: true,
-    );
-    if (!confirmed || !mounted) {
-      return;
-    }
-    final succeeded = await controller.deleteContact(contact);
-    if (!mounted) {
-      return;
-    }
-    if (succeeded) {
-      AppSnackbar.showMessage(context, '联系人已删除');
-    } else {
-      AppSnackbar.showError(context, controller.actionError ?? '删除失败');
-    }
   }
 }
 
@@ -630,22 +598,18 @@ class _PendingContactCard extends StatelessWidget {
   }
 }
 
-enum _ContactMenuAction { edit, delete }
-
 class _ContactCard extends StatelessWidget {
   const _ContactCard({
     required this.contact,
     required this.isBusy,
     required this.enabled,
     required this.onEdit,
-    required this.onDelete,
   });
 
   final Contact contact;
   final bool isBusy;
   final bool enabled;
   final VoidCallback onEdit;
-  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -655,156 +619,113 @@ class _ContactCard extends StatelessWidget {
         : isVoip
         ? '微信联系人'
         : '未命名联系人';
-    return AppSurface(
-      padding: const EdgeInsets.fromLTRB(16, 14, 10, 14),
-      child: Row(
-        children: <Widget>[
-          _ContactAvatar(contact: contact),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Column(
-              children: <Widget>[
-                Row(
-                  key: Key('contact-name-row-${contact.id}'),
-                  children: <Widget>[
-                    Expanded(
-                      child: Row(
-                        children: <Widget>[
-                          Flexible(
-                            child: Text(
-                              displayName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.titleSmall
-                                  ?.copyWith(color: AppColors.muted),
-                            ),
-                          ),
-                          if (contact.isAuto)
-                            const _ContactBadge(
-                              label: '同账号',
-                              color: AppColors.muted,
-                              background: AppColors.surfaceMuted,
-                              border: AppColors.line,
-                            ),
-                          if (isVoip)
-                            const _ContactBadge(
-                              label: 'VoIP',
-                              color: AppColors.info,
-                              background: AppColors.infoSoft,
-                              border: Color(0xFFD7E3F0),
-                            ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.xs),
-                    if (isBusy)
-                      const SizedBox(
-                        width: 32,
-                        height: 28,
-                        child: Center(
-                          child: SizedBox.square(
-                            dimension: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          ),
-                        ),
-                      )
-                    else
-                      PopupMenuButton<_ContactMenuAction>(
-                        key: Key('contact-menu-${contact.id}'),
-                        tooltip: '联系人操作',
-                        enabled: enabled,
-                        padding: EdgeInsets.zero,
-                        iconSize: 21,
-                        style: IconButton.styleFrom(
-                          minimumSize: const Size(32, 28),
-                          maximumSize: const Size(32, 28),
-                          padding: EdgeInsets.zero,
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          visualDensity: VisualDensity.compact,
-                        ),
-                        onSelected: (action) {
-                          if (action == _ContactMenuAction.edit) {
-                            onEdit();
-                          } else {
-                            onDelete?.call();
-                          }
-                        },
-                        itemBuilder: (context) =>
-                            <PopupMenuEntry<_ContactMenuAction>>[
-                              const PopupMenuItem<_ContactMenuAction>(
-                                value: _ContactMenuAction.edit,
-                                child: Row(
-                                  children: <Widget>[
-                                    Icon(Icons.edit_outlined, size: 18),
-                                    SizedBox(width: AppSpacing.sm),
-                                    Text('修改备注'),
-                                  ],
-                                ),
+    return GestureDetector(
+      onTap: enabled ? onEdit : null,
+      child: AppSurface(
+        padding: const EdgeInsets.fromLTRB(16, 14, 10, 14),
+        child: Row(
+          children: <Widget>[
+            _ContactAvatar(contact: contact),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              child: Column(
+                children: <Widget>[
+                  Row(
+                    key: Key('contact-name-row-${contact.id}'),
+                    children: <Widget>[
+                      Expanded(
+                        child: Row(
+                          children: <Widget>[
+                            Flexible(
+                              child: Text(
+                                displayName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.titleSmall
+                                    ?.copyWith(color: AppColors.muted),
                               ),
-                              if (onDelete !=
-                                  null) ...<PopupMenuEntry<_ContactMenuAction>>[
-                                const PopupMenuDivider(),
-                                const PopupMenuItem<_ContactMenuAction>(
-                                  value: _ContactMenuAction.delete,
-                                  child: Row(
-                                    children: <Widget>[
-                                      Icon(
-                                        Icons.delete_outline_rounded,
-                                        size: 18,
-                                        color: AppColors.danger,
-                                      ),
-                                      SizedBox(width: AppSpacing.sm),
-                                      Text(
-                                        '删除联系人',
-                                        style: TextStyle(
-                                          color: AppColors.danger,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ],
-                        icon: const Icon(Icons.more_horiz_rounded),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Row(
-                  key: Key('contact-id-row-${contact.id}'),
-                  children: <Widget>[
-                    Expanded(
-                      child: Text(
-                        'ID: ${contact.deviceId}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: AppColors.subtle,
-                          fontFamily: 'monospace',
-                          fontSize: 12,
-                          letterSpacing: 0.1,
+                            ),
+                            if (contact.isAuto)
+                              const _ContactBadge(
+                                label: '同账号',
+                                color: AppColors.muted,
+                                background: AppColors.surfaceMuted,
+                                border: AppColors.line,
+                              ),
+                            if (isVoip)
+                              const _ContactBadge(
+                                label: 'VoIP',
+                                color: AppColors.info,
+                                background: AppColors.infoSoft,
+                                border: Color(0xFFD7E3F0),
+                              ),
+                          ],
                         ),
                       ),
-                    ),
-                    if (!isVoip) ...<Widget>[
                       const SizedBox(width: AppSpacing.xs),
-                      AppStatusBadge(
-                        key: Key('contact-online-status-${contact.id}'),
-                        label: contact.online == true ? '在线' : '离线',
-                        tone: contact.online == true
-                            ? AppStatusTone.success
-                            : AppStatusTone.neutral,
-                        showDot: true,
-                        plain: true,
-                        fontSize: 12,
-                      ),
+                      if (isBusy)
+                        const SizedBox(
+                          width: 32,
+                          height: 28,
+                          child: Center(
+                            child: SizedBox.square(
+                              dimension: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                          ),
+                        )
+                      else
+                        IconButton(
+                          key: Key('contact-menu-${contact.id}'),
+                          tooltip: '联系人操作',
+                          onPressed: enabled ? onEdit : null,
+                          iconSize: 21,
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints.tightFor(
+                            width: 32,
+                            height: 28,
+                          ),
+                          icon: const Icon(Icons.more_horiz_rounded),
+                        ),
                     ],
-                  ],
-                ),
-              ],
+                  ),
+                  const SizedBox(height: 4),
+                  Row(
+                    key: Key('contact-id-row-${contact.id}'),
+                    children: <Widget>[
+                      Expanded(
+                        child: Text(
+                          'ID: ${contact.deviceId}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: AppColors.subtle,
+                            fontFamily: 'monospace',
+                            fontSize: 12,
+                            letterSpacing: 0.1,
+                          ),
+                        ),
+                      ),
+                      if (!isVoip) ...<Widget>[
+                        const SizedBox(width: AppSpacing.xs),
+                        AppStatusBadge(
+                          key: Key('contact-online-status-${contact.id}'),
+                          label: contact.online == true ? '在线' : '离线',
+                          tone: contact.online == true
+                              ? AppStatusTone.success
+                              : AppStatusTone.neutral,
+                          showDot: true,
+                          plain: true,
+                          fontSize: 12,
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -932,7 +853,13 @@ class _SectionEmpty extends StatelessWidget {
 }
 
 class _RemarkDialog extends StatefulWidget {
-  const _RemarkDialog({required this.initialValue});
+  const _RemarkDialog({
+    required this.initialValue,
+    required this.contact,
+    required this.controller,
+  });
+  final Contact contact;
+  final ContactController controller;
 
   final String initialValue;
 
@@ -965,66 +892,121 @@ class _RemarkDialogState extends State<_RemarkDialog> {
     super.dispose();
   }
 
-  void _save() {
+  bool busy = false;
+  bool get dirty => _controller.text != widget.initialValue;
+  Future<void> close() async {
+    if (busy) return;
+    if (dirty &&
+        !await showAppConfirmDialog(
+          context,
+          title: '放弃修改？',
+          message: '关闭后将丢失未保存的修改。',
+          cancelLabel: '继续编辑',
+          confirmLabel: '放弃修改',
+        ))
+      return;
+    if (mounted) Navigator.pop(context);
+  }
+
+  Future<void> submit({bool remove = false}) async {
+    if (busy) return;
     final value = _controller.text.trim();
-    if (value.runes.length > 64) {
+    if (!remove && value.runes.length > 64) {
       setState(() => _errorText = '备注最多 64 个字符');
       return;
     }
-    Navigator.of(context).pop(value);
+    if (remove &&
+        !await showAppConfirmDialog(
+          context,
+          title: '删除联系人？',
+          message: '删除后双方都不再是好友，需要重新申请并同意后才能恢复联系。',
+          confirmLabel: '删除',
+          destructive: true,
+        ))
+      return;
+    if (!mounted) return;
+    setState(() => busy = true);
+    final success = remove
+        ? await widget.controller.deleteContact(widget.contact)
+        : await widget.controller.updateRemark(widget.contact, value);
+    if (!mounted) return;
+    if (success) {
+      Navigator.pop(context);
+      AppSnackbar.showMessage(context, remove ? '联系人已删除' : '备注已更新');
+    } else {
+      setState(() {
+        busy = false;
+        _errorText = widget.controller.actionError ?? '操作失败，请重试';
+      });
+    }
   }
 
   @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('修改备注'),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 380),
+  Widget build(BuildContext context) => PopScope(
+    canPop: !busy && !dirty,
+    onPopInvokedWithResult: (popped, _) {
+      if (!popped) close();
+    },
+    child: SafeArea(
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+          16,
+          12,
+          16,
+          16 + MediaQuery.viewInsetsOf(context).bottom,
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    widget.initialValue.trim().isEmpty
+                        ? (widget.contact.isVoip
+                              ? '微信用户'
+                              : widget.contact.deviceId)
+                        : widget.initialValue,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+                IconButton(
+                  onPressed: busy ? null : close,
+                  icon: const Icon(Icons.close),
+                ),
+              ],
+            ),
             TextField(
               key: const Key('contact-remark-field'),
               controller: _controller,
+              enabled: !busy,
               autofocus: true,
-              textInputAction: TextInputAction.done,
-              onSubmitted: (_) => _save(),
+              onSubmitted: (_) => submit(),
               decoration: InputDecoration(
+                labelText: '修改备注',
                 hintText: '备注名称，留空可清除',
                 errorText: _errorText,
+                counterText: '$_count / 64',
               ),
             ),
-            const SizedBox(height: 6),
-            Align(
-              alignment: Alignment.centerRight,
-              child: Text(
-                '$_count / 64',
-                style: TextStyle(
-                  color: _count > 64 ? AppColors.danger : AppColors.subtle,
-                  fontSize: 11,
+            const Text('备注仅对当前设备生效，最多 64 个字符。'),
+            const SizedBox(height: 12),
+            FilledButton(
+              onPressed: busy ? null : submit,
+              child: const Text('保存'),
+            ),
+            if (widget.contact.canDelete && widget.controller.canManage)
+              TextButton(
+                onPressed: busy ? null : () => submit(remove: true),
+                child: const Text(
+                  '删除联系人',
+                  style: TextStyle(color: AppColors.danger),
                 ),
               ),
-            ),
           ],
         ),
       ),
-      actionsAlignment: MainAxisAlignment.center,
-      actions: <Widget>[
-        SizedBox(
-          width: 112,
-          height: 44,
-          child: OutlinedButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('取消'),
-          ),
-        ),
-        SizedBox(
-          width: 112,
-          height: 44,
-          child: FilledButton(onPressed: _save, child: const Text('保存')),
-        ),
-      ],
-    );
-  }
+    ),
+  );
 }

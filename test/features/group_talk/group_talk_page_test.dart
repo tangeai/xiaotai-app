@@ -41,6 +41,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('创建房间'), findsNWidgets(2));
+      expect(find.byKey(const Key('group-talk-room-code-field')), findsNothing);
+      await tester.tap(find.byKey(const Key('room-join-tab')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('group-talk-create-action')), findsNothing);
       expect(find.text('加入房间'), findsNWidgets(2));
       expect(
         find.byKey(const Key('group-talk-room-code-field')),

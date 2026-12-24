@@ -109,9 +109,15 @@ class _ClaimState extends ConsumerState<ClaimPage> {
 }
 
 class SharePage extends ConsumerStatefulWidget {
-  const SharePage({required this.deviceId, required this.manage, super.key});
+  const SharePage({
+    required this.deviceId,
+    required this.manage,
+    this.name,
+    super.key,
+  });
   final String deviceId;
   final bool manage;
+  final String? name;
   @override
   ConsumerState<SharePage> createState() => _ShareState();
 }
@@ -221,10 +227,22 @@ class _ShareState extends ConsumerState<SharePage> {
       row['claimed'] as bool? ?? (row['recipient_email'] ?? '') != '';
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(widget.manage ? '管理分享' : '分享设备')),
+    appBar: AppBar(
+      automaticallyImplyLeading: false,
+      actions: const [CloseButton()],
+      title: Text(widget.manage ? '管理分享' : '分享设备'),
+    ),
     body: ListView(
       padding: const EdgeInsets.all(14),
       children: [
+        if (widget.name != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Text(
+              widget.name!,
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+          ),
         if (busy)
           const LinearProgressIndicator()
         else if (error != null) ...[
