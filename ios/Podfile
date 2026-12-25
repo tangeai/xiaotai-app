@@ -39,10 +39,18 @@ target 'Runner' do
   end
 end
 
+require_relative 'texture_compat'
 post_install do |installer|
   installer.pods_project.targets.each do |target|
     flutter_additional_ios_build_settings(target)
+    prepare_texture_source(target) if target.name == 'tirtc_flutter'
     target.build_configurations.each do |config|
+      # TiRTC and WebRTC ship arm64-only simulator slices.
+      config.build_settings['EXCLUDED_ARCHS[sdk=iphonesimulator*]'] = 'i386 x86_64'
+      # Xcode 27 requires iOS 15 for simulator targets.
+      if config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'].to_s.to_i < 15
+        config.build_settings['IPHONEOS_DEPLOYMENT_TARGET[sdk=iphonesimulator*]'] = '15.0'
+      end
       config.build_settings['GCC_PREPROCESSOR_DEFINITIONS'] ||= [
         '$(inherited)',
         'PERMISSION_MICROPHONE=1',

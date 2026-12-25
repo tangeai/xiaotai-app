@@ -94,6 +94,7 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: bash .github/install-pods.sh
+      - run: bash test/ios/check_iosurface.sh
       - name: Build iOS without codesigning
         run: flutter build ios --debug --no-codesign
       - run: python3 .github/check_ios.py build/ios/iphoneos/Runner.app

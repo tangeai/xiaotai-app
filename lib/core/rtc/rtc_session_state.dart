@@ -24,6 +24,7 @@ class RtcSessionState {
     this.phase = RtcSessionPhase.idle,
     this.audioPlaying = false,
     this.videoRendering = false,
+    this.videoAspectRatio,
     this.muted = false,
     this.talking = false,
     this.errorCode,
@@ -34,6 +35,7 @@ class RtcSessionState {
   final RtcSessionPhase phase;
   final bool audioPlaying;
   final bool videoRendering;
+  final double? videoAspectRatio;
   final bool muted;
   final bool talking;
   final int? errorCode;
@@ -44,6 +46,7 @@ class RtcSessionState {
     RtcSessionPhase? phase,
     bool? audioPlaying,
     bool? videoRendering,
+    double? videoAspectRatio,
     bool? muted,
     bool? talking,
     Object? errorCode = _notProvided,
@@ -54,6 +57,7 @@ class RtcSessionState {
       phase: phase ?? this.phase,
       audioPlaying: audioPlaying ?? this.audioPlaying,
       videoRendering: videoRendering ?? this.videoRendering,
+      videoAspectRatio: videoAspectRatio ?? this.videoAspectRatio,
       muted: muted ?? this.muted,
       talking: talking ?? this.talking,
       errorCode: identical(errorCode, _notProvided)

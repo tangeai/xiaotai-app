@@ -188,7 +188,7 @@ class TiRtcSession implements RtcSession, HardwareChannel {
   }
 
   @override
-  Future<void> startTalkback() async {
+  Future<void> startTalkback({required bool Function() stillHeld}) async {
     _ensureConnected('talkback_start');
     if (_state.talking) {
       return;
@@ -208,6 +208,7 @@ class TiRtcSession implements RtcSession, HardwareChannel {
         stage: 'talkback_configure',
       );
       _record('talkback_configured');
+      if (!stillHeld()) return;
       _record('talkback_attach_requested');
       _checkCode(
         await _audioInput.attach(
@@ -220,6 +221,9 @@ class TiRtcSession implements RtcSession, HardwareChannel {
       _record('talkback_attached');
     }
 
+    // Permission or the gesture may have ended during configuration/attach.
+    if (!stillHeld()) return;
+    _ensureConnected('talkback_start');
     _record('talkback_start_requested');
     _checkCode(await _audioInput.start(), stage: 'talkback_start');
     _record('talkback_start_submitted');
@@ -504,6 +508,11 @@ class TiRtcSession implements RtcSession, HardwareChannel {
     };
     _videoOutput.onRenderSizeChanged = (size) {
       if (acceptsCallback()) {
+        if (size.isFinite &&
+            !size.isEmpty &&
+            size.aspectRatio != _state.videoAspectRatio) {
+          _emit(_state.copyWith(videoAspectRatio: size.aspectRatio));
+        }
         _record(
           'video_render_size',
           details: 'width=${size.width.round()} height=${size.height.round()}',

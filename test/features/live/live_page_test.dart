@@ -144,6 +144,7 @@ void main() {
     );
     final session = FakeRtcSession();
 
+    final permission = _GrantedPermissionGateway();
     final runtime = _FakeRuntime();
     await tester.pumpWidget(
       ProviderScope(
@@ -153,9 +154,7 @@ void main() {
           rtcSessionFactoryProvider.overrideWithValue(
             _SingleSessionFactory(session),
           ),
-          microphonePermissionGatewayProvider.overrideWithValue(
-            _GrantedPermissionGateway(),
-          ),
+          microphonePermissionGatewayProvider.overrideWithValue(permission),
         ],
         child: MaterialApp(
           home: LivePage(deviceId: 'TIRZ00000001', device: deviceFixture()),
@@ -202,29 +201,50 @@ void main() {
     await tester.pump();
     expect(session.calls, contains('setMuted:true'));
 
-    final gesture = await tester.startGesture(
-      tester.getCenter(find.text('按住说话')),
-    );
+    final grant = Completer<MicrophonePermissionResult>();
+    permission.pending = grant.future;
+    final button = find.byKey(const Key('live-talkback-control'));
+    final pending = await tester.startGesture(tester.getCenter(button));
+    await tester.pump();
+    expect(find.text('准备中'), findsOneWidget);
+    expect(find.text('说话中'), findsNothing);
+    await pending.cancel();
+    await tester.pump();
+    expect(find.text('按住说话'), findsOneWidget);
+    grant.complete(MicrophonePermissionResult.granted);
+    await tester.pump();
+    expect(session.calls, isNot(contains('startTalkback')));
+    session.calls.clear();
+
+    final gesture = await tester.startGesture(tester.getCenter(button));
     await tester.pump();
     expect(session.calls, contains('startTalkback'));
     await gesture.up();
     await tester.pump();
     expect(session.calls, contains('stopTalkback'));
 
-    final cancel = await tester.startGesture(
-      tester.getCenter(find.text('按住说话')),
-    );
+    final cancel = await tester.startGesture(tester.getCenter(button));
     await tester.pump();
     await cancel.cancel();
     await tester.pump();
     expect(session.calls.where((call) => call == 'stopTalkback'), hasLength(2));
-    final slide = await tester.startGesture(
-      tester.getCenter(find.text('按住说话')),
-    );
+    final slide = await tester.startGesture(tester.getCenter(button));
     await tester.pump();
-    await slide.moveBy(const Offset(-160, 0));
+    expect(find.text('说话中'), findsOneWidget);
+    await slide.moveBy(const Offset(-49, 0));
+    await tester.pump();
+    expect(session.calls.where((call) => call == 'stopTalkback'), hasLength(2));
+    expect(find.text('说话中'), findsOneWidget);
+    await slide.moveBy(const Offset(-111, 0));
     await tester.pump();
     expect(session.calls.where((call) => call == 'stopTalkback'), hasLength(3));
+    expect(find.text('按住说话'), findsOneWidget);
+    await slide.moveBy(const Offset(160, 0));
+    await tester.pump();
+    expect(
+      session.calls.where((call) => call == 'startTalkback'),
+      hasLength(3),
+    );
     await slide.up();
     await tester.pump();
     expect(session.calls.where((call) => call == 'stopTalkback'), hasLength(3));
@@ -345,11 +365,12 @@ class _SingleSessionFactory implements RtcSessionFactory {
 }
 
 class _GrantedPermissionGateway implements MicrophonePermissionGateway {
+  Future<MicrophonePermissionResult>? pending;
   @override
   Future<bool> openSettings() async => true;
 
   @override
   Future<MicrophonePermissionResult> request() async {
-    return MicrophonePermissionResult.granted;
+    return pending ?? MicrophonePermissionResult.granted;
   }
 }

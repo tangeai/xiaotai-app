@@ -45,7 +45,8 @@ class FakeRtcSession implements RtcSession {
   }
 
   @override
-  Future<void> startTalkback() async {
+  Future<void> startTalkback({required bool Function() stillHeld}) async {
+    if (!stillHeld()) return;
     calls.add('startTalkback');
     emit(_currentState.copyWith(talking: true));
   }
