@@ -58,6 +58,58 @@ const _challenge = '{"type":"challenge"}';
 const _success = '{"type":"success","validate":"ticket"}';
 
 void main() {
+  testWidgets(
+    'iOS keeps the same painted view offscreen until challenge',
+    (tester) async {
+      final h = _Harness();
+      await h.mount(tester);
+      final view = find.text('WebView');
+      final element = tester.element(view);
+      final screen =
+          Offset.zero & tester.view.physicalSize / tester.view.devicePixelRatio;
+      h.receive!(_ready);
+      await tester.pump();
+      expect(tester.getSize(view).isEmpty, isFalse);
+      expect(screen.overlaps(tester.getRect(view)), isFalse);
+      expect(view.hitTestable(), findsNothing);
+      expect(find.text('安全验证'), findsNothing);
+      expect(find.byKey(const ValueKey('captcha-barrier')), findsNothing);
+      await tester.tap(find.text('page'));
+      expect(h.taps, 1);
+      h.receive!(_challenge);
+      await tester.pumpAndSettle();
+      expect(tester.element(view), same(element));
+      expect(view.hitTestable(), findsOneWidget);
+      expect(find.text('安全验证'), findsOneWidget);
+      h.receive!(_success);
+      h.receive!(_success);
+      await tester.pumpAndSettle();
+      expect(h.submissions, ['ticket']);
+      h.expectHidden();
+    },
+    variant: const TargetPlatformVariant(<TargetPlatform>{TargetPlatform.iOS}),
+  );
+
+  testWidgets(
+    'iOS silent success keeps the dialog offscreen and submits once',
+    (tester) async {
+      final h = _Harness();
+      await h.mount(tester);
+      h.receive!(_ready);
+      await tester.pump(const Duration(seconds: 30));
+      expect(tester.getRect(find.byType(Dialog)).bottom, lessThanOrEqualTo(0));
+      expect(find.byKey(const ValueKey('captcha-barrier')), findsNothing);
+      await tester.tap(find.text('page'));
+      expect(h.taps, 1);
+      h.receive!(_success);
+      h.receive!(_success);
+      await tester.pumpAndSettle();
+      h.expectHidden();
+      expect(h.submissions, ['ticket']);
+    },
+    variant: const TargetPlatformVariant(<TargetPlatform>{TargetPlatform.iOS}),
+  );
+
   testWidgets('disabled verification creates no view', (tester) async {
     final h = _Harness();
     await h.mount(tester, id: '');
@@ -113,6 +165,10 @@ void main() {
       expect(h.submissions, ['ticket']);
       expect(find.text('page'), findsOneWidget);
     },
+    variant: const TargetPlatformVariant(<TargetPlatform>{
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
   );
 
   for (final event in [

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:thingconnect/app/app_config.dart';
@@ -234,10 +235,8 @@ class _CaptchaDialogState extends State<_CaptchaDialog> {
     final availableHeight = MediaQuery.sizeOf(context).height - 80;
     final dialogHeight = availableHeight.clamp(360.0, 560.0);
     final attempt = _attempt;
-    // Keep a real viewport for SDK layout, but never paint, focus or hit-test
-    // the platform view until a usable challenge is present.
-    return Offstage(
-      offstage: !_visible,
+    return _viewport(
+      context,
       child: ExcludeFocus(
         excluding: !_visible,
         child: Stack(
@@ -295,6 +294,26 @@ class _CaptchaDialogState extends State<_CaptchaDialog> {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _viewport(BuildContext context, {required Widget child}) {
+    if (defaultTargetPlatform != TargetPlatform.iOS) {
+      return Offstage(offstage: !_visible, child: child);
+    }
+    // Offstage skips painting, leaving WKWebView at 0×0. Keep the same
+    // platform view composited and move it onscreen only for a challenge.
+    return IgnorePointer(
+      ignoring: !_visible,
+      child: ExcludeSemantics(
+        excluding: !_visible,
+        child: Transform.translate(
+          offset: _visible
+              ? Offset.zero
+              : Offset(0, -2 * MediaQuery.sizeOf(context).height),
+          child: child,
         ),
       ),
     );
