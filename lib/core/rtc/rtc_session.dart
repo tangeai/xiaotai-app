@@ -32,7 +32,7 @@ abstract interface class RtcSession {
 
   Future<void> setMuted({required bool muted});
 
-  Future<void> startTalkback();
+  Future<void> startTalkback({required bool Function() stillHeld});
 
   Future<void> stopTalkback();
 

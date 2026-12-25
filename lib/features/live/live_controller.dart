@@ -121,7 +121,7 @@ class LiveController extends StateNotifier<LiveState> {
         !_foreground) {
       return false;
     }
-    if (action != 'hold_stop' && (state.inCall || state.talking || _talkHeld)) {
+    if (action != 'hold_stop' && (state.inCall || state.talking || talkHeld)) {
       return false;
     }
     if ((action == 'hold_ping' || action == 'hold_stop') &&
@@ -162,13 +162,17 @@ class LiveController extends StateNotifier<LiveState> {
   var _handledFailureGeneration = -1;
   var _seenSessionDiagnostics = 0;
   var _autoRetryCount = 0;
-  var _talkHeld = false;
-  var _permissionRequestInFlight = false;
+  Object? _hold;
+  bool get talkHeld => _hold != null;
+  bool _inputRequested = false;
+  Future<MicrophonePermissionResult>? _permission;
+  Future<void> _inputOperations = Future<void>.value();
   var _foreground = true;
   var _leaving = false;
   var _closed = false;
 
   bool get hasVideoView => _session != null;
+  double? get videoAspectRatio => _session?.currentState.videoAspectRatio;
 
   Widget buildVideoView() {
     return _session?.buildVideoView() ?? const SizedBox.expand();
@@ -311,21 +315,37 @@ class LiveController extends StateNotifier<LiveState> {
   }
 
   Future<void> beginTalkback() async {
-    if (_talkHeld || _permissionRequestInFlight || !state.isConnected) {
+    final generation = _generation;
+    final session = _session;
+    if (!_accept(generation) ||
+        !_foreground ||
+        talkHeld ||
+        session == null ||
+        !state.isConnected ||
+        session.currentState.phase != RtcSessionPhase.connected) {
       return;
     }
     _stopControl();
-    _talkHeld = true;
-    _permissionRequestInFlight = true;
-    final generation = _generation;
+    final hold = Object();
+    _hold = hold;
+    _setState(state.copyWith(talking: false));
+    bool current() =>
+        identical(_hold, hold) &&
+        _accept(generation) &&
+        _foreground &&
+        identical(session, _session) &&
+        state.isConnected &&
+        session.currentState.phase == RtcSessionPhase.connected;
+
     try {
-      final permission = await _microphonePermissionGateway.request();
-      if (!_accept(generation) || !_talkHeld) {
-        return;
-      }
+      // A permission prompt may outlive a press. Only its latest holder may start.
+      final permission = await (_permission ??= _microphonePermissionGateway
+          .request()
+          .whenComplete(() => _permission = null));
+      if (!current()) return;
       switch (permission) {
         case MicrophonePermissionResult.denied:
-          _talkHeld = false;
+          _hold = null;
           _setState(
             state.copyWith(
               microphoneIssue: LiveMicrophoneIssue.denied,
@@ -334,7 +354,7 @@ class LiveController extends StateNotifier<LiveState> {
           );
           return;
         case MicrophonePermissionResult.permanentlyDenied:
-          _talkHeld = false;
+          _hold = null;
           _setState(
             state.copyWith(
               microphoneIssue: LiveMicrophoneIssue.permanentlyDenied,
@@ -351,33 +371,46 @@ class LiveController extends StateNotifier<LiveState> {
           );
       }
 
-      final session = _session;
-      if (session == null) {
-        return;
-      }
-      await session.startTalkback();
-      if (!_talkHeld || !_accept(generation)) {
-        await session.stopTalkback();
-      }
+      await (_inputOperations = _inputOperations.then((_) async {
+        if (!current()) return;
+        _inputRequested = true;
+        try {
+          await session.startTalkback(stillHeld: current);
+        } on Object catch (error) {
+          if (current()) {
+            // The host may already have partially started capture.
+            unawaited(endTalkback());
+            _showControlError(_errorMessage(error));
+          }
+        }
+      }));
     } on Object catch (error) {
-      _talkHeld = false;
-      _showControlError(_errorMessage(error));
-    } finally {
-      _permissionRequestInFlight = false;
+      if (current()) {
+        _hold = null;
+        _showControlError(_errorMessage(error));
+      }
     }
   }
 
-  Future<void> endTalkback() async {
-    _talkHeld = false;
+  Future<void> endTalkback() {
+    _hold = null;
+    _inputRequested = false;
     final session = _session;
-    if (session == null) {
-      return;
-    }
-    try {
-      await session.stopTalkback();
-    } on Object catch (error) {
-      _showControlError(_errorMessage(error));
-    }
+    if (session == null) return Future<void>.value();
+    _setState(state.copyWith(talking: false));
+    return _inputOperations = _inputOperations.then((_) async {
+      try {
+        await session.stopTalkback();
+      } on Object catch (error) {
+        if (identical(session, _session)) {
+          _handleFailure(
+            generation: _generation,
+            error: error,
+            stage: 'talkback_stop',
+          );
+        }
+      }
+    });
   }
 
   Future<bool> openMicrophoneSettings() {
@@ -411,7 +444,6 @@ class LiveController extends StateNotifier<LiveState> {
   Future<void> _runPause() async {
     final generation = ++_generation;
     _cancelTimers();
-    _talkHeld = false;
     _setState(
       state.copyWith(
         phase: LivePhase.paused,
@@ -449,7 +481,6 @@ class LiveController extends StateNotifier<LiveState> {
     _foreground = false;
     ++_generation;
     _cancelTimers();
-    _talkHeld = false;
     await _releaseCurrent();
   }
 
@@ -473,6 +504,11 @@ class LiveController extends StateNotifier<LiveState> {
       );
       return;
     }
+    if (talkHeld &&
+        (sessionState.phase != RtcSessionPhase.connected ||
+            (state.talking && !sessionState.talking))) {
+      unawaited(endTalkback());
+    }
     if (sessionState.phase == RtcSessionPhase.connected) {
       _connectionTimer?.cancel();
       _connectionTimer = null;
@@ -488,7 +524,7 @@ class LiveController extends StateNotifier<LiveState> {
         audioPlaying: sessionState.audioPlaying,
         videoRendering: sessionState.videoRendering,
         muted: sessionState.muted,
-        talking: sessionState.talking,
+        talking: _inputRequested && talkHeld && sessionState.talking,
         errorMessage: nextPhase == LivePhase.connected
             ? null
             : state.errorMessage,
@@ -581,6 +617,8 @@ class LiveController extends StateNotifier<LiveState> {
   }
 
   Future<void> _releaseCurrentInternal() async {
+    _hold = null;
+    _inputRequested = false;
     final subscription = _sessionSubscription;
     final session = _session;
     _sessionSubscription = null;
@@ -597,6 +635,7 @@ class LiveController extends StateNotifier<LiveState> {
       return;
     }
     try {
+      await _inputOperations;
       await session.stopTalkback();
     } on Object catch (error) {
       AppLogger.warning('RTC talkback cleanup failed', data: error);
@@ -695,7 +734,6 @@ class LiveController extends StateNotifier<LiveState> {
     _foreground = false;
     ++_generation;
     _cancelTimers();
-    _talkHeld = false;
     unawaited(_releaseCurrent());
     super.dispose();
   }

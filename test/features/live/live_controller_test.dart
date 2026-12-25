@@ -282,6 +282,150 @@ void main() {
       controller.dispose();
     },
   );
+  test(
+    'repress uses one pending permission and only starts the latest hold',
+    () async {
+      final session = FakeRtcSession();
+      sessionFactory.sessions.add(session);
+      final permission = Completer<MicrophonePermissionResult>();
+      permissionGateway.pendingResult = permission.future;
+      final controller = createController();
+      await controller.connect();
+      final first = controller.beginTalkback();
+      await controller.endTalkback();
+      final second = controller.beginTalkback();
+      permission.complete(MicrophonePermissionResult.granted);
+      await Future.wait([first, second]);
+      expect(permissionGateway.requests, 1);
+      expect(session.calls.where((c) => c == 'startTalkback'), hasLength(1));
+      expect(controller.state.talking, isTrue);
+      await controller.endTalkback();
+      session.emit(session.currentState.copyWith(talking: true));
+      await Future<void>.delayed(Duration.zero);
+      expect(controller.state.talking, isFalse);
+      await controller.leavePage();
+      controller.dispose();
+    },
+  );
+
+  for (final action in [
+    'pause',
+    'leave',
+    'disconnect',
+    'connecting',
+    'dispose',
+  ]) {
+    test('late permission cannot start after $action', () async {
+      final session = FakeRtcSession();
+      sessionFactory.sessions.add(session);
+      final permission = Completer<MicrophonePermissionResult>();
+      permissionGateway.pendingResult = permission.future;
+      final controller = createController();
+      await controller.connect();
+      final pending = controller.beginTalkback();
+      switch (action) {
+        case 'pause':
+          await controller.pause();
+        case 'leave':
+          await controller.leavePage();
+        case 'disconnect':
+          session.emit(const RtcSessionState(phase: RtcSessionPhase.failed));
+        case 'connecting':
+          session.emit(
+            const RtcSessionState(phase: RtcSessionPhase.connecting),
+          );
+          session.emit(const RtcSessionState(phase: RtcSessionPhase.connected));
+        case 'dispose':
+          controller.dispose();
+      }
+      await Future<void>.value();
+      permission.complete(MicrophonePermissionResult.granted);
+      await pending;
+      expect(session.calls, isNot(contains('startTalkback')));
+      if (action != 'dispose') {
+        await controller.leavePage();
+        controller.dispose();
+      }
+    });
+  }
+
+  test('a rapid repress waits until the previous stop completes', () async {
+    final session = _DelayedStopSession();
+    sessionFactory.sessions.add(session);
+    final controller = createController();
+    await controller.connect();
+    await controller.beginTalkback();
+    final stop = controller.endTalkback();
+    final next = controller.beginTalkback();
+    await Future<void>.delayed(Duration.zero);
+    expect(session.calls.where((c) => c == 'startTalkback'), hasLength(1));
+    session.release.complete();
+    await Future.wait([stop, next]);
+    expect(session.calls, [
+      'start',
+      'startTalkback',
+      'stopTalkback',
+      'startTalkback',
+    ]);
+    await controller.leavePage();
+    controller.dispose();
+  });
+  for (final action in ['release', 'pause', 'leave', 'disconnect']) {
+    test('cancel during input setup prevents capture on $action', () async {
+      final session = _DelayedSetupSession();
+      sessionFactory.sessions.add(session);
+      final controller = createController();
+      await controller.connect();
+      final start = controller.beginTalkback();
+      await session.configuring.future;
+      final Future<void> cancel;
+      switch (action) {
+        case 'release':
+          cancel = controller.endTalkback();
+        case 'pause':
+          cancel = controller.pause();
+        case 'leave':
+          cancel = controller.leavePage();
+        default:
+          session.emit(const RtcSessionState(phase: RtcSessionPhase.failed));
+          cancel = Future<void>.value();
+      }
+      session.ready.complete();
+      await Future.wait([start, cancel]);
+      expect(session.calls, isNot(contains('startTalkback')));
+      await controller.leavePage();
+      expect(session.calls, containsAllInOrder(['stopTalkback', 'dispose']));
+      controller.dispose();
+    });
+  }
+  test(
+    'release during native start stops before the next press can publish',
+    () async {
+      final session = _StartingSession();
+      sessionFactory.sessions.add(session);
+      final controller = createController();
+      await controller.connect();
+      final first = controller.beginTalkback();
+      await session.submitted.future;
+      final stop = controller.endTalkback();
+      expect(controller.state.talking, isFalse);
+      final second = controller.beginTalkback();
+      session.started.complete();
+      await Future.wait([first, stop, second]);
+      await Future<void>.delayed(Duration.zero);
+      expect(session.calls, [
+        'start',
+        'startTalkback',
+        'stopTalkback',
+        'startTalkback',
+      ]);
+      expect(controller.state.talking, isTrue);
+      await controller.pause();
+      expect(controller.state.talking, isFalse);
+      expect(session.calls.sublist(4), ['stopTalkback', 'dispose']);
+      controller.dispose();
+    },
+  );
 }
 
 RtcToken _token() {
@@ -348,6 +492,7 @@ class _QueueSessionFactory implements RtcSessionFactory {
 class _FakeMicrophonePermissionGateway implements MicrophonePermissionGateway {
   MicrophonePermissionResult result = MicrophonePermissionResult.granted;
   Future<MicrophonePermissionResult>? pendingResult;
+  var requests = 0;
   var openSettingsCalls = 0;
 
   @override
@@ -358,6 +503,7 @@ class _FakeMicrophonePermissionGateway implements MicrophonePermissionGateway {
 
   @override
   Future<MicrophonePermissionResult> request() async {
+    requests++;
     return pendingResult ?? result;
   }
 }
@@ -370,5 +516,40 @@ class _HardwareSession extends FakeRtcSession implements HardwareChannel {
     ids.add(command['req_id']! as String);
     actions.add(command['action']! as String);
     return true;
+  }
+}
+
+class _DelayedStopSession extends FakeRtcSession {
+  final release = Completer<void>();
+  @override
+  Future<void> stopTalkback() async {
+    await release.future;
+    await super.stopTalkback();
+  }
+}
+
+class _DelayedSetupSession extends FakeRtcSession {
+  final configuring = Completer<void>();
+  final ready = Completer<void>();
+
+  @override
+  Future<void> startTalkback({required bool Function() stillHeld}) async {
+    configuring.complete();
+    await ready.future;
+    await super.startTalkback(stillHeld: stillHeld);
+  }
+}
+
+class _StartingSession extends FakeRtcSession {
+  final submitted = Completer<void>();
+  final started = Completer<void>();
+
+  @override
+  Future<void> startTalkback({required bool Function() stillHeld}) async {
+    if (!stillHeld()) return;
+    calls.add('startTalkback');
+    if (!submitted.isCompleted) submitted.complete();
+    await started.future;
+    emit(currentState.copyWith(talking: true));
   }
 }

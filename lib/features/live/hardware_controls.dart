@@ -83,6 +83,7 @@ class HardwarePanel extends StatefulWidget {
     required this.enabled,
     required this.send,
     this.edit,
+    this.onCollapsedChanged,
     this.active = const {},
     this.feedback,
     this.warning = false,
@@ -90,6 +91,7 @@ class HardwarePanel extends StatefulWidget {
   });
   final List<HardwareKey> keys;
   final VoidCallback? edit;
+  final ValueChanged<bool>? onCollapsedChanged;
   final Map<String, bool> active;
   final String? feedback;
   final bool warning;
@@ -428,6 +430,7 @@ class _PanelState extends State<HardwarePanel> {
                   onPressed: () {
                     stop();
                     setState(() => collapsed = !collapsed);
+                    widget.onCollapsedChanged?.call(collapsed);
                   },
                   child: Text(collapsed ? '展开控制' : '收起控制'),
                 ),

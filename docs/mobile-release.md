@@ -1,5 +1,9 @@
 # 双端打包
 
+## 1.0.0+6 蒲公英更新说明
+
+实时查看保留独立顶部导航，展开硬件面板时画面等比铺满，收起后恢复完整比例。优化按住对讲时的边缘触控，避免松手或退出后才开始对讲。修复 iOS 登录验证页显示问题。
+
 ## 1.0.0+5 蒲公英更新说明
 
 登录、注册和找回密码可直接输入邮箱或手机号。设备绑定支持粘贴六位绑定码。优化设备分享、联系人和多人对讲页面，查找及切换 AI 角色更方便。新增识别记录筛选和会议纪要分段阅读，查看会话后返回可保留列表位置。
@@ -14,7 +18,7 @@ Android 版使用新包名，需独立安装并重新登录，可与旧版并存
 
 ## 打包流程
 
-进入 [Actions → Mobile packages](https://github.com/tangeai/xiaotai-app/actions/workflows/mobile.yml)，选 main，点击 Run workflow。默认只做测试包，勾选 sign 才尝试正式签名。推送 v* 标签自动尝试签名，标签提交须已合入 main，名称须匹配 pubspec.yaml 的版本，例如 1.0.0+5 对应 v1.0.0 或 v1.0.0+5。发版前先递增构建号。
+进入 [Actions → Mobile packages](https://github.com/tangeai/xiaotai-app/actions/workflows/mobile.yml)，选 main，点击 Run workflow。默认只做测试包，勾选 sign 才尝试正式签名。推送 v* 标签自动尝试签名，标签提交须已合入 main，名称须匹配 pubspec.yaml 的版本，例如 1.0.0+6 对应 v1.0.0 或 v1.0.0+6。发版前先递增构建号。
 
 登录 GitHub，在运行详情的 Artifacts 中按版本和平台下载，保留 14 天。两端独立执行。流程不创建 Release，也不上架。公开仓库的产物可被外部用户下载，请勿打入私密数据。
 
@@ -85,3 +89,11 @@ Android `chat.xiaotai.app` 按新应用分发，与旧包 `com.tangeai.thingconn
 分发只下载本次运行对应的 Android signed 归档，检查提交、摘要、正式签名证书、调试标志、包名及版本。通过 [应用查询接口](https://www.pgyer.com/doc/view/api_app) 比对 App Key 和短链接指向的版本，再按[快速上传流程](https://www.pgyer.com/doc/view/api_upload)获取凭证并单次上传。只对处理中状态每 5 秒查询，最多约 3 分钟。发布结果和短链接均匹配后，运行摘要才显示下载链接。
 
 分发串行执行，旧构建号和重复构建号会被拒绝。遇到超时、网络错误或短链接尚未刷新，请先到后台核对版本列表和实际下载页。确认未发布后再决定是否重新运行，勿盲目重传。离线验证命令为 `python3 -B .github/test_pgyer.py`。
+
+## iOS 模拟器构建与回归
+
+使用 Apple Silicon、完整 Xcode 和 CocoaPods。先运行 `xcode-select -p`，确认系统默认开发目录指向完整 Xcode。仅给终端设置 DEVELOPER_DIR 时，Dart 原生依赖的构建子进程可能仍使用 Command Line Tools。使用 `flutter pub get`、`bash .github/install-pods.sh`、`bash test/ios/check_iosurface.sh` 和 `flutter build ios --simulator --debug` 验证。模拟器目标为 arm64、iOS 15 及以上，真机目标未改。
+
+Pod 安装时核对 TiRTC Flutter 2.5.0 插件文件摘要，在忽略的 Pods 目录生成编译副本，移除上游模拟器亮度采样。仅模拟器对缺失 IOSurface 的 BGRA 和 NV12 进行转换。修改兼容函数后重新运行安装脚本。升级插件时先核实上游行为，检查能否删除适配，再更新摘要和测试。禁止提交生成副本或修改 pub 缓存。
+
+本轮交互范围见[回归清单](parity/regression-6.md)。

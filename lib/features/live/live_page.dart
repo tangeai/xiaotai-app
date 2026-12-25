@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart' show kTouchSlop;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:thingconnect/app/app_theme.dart';
@@ -88,6 +89,9 @@ class _LivePageState extends ConsumerState<LivePage>
             active: _controller.activeControls,
             keys: _controller.hardware,
             collapsed: _controller.collapsed,
+            onCollapsedChanged: (collapsed) {
+              setState(() => _controller.collapsed = collapsed);
+            },
             enabled: !state.inCall && !state.talking,
             send: _controller.sendControl,
           )
@@ -95,6 +99,11 @@ class _LivePageState extends ConsumerState<LivePage>
     final horizontal =
         MediaQuery.sizeOf(context).height < 500 &&
         MediaQuery.sizeOf(context).width >= 560;
+    final cover =
+        !horizontal &&
+        hardware != null &&
+        hardware.keys.isNotEmpty &&
+        !hardware.collapsed;
     final title = widget.device?.displayName ?? widget.deviceId;
 
     return Scaffold(
@@ -104,11 +113,14 @@ class _LivePageState extends ConsumerState<LivePage>
         foregroundColor: AppColors.ink,
         surfaceTintColor: Colors.transparent,
         titleSpacing: 4,
-        title: Text(
-          title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+        title: Tooltip(
+          message: title,
+          child: Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+          ),
         ),
         actions: <Widget>[
           _ConnectionBadge(state: state),
@@ -148,14 +160,20 @@ class _LivePageState extends ConsumerState<LivePage>
             Expanded(
               child: Column(
                 children: <Widget>[
-                  if (state.inCall) const _InCallBanner(),
+                  if (state.inCall && !cover) const _InCallBanner(),
                   Expanded(
                     child: Center(
                       child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 980),
+                        constraints: cover
+                            ? const BoxConstraints.expand()
+                            : const BoxConstraints(maxWidth: 980),
                         child: Padding(
-                          padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
+                          padding: cover
+                              ? EdgeInsets.zero
+                              : const EdgeInsets.all(10),
                           child: _VideoSurface(
+                            cover: cover,
+                            videoAspectRatio: _controller.videoAspectRatio,
                             state: state,
                             device: widget.device,
                             hasVideoView: _controller.hasVideoView,
@@ -481,6 +499,8 @@ class _ConnectionBadge extends StatelessWidget {
 
 class _VideoSurface extends StatelessWidget {
   const _VideoSurface({
+    required this.cover,
+    required this.videoAspectRatio,
     required this.state,
     required this.device,
     required this.hasVideoView,
@@ -489,15 +509,22 @@ class _VideoSurface extends StatelessWidget {
 
   final LiveState state;
   final DeviceSummary? device;
+  final bool cover;
+  final double? videoAspectRatio;
   final bool hasVideoView;
   final Widget videoView;
 
   @override
   Widget build(BuildContext context) {
     final profile = state.streamProfile;
-    final configuredAspectRatio = profile?.aspectRatio ?? device?.aspectRatio;
+    final configuredAspectRatio =
+        (cover ? videoAspectRatio : null) ??
+        profile?.aspectRatio ??
+        device?.aspectRatio;
     final sourceAspectRatio =
-        configuredAspectRatio != null && configuredAspectRatio > 0
+        configuredAspectRatio != null &&
+            configuredAspectRatio.isFinite &&
+            configuredAspectRatio > 0
         ? configuredAspectRatio
         : 16 / 9;
     Widget transformedVideo = videoView;
@@ -529,11 +556,13 @@ class _VideoSurface extends StatelessWidget {
         ? 1 / sourceAspectRatio
         : sourceAspectRatio;
     transformedVideo = FittedBox(
-      fit: switch (profile?.objectFit ?? device?.objectFit) {
-        'fill' => BoxFit.fill,
-        'cover' => BoxFit.cover,
-        _ => BoxFit.contain,
-      },
+      fit: cover
+          ? BoxFit.cover
+          : switch (profile?.objectFit ?? device?.objectFit) {
+              'fill' => BoxFit.fill,
+              'cover' => BoxFit.cover,
+              _ => BoxFit.contain,
+            },
       clipBehavior: Clip.hardEdge,
       child: SizedBox(
         width: displayAspectRatio * 1000,
@@ -546,7 +575,7 @@ class _VideoSurface extends StatelessWidget {
       key: const Key('live-video-stage'),
       aspectRatio: 3 / 4,
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: cover ? BorderRadius.zero : BorderRadius.circular(12),
         child: DecoratedBox(
           decoration: const BoxDecoration(color: Color(0xff101815)),
           child: Stack(
@@ -590,6 +619,13 @@ class _VideoSurface extends StatelessWidget {
                       ),
                     ),
                   ),
+                ),
+              if (cover && state.inCall)
+                const Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: _InCallBanner(),
                 ),
               Positioned(
                 left: 12,
@@ -647,6 +683,11 @@ class _LiveControlPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final talkEnabled = state.isConnected;
+    final talkLabel = state.talking
+        ? '说话中'
+        : controller.talkHeld
+        ? '准备中'
+        : '按住说话';
     return Container(
       width: double.infinity,
       decoration: const BoxDecoration(
@@ -736,7 +777,7 @@ class _LiveControlPanel extends StatelessWidget {
                   Semantics(
                     button: true,
                     enabled: talkEnabled,
-                    label: '按住说话',
+                    label: talkLabel,
                     child: _TalkGesture(
                       controller: controller,
                       enabled: talkEnabled,
@@ -766,7 +807,7 @@ class _LiveControlPanel extends StatelessWidget {
                             ),
                             const SizedBox(height: 1),
                             Text(
-                              state.talking ? '说话中' : '按住说话',
+                              talkLabel,
                               style: TextStyle(
                                 color: talkEnabled
                                     ? Colors.white
@@ -830,7 +871,10 @@ class _TalkGestureState extends State<_TalkGesture> {
     },
     onPointerMove: (event) {
       final size = context.size;
-      if (size != null && !size.contains(event.localPosition)) {
+      if (size != null &&
+          !(Offset.zero & size)
+              .inflate(kTouchSlop)
+              .contains(event.localPosition)) {
         _release(event);
       }
     },
