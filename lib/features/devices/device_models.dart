@@ -12,6 +12,39 @@ class DeviceQuota {
 }
 
 class DeviceSummary {
+  static List<DeviceSummary> decodeList(
+    Object? data, {
+    required bool received,
+    void Function()? onInvalid,
+  }) {
+    if (data is! List) throw const FormatException('Expected device list');
+    final devices = <DeviceSummary>[];
+    var invalid = false;
+    for (final row in data) {
+      if (row is! Map ||
+          row['device_id'] is! String ||
+          (row['device_id'] as String).trim().isEmpty ||
+          (row['profiles'] != null && row['profiles'] is! Map) ||
+          (row['hardware'] != null && row['hardware'] is! Map) ||
+          (received &&
+              (row['share_id'] is! String ||
+                  (row['share_id'] as String).trim().isEmpty)) ||
+          (!received && row['share_id'] != null)) {
+        invalid = true;
+        continue;
+      }
+      final device = DeviceSummary.fromJson(row);
+      if (device.status == 1 || (received && !row.containsKey('status'))) {
+        devices.add(device);
+      }
+    }
+    if (invalid) {
+      if (devices.isEmpty) throw const FormatException('Invalid device list');
+      onInvalid?.call();
+    }
+    return devices;
+  }
+
   const DeviceSummary({
     required this.deviceId,
     this.shareId,

@@ -705,9 +705,10 @@ class _RecordPreview extends StatelessWidget {
 }
 
 class RecognitionPage extends ConsumerStatefulWidget {
-  const RecognitionPage(this.id, {required this.shared, super.key});
+  const RecognitionPage(this.id, {this.shared, super.key});
   final String id;
-  final bool shared;
+  // Reminder links do not identify the user's relationship to this device.
+  final bool? shared;
   @override
   ConsumerState<RecognitionPage> createState() => _RecognitionState();
 }
@@ -715,6 +716,7 @@ class RecognitionPage extends ConsumerStatefulWidget {
 class _RecognitionState extends ConsumerState<RecognitionPage> {
   Json? config;
   List<Json> catalog = [], selected = [];
+  Set<Object?> restrictedIds = {};
   String? error;
   bool busy = false, conflict = false;
   DeviceServices get api => ref.read(deviceServicesProvider);
@@ -742,12 +744,29 @@ class _RecognitionState extends ConsumerState<RecognitionPage> {
             )
           : await service.read(recognitionPath(widget.id));
       if (!mounted) return;
-      if (!save) catalog = await service.list('/v1/recognition/types');
+      final types = save
+          ? catalog
+          : await service.list('/v1/recognition/types');
+      if (!mounted) return;
+      final active = object(result['policy'])['enabled'] == true
+          ? rows(result['schemes'] ?? [])
+          : <Json>[];
+      // Older servers omit is_owner for guests. A reminder by itself is not
+      // evidence of ownership. Only send visible bindings back on a guest PUT;
+      // the server preserves private bindings it has hidden from the guest.
+      final guest =
+          widget.shared == true ||
+          result['is_owner'] == false ||
+          (widget.shared == null && result['is_owner'] != true);
+      restrictedIds = {
+        if (guest)
+          for (final item in [...types, ...active])
+            if (item['owner_only'] == true) item['scheme_id'],
+      };
+      catalog = types;
+      selected = active.where(allowed).toList();
       config = result;
       conflict = false;
-      selected = object(result['policy'])['enabled'] == true
-          ? rows(result['schemes'] ?? [])
-          : [];
     } catch (e) {
       error = operationFailure(e);
       if (e is AppFailure && e.businessCode == 40901) conflict = true;
@@ -761,16 +780,13 @@ class _RecognitionState extends ConsumerState<RecognitionPage> {
     }
   }
 
+  bool allowed(Json item) => !restrictedIds.contains(item['scheme_id']);
+
   @override
   Widget build(BuildContext context) {
-    final guest = widget.shared || config?['is_owner'] == false;
     final locked = busy || conflict;
     final usage = object(config?['usage'] ?? {});
     final policy = object(config?['policy'] ?? {});
-    bool allowed(Json item) =>
-        !guest ||
-        item['owner_only'] != true &&
-            (item['pipeline'] ?? 'audio_direct') == 'audio_direct';
     const groups = {
       'audio_direct': '环境声音检测',
       'audio_asr_llm': 'AI 会议纪要',
@@ -973,20 +989,19 @@ class _RecognitionState extends ConsumerState<RecognitionPage> {
                     ? '已达上限 8 项，关闭其他类型后可继续开启'
                     : '开启任一类型即可识别，全部关闭即停止。修改后自动保存。',
               ),
-            if (!guest) ReminderSettings(device: widget.id),
+            ReminderSettings(device: widget.id),
             ListTile(
               title: const Text('本月识别用量'),
               subtitle: Text(
                 "${usage['used'] ?? 0} / ${policy['monthly_limit'] ?? '—'} 次",
               ),
             ),
-            if (!guest)
-              ListTile(
-                title: const Text('会议录音累计时长'),
-                subtitle: Text(
-                  "${usage['audio_seconds'] ?? 0} / ${policy['monthly_audio_seconds'] ?? 36000} 秒",
-                ),
+            ListTile(
+              title: const Text('会议录音累计时长'),
+              subtitle: Text(
+                "${usage['audio_seconds'] ?? 0} / ${policy['monthly_audio_seconds'] ?? 36000} 秒",
               ),
+            ),
             ListTile(
               title: const Text('本月识图张数'),
               subtitle: Text(

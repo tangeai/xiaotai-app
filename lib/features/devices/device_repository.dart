@@ -47,12 +47,7 @@ class ApiDeviceRepository implements DeviceRepository {
     final response = await _apiClient.get<List<DeviceSummary>>(
       '/v1/user/device/list',
       serviceKind: ServiceKind.user,
-      decode: (json) {
-        if (json is! List) {
-          throw const FormatException('Device list must be an array');
-        }
-        return json.map(DeviceSummary.fromJson).toList(growable: false);
-      },
+      decode: (json) => DeviceSummary.decodeList(json, received: false),
     );
     return response.data;
   }
@@ -147,12 +142,23 @@ final deviceRepositoryProvider = Provider<DeviceRepository>((ref) {
 extension DeviceDirectory on DeviceRepository {
   // Only fetch received shares if the target is missing from the owner list.
   Future<List<DeviceSummary>> includingReceived(String target) async {
-    final owned = await getDevices();
+    final api = services;
+    final List<DeviceSummary> owned;
+    try {
+      owned = await getDevices();
+    } catch (_) {
+      if (target.isEmpty || api == null) rethrow;
+      final received = await api.shared();
+      final matches = received.where(
+        (d) => d.deviceId == target && d.status == 1,
+      );
+      if (matches.isEmpty) rethrow;
+      return matches.toList();
+    }
     if (target.isEmpty ||
         owned.any((d) => d.deviceId == target && d.status == 1)) {
       return owned;
     }
-    final api = services;
     if (api == null) return owned;
     final received = await api.shared();
     return [

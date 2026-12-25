@@ -188,6 +188,7 @@ class _DeviceListState extends ConsumerState<DeviceListPage> {
                         child: _DeviceListContent(
                           state: state,
                           onRefresh: controller.load,
+                          onRetry: controller.retryFailed,
                           onRename: (device) => _rename(context, ref, device),
                           onReset: (device) => _reset(context, ref, device),
                           onLive: (device) => context.push<void>(
@@ -375,7 +376,7 @@ class _DeviceListState extends ConsumerState<DeviceListPage> {
     if (device.shareId case final id?) {
       try {
         await ref.read(deviceServicesProvider).removeShare(id, received: true);
-        if (context.mounted) await controller.load();
+        if (context.mounted) await controller.afterLeavingShare(id);
       } catch (e) {
         if (context.mounted) {
           AppSnackbar.showError(context, operationFailure(e));
@@ -536,6 +537,7 @@ class _DeviceListContent extends StatelessWidget {
   const _DeviceListContent({
     required this.state,
     required this.onRefresh,
+    required this.onRetry,
     required this.onRename,
     required this.onReset,
     required this.onLive,
@@ -546,6 +548,7 @@ class _DeviceListContent extends StatelessWidget {
 
   final DeviceListState state;
   final Future<bool> Function() onRefresh;
+  final Future<bool> Function() onRetry;
   final ValueChanged<DeviceSummary> onRename;
   final ValueChanged<DeviceSummary> onReset;
   final ValueChanged<DeviceSummary> onLive;
@@ -561,7 +564,7 @@ class _DeviceListContent extends StatelessWidget {
     if (!state.hasLoaded) {
       return AppErrorView(
         message: state.errorMessage ?? '设备列表加载失败',
-        onRetry: onRefresh,
+        onRetry: onRetry,
       );
     }
     final devices = state.devices!;
@@ -572,15 +575,16 @@ class _DeviceListContent extends StatelessWidget {
           physics: const AlwaysScrollableScrollPhysics(),
           children: [
             if (state.refreshErrorMessage case final message?)
-              _RefreshErrorBanner(message: message, onRetry: onRefresh),
-            const AppSurface(
-              padding: EdgeInsets.symmetric(vertical: 24, horizontal: 8),
-              child: Text(
-                '添加第一台设备，开始使用小钛',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: AppColors.muted),
+              _RefreshErrorBanner(message: message, onRetry: onRetry)
+            else if (!state.isLoading && !state.isRefreshing)
+              const AppSurface(
+                padding: EdgeInsets.symmetric(vertical: 24, horizontal: 8),
+                child: Text(
+                  '添加第一台设备，开始使用小钛',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: AppColors.muted),
+                ),
               ),
-            ),
           ],
         ),
       );
@@ -599,7 +603,7 @@ class _DeviceListContent extends StatelessWidget {
             padding: const EdgeInsets.only(bottom: 16),
             children: <Widget>[
               if (state.refreshErrorMessage case final message?) ...<Widget>[
-                _RefreshErrorBanner(message: message, onRetry: onRefresh),
+                _RefreshErrorBanner(message: message, onRetry: onRetry),
                 const SizedBox(height: AppSpacing.md),
               ],
               Wrap(

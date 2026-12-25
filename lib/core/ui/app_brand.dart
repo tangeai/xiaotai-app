@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:thingconnect/app/app_theme.dart';
 
 class AppBrandMark extends StatelessWidget {
@@ -11,12 +10,12 @@ class AppBrandMark extends StatelessWidget {
   Widget build(BuildContext context) {
     return SizedBox.square(
       dimension: size,
-      child: SvgPicture.asset(
-        'assets/branding/pure_logo.svg',
+      child: Image.asset(
+        'assets/branding/xiaotai.png',
         width: size,
         height: size,
         fit: BoxFit.contain,
-        semanticsLabel: '探鸽品牌标志',
+        semanticLabel: '探鸽小钛',
       ),
     );
   }

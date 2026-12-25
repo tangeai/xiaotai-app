@@ -84,12 +84,16 @@ class DeviceServices {
     decode: rows,
     queryParameters: query,
   )).data;
-  Future<List<DeviceSummary>> shared() async =>
-      (await list(sharesPath)).map((row) {
-        final device = DeviceSummary.fromJson(row);
-        if ((device.shareId ?? '').isEmpty) throw const FormatException();
-        return device;
-      }).toList();
+  Future<List<DeviceSummary>> shared({void Function()? onInvalid}) async =>
+      (await api.get(
+        sharesPath,
+        serviceKind: ServiceKind.user,
+        decode: (data) => DeviceSummary.decodeList(
+          data,
+          received: true,
+          onInvalid: onInvalid,
+        ),
+      )).data;
   Future<Json> invite(String id) async {
     final value = (await api.post(
       '$sharesPath/invites',
