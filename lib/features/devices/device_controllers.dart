@@ -109,39 +109,100 @@ class DeviceListController extends StateNotifier<DeviceListState> {
 
   String? get actionErrorMessage => state.actionErrorMessage;
 
-  Future<bool> load() async {
+  bool _ownedFailed = false;
+  bool _sharedFailed = false;
+  final _departures = <String>{};
+
+  Future<bool> retryFailed() => load(retryOnly: true);
+
+  Future<void> afterLeavingShare(String id) async {
+    // A guest can leave as soon as their card appears, even if the other
+    // request is still running. Its delayed result must not restore the card.
+    _departures.add(id);
+    state = state.copyWith(
+      devices: state.devices?.where((d) => d.shareId != id).toList(),
+    );
+    await load();
+  }
+
+  Future<bool> load({bool retryOnly = false}) async {
     if (state.isLoading || state.isRefreshing) {
       return false;
     }
     final hasPreviousData = state.hasLoaded;
+    final service = _services;
+    final full = !retryOnly || (!_ownedFailed && !_sharedFailed);
+    final readOwned = full || _ownedFailed;
+    final readShared = service != null && (full || _sharedFailed);
+    final previous = state.devices ?? const <DeviceSummary>[];
+    var owned = readOwned && service != null
+        ? <DeviceSummary>[]
+        : previous.where((d) => !d.shared).toList();
+    // Never treat an earlier sharing grant as permission during a new read.
+    var shared = readShared || service == null
+        ? <DeviceSummary>[]
+        : previous.where((d) => d.shared).toList();
+    List<DeviceSummary> combine() {
+      final ids = <String>{};
+      return [
+        for (final device in [...owned, ...shared])
+          if (!_departures.contains(device.shareId) && ids.add(device.deviceId))
+            device,
+      ];
+    }
+
     state = state.copyWith(
+      devices: hasPreviousData ? combine() : null,
       isLoading: !hasPreviousData,
       isRefreshing: hasPreviousData,
       errorMessage: null,
       refreshErrorMessage: null,
     );
+    String? ownedError, sharedError;
+    void showAvailable() {
+      if (!mounted) return;
+      final devices = combine();
+      if (devices.isNotEmpty || state.hasLoaded) {
+        state = state.copyWith(devices: devices);
+      }
+    }
+
+    Future<void> readBindings() async {
+      try {
+        owned = await _repository.getDevices();
+      } catch (_) {
+        if (service == null) rethrow;
+        ownedError = '自有设备加载失败，请重试';
+      }
+      showAvailable();
+    }
+
+    Future<void> readGrants(DeviceServices api) async {
+      try {
+        shared = await api.shared(
+          onInvalid: () => sharedError = '部分分享设备信息不完整，请重试',
+        );
+      } catch (_) {
+        sharedError = '分享设备加载失败，请重试';
+      }
+      showAvailable();
+    }
+
     try {
-      final owned = await _repository.getDevices();
+      await Future.wait([
+        if (readOwned) readBindings(),
+        if (readShared) readGrants(service),
+      ]);
       if (!mounted) return false;
-      final devices = [...owned];
-      String? warning;
-      if (_services != null) {
-        try {
-          final shared = await _services.shared();
-          final ids = owned.map((x) => x.deviceId).toSet();
-          devices.addAll(shared.where((x) => ids.add(x.deviceId)));
-        } catch (_) {
-          warning = '分享设备加载失败，请重试';
-        }
-      }
-      if (!mounted) {
-        return false;
-      }
+      _ownedFailed = ownedError != null;
+      _sharedFailed = sharedError != null;
+      final devices = combine();
+      final warning = [ownedError, sharedError].nonNulls.join('；');
       final generation = ++_summaryGeneration;
       state = state.copyWith(
         devices: devices,
         recognition: const {},
-        refreshErrorMessage: warning,
+        refreshErrorMessage: warning.isEmpty ? null : warning,
         isLoading: false,
         isRefreshing: false,
         agentRoleSummaries: <String, AgentRoleCardSummary>{
@@ -161,7 +222,7 @@ class DeviceListController extends StateNotifier<DeviceListState> {
         _loadDashboard(devices, generation),
         _loadGroupTalkSummaries(devices, generation),
       ]);
-      return mounted && generation == _summaryGeneration;
+      return mounted && generation == _summaryGeneration && warning.isEmpty;
     } on Object catch (error) {
       if (!mounted) {
         return false;
@@ -486,7 +547,7 @@ class DeviceListController extends StateNotifier<DeviceListState> {
   }
 
   Future<bool> resetDevice(DeviceSummary device) async {
-    if (state.mutatingDeviceId != null) {
+    if (device.shared || state.mutatingDeviceId != null) {
       return false;
     }
     state = state.copyWith(

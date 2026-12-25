@@ -16,7 +16,7 @@ class ReminderSettings extends ConsumerStatefulWidget {
 
 class _SettingsState extends ConsumerState<ReminderSettings> {
   final interval = TextEditingController();
-  bool busy = false;
+  bool busy = false, loaded = false;
   String? message;
   @override
   void initState() {
@@ -31,7 +31,7 @@ class _SettingsState extends ConsumerState<ReminderSettings> {
   }
 
   Future<void> update({bool save = false}) async {
-    if (busy) return;
+    if (busy || (save && !loaded)) return;
     final seconds = int.tryParse(interval.text);
     if (save && (seconds == null || seconds < 60 || seconds > 86400)) {
       setState(() => message = '请输入 60 至 86400 秒');
@@ -50,9 +50,11 @@ class _SettingsState extends ConsumerState<ReminderSettings> {
             )).data
           : await service.read(path);
       if (!mounted) return;
+      loaded = true;
       interval.text = '${result['interval_seconds'] ?? 60}';
       message = save ? '已保存' : null;
     } catch (e) {
+      if (!save) loaded = false;
       message = operationFailure(e);
     } finally {
       if (mounted) setState(() => busy = false);
@@ -64,26 +66,29 @@ class _SettingsState extends ConsumerState<ReminderSettings> {
     title: const Text('异常提醒'),
     children: [
       const Text('请在微信小程序中授权接收异常提醒。开启 AI 识别后生效。'),
-      TextField(
-        controller: interval,
-        enabled: !busy,
-        keyboardType: TextInputType.number,
-        decoration: const InputDecoration(labelText: '提醒间隔（秒）'),
-      ),
-      Wrap(
-        children: [
-          for (final minutes in [1, 5, 10])
-            TextButton(
-              onPressed: busy
-                  ? null
-                  : () => setState(() {
-                      interval.text = '${minutes * 60}';
-                      message = null;
-                    }),
-              child: Text('$minutes 分钟'),
-            ),
-        ],
-      ),
+      if (loaded) ...[
+        const Text('提醒间隔仅对本人在此设备上的同类提醒生效。'),
+        TextField(
+          controller: interval,
+          enabled: !busy,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(labelText: '提醒间隔（秒）'),
+        ),
+        Wrap(
+          children: [
+            for (final minutes in [1, 5, 10])
+              TextButton(
+                onPressed: busy
+                    ? null
+                    : () => setState(() {
+                        interval.text = '${minutes * 60}';
+                        message = null;
+                      }),
+                child: Text('$minutes 分钟'),
+              ),
+          ],
+        ),
+      ],
       if (message != null) Text(message!),
       Wrap(
         children: [
@@ -91,10 +96,11 @@ class _SettingsState extends ConsumerState<ReminderSettings> {
             onPressed: busy ? null : update,
             child: const Text('重新加载'),
           ),
-          TextButton(
-            onPressed: busy ? null : () => update(save: true),
-            child: const Text('保存间隔'),
-          ),
+          if (loaded)
+            TextButton(
+              onPressed: busy ? null : () => update(save: true),
+              child: const Text('保存间隔'),
+            ),
         ],
       ),
     ],
@@ -135,7 +141,7 @@ class AlertPage extends ConsumerWidget {
                   subtitle: Text('设备 ID · ${data['device_id']}'),
                   onTap: () => openDevicePage<void>(
                     context,
-                    RecognitionPage(data['device_id'] as String, shared: false),
+                    RecognitionPage(data['device_id'] as String),
                   ),
                   trailing: const Text('调整提醒设置'),
                 ),

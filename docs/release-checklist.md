@@ -6,7 +6,7 @@
 
 | 项目 | 固定值 |
 |---|---|
-| App 版本 | `1.0.0+6` |
+| App 版本 | `1.0.0+7` |
 | Android applicationId | `chat.xiaotai.app` |
 | iOS Bundle ID | `chat.xiaotai.app` |
 | iOS 桌面显示名 | 探鸽小钛 |

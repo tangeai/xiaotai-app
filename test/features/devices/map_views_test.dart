@@ -28,6 +28,96 @@ void main() {
     expect(historyStamp('invalid'), '时间未知');
   });
 
+  testWidgets(
+    'recognition respects private schemes and older alarm permissions',
+    (tester) async {
+      const sound = {'scheme_id': 'sound', 'scheme_version': 1, 'name': '声音测试'};
+      const privateMeeting = {
+        'scheme_id': 'meeting',
+        'scheme_version': 3,
+        'pipeline': 'audio_asr_llm',
+        'owner_only': true,
+        'name': '专属纪要',
+      };
+      const image = {
+        'scheme_id': 'image',
+        'scheme_version': 2,
+        'pipeline': 'image_batch_llm',
+        'name': '图片测试',
+      };
+      final requests = <RequestOptions>[];
+      bool? isOwner;
+      var alarmDenied = true;
+      final dio = Dio(BaseOptions(baseUrl: 'https://example.com'))
+        ..httpClientAdapter = StubHttpClientAdapter((request) {
+          requests.add(request);
+          final denied = alarmDenied && request.path.endsWith('/alarm');
+          final data = switch (request.path.split('/').last) {
+            'types' => [sound, privateMeeting, image],
+            'alarm' => {'interval_seconds': 60},
+            'alert' => {'device_id': 'DEMO', 'label_text': '识别标签'},
+            _ => {
+              'is_owner': ?isOwner,
+              'policy': {'enabled': true, 'revision': 7},
+              'schemes': [sound, privateMeeting],
+              'usage': {'audio_seconds': 45, 'image_count': 2},
+            },
+          };
+          return (
+            statusCode: denied ? 403 : 200,
+            body: {'code': denied ? 40300 : 200, 'data': data},
+          );
+        });
+      Future<void> open(Widget page) async {
+        await tester.pumpWidget(
+          ProviderScope(
+            key: UniqueKey(),
+            overrides: [apiClientProvider.overrideWithValue(ApiClient(dio))],
+            child: MaterialApp(home: page),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 1800);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await open(const AlertPage(reference: 'alert'));
+      await tester.tap(find.text('调整提醒设置'));
+      await tester.pumpAndSettle();
+      expect(find.text('AI 会议纪要'), findsNothing);
+      expect(find.text('45 / 36000 秒'), findsOneWidget);
+      expect(find.text('2 / 300 张'), findsOneWidget);
+      await tester.tap(find.text('异常提醒'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('没有操作权限'), findsOneWidget);
+      expect(find.text('保存间隔'), findsNothing);
+      alarmDenied = false;
+      await tester.tap(find.text('重新加载'));
+      await tester.pumpAndSettle();
+      expect(find.text('保存间隔'), findsOneWidget);
+      await tester.tap(find.text('图片测试'));
+      await tester.pumpAndSettle();
+      final save = requests.singleWhere((r) => r.method == 'PUT');
+      expect(save.path, recognitionPath('DEMO'));
+      expect(save.data, {
+        'expected_revision': 7,
+        'enabled': true,
+        'schemes': [
+          {'scheme_id': 'sound', 'scheme_version': 1},
+          {'scheme_id': 'image', 'scheme_version': 2},
+        ],
+      });
+      isOwner = false;
+      await open(const RecognitionPage('DEMO', shared: false));
+      expect(find.text('AI 会议纪要'), findsNothing);
+      isOwner = true;
+      await open(const RecognitionPage('DEMO', shared: false));
+      expect(find.text('2. 专属纪要'), findsOneWidget);
+    },
+  );
+
   for (final width in [320, 375, 390, 430]) {
     testWidgets('map navigation and requests at $width', (tester) async {
       tester.view.devicePixelRatio = 1;
@@ -201,12 +291,14 @@ void main() {
               ...schemes,
               {
                 'scheme_id': 'meeting',
+                'scheme_version': 2,
                 'name': '会议',
                 'description': '将录音转写并生成纪要',
                 'pipeline': 'audio_asr_llm',
               },
               {
                 'scheme_id': 'picture',
+                'scheme_version': 3,
                 'name': '图片',
                 'description': '识别图片中的内容',
                 'pipeline': 'image_batch_llm',
@@ -289,6 +381,10 @@ void main() {
       expect(find.text('重试'), findsNothing);
       await share(false);
       expect(find.textContaining('有效至'), findsOneWidget);
+      expect(find.textContaining('仅向可信任的人'), findsOneWidget);
+      expect(find.textContaining('新的会议纪要和识图记录'), findsOneWidget);
+      expect(find.textContaining('订阅异常提醒'), findsOneWidget);
+      expect(find.text('保存二维码').hitTestable(), findsOneWidget);
       await open(const ActivityPage.conversations('DEMO'));
       await tap('下一页');
       expect(find.text('2026-12-24 16:00:00'), findsNothing);
@@ -384,8 +480,41 @@ void main() {
       expect(find.text('示例发言'), findsOneWidget);
       expect(find.byTooltip('从此处播放'), findsOneWidget);
       await open(const RecognitionPage('DEMO', shared: true));
-      expect(find.text('AI 识图'), findsNothing);
-      expect(find.text('异常提醒'), findsNothing);
+      await tap('查看识别记录');
+      await tap('会议纪要');
+      expect(requests.last.queryParameters['device_id'], 'DEMO');
+      expect(requests.last.queryParameters['pipeline'], 'audio_asr_llm');
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tap('会议');
+      expect((requests.last.data as Map)['schemes'].last, {
+        'scheme_id': 'meeting',
+        'scheme_version': 2,
+      });
+      await tap('图片');
+      expect((requests.last.data as Map)['schemes'].last, {
+        'scheme_id': 'picture',
+        'scheme_version': 3,
+      });
+      await tester.scrollUntilVisible(
+        find.text('异常提醒'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tap('异常提醒');
+      expect(find.textContaining('请在微信小程序中授权'), findsOneWidget);
+      await tap('5 分钟');
+      await tap('保存间隔');
+      expect(requests.last.path, '/v1/push/user/preferences/DEMO/alarm');
+      expect(requests.last.data, {'interval_seconds': 300});
+      await tester.scrollUntilVisible(
+        find.text('会议录音累计时长'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await open(const RecognitionPage('DEMO', shared: true));
       await tap('排序');
       await tester.tap(find.byTooltip('调整顺序').first);
       await tester.pumpAndSettle();
@@ -394,6 +523,12 @@ void main() {
       await tap('完成');
       conflict = true;
       await tester.tap(find.byType(SwitchListTile).first);
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('载入最新设置'),
+        -200,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tester.pumpAndSettle();
       expect(find.text('载入最新设置'), findsOneWidget);
       expect(

@@ -1,5 +1,9 @@
 # 双端打包
 
+## 1.0.0+7 蒲公英更新说明
+
+更新小钛图标。自有设备和收到的分享分别加载，加载失败可以单独重试。分享设备支持 AI 会议纪要、AI 识别、AI 识图和异常提醒，需配套服务端更新。提醒间隔各自设置，接收提醒请在微信小程序中授权。
+
 ## 1.0.0+6 蒲公英更新说明
 
 实时查看保留独立顶部导航，展开硬件面板时画面等比铺满，收起后恢复完整比例。优化按住对讲时的边缘触控，避免松手或退出后才开始对讲。修复 iOS 登录验证页显示问题。
@@ -18,7 +22,7 @@ Android 版使用新包名，需独立安装并重新登录，可与旧版并存
 
 ## 打包流程
 
-进入 [Actions → Mobile packages](https://github.com/tangeai/xiaotai-app/actions/workflows/mobile.yml)，选 main，点击 Run workflow。默认只做测试包，勾选 sign 才尝试正式签名。推送 v* 标签自动尝试签名，标签提交须已合入 main，名称须匹配 pubspec.yaml 的版本，例如 1.0.0+6 对应 v1.0.0 或 v1.0.0+6。发版前先递增构建号。
+进入 [Actions → Mobile packages](https://github.com/tangeai/xiaotai-app/actions/workflows/mobile.yml)，选 main，点击 Run workflow。默认只做测试包，勾选 sign 才尝试正式签名。推送 v* 标签自动尝试签名，标签提交须已合入 main，名称须匹配 pubspec.yaml 的版本，例如 1.0.0+7 对应 v1.0.0 或 v1.0.0+7。发版前先递增构建号。
 
 登录 GitHub，在运行详情的 Artifacts 中按版本和平台下载，保留 14 天。两端独立执行。流程不创建 Release，也不上架。公开仓库的产物可被外部用户下载，请勿打入私密数据。
 

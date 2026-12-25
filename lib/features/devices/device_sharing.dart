@@ -298,6 +298,11 @@ class _ShareState extends ConsumerState<SharePage> {
             '请对方使用小钛「扫一扫」接收设备。仅向可信任的人展示此码。',
             textAlign: TextAlign.center,
           ),
+          const SizedBox(height: 6),
+          const Text(
+            '领取后，对方可使用 AI 识别、查看新的会议纪要和识图记录，并订阅异常提醒。',
+            textAlign: TextAlign.center,
+          ),
           const SizedBox(height: 16),
           Center(
             child: CustomPaint(
