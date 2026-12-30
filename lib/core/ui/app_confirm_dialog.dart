@@ -8,6 +8,7 @@ Future<bool> showAppConfirmDialog(
   String confirmLabel = '确认',
   bool destructive = false,
 }) async {
+  const actionPadding = EdgeInsets.symmetric(horizontal: 12, vertical: 8);
   final result = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
@@ -25,8 +26,9 @@ Future<bool> showAppConfirmDialog(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: 44),
                 child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(padding: actionPadding),
                   onPressed: () => Navigator.of(context).pop(false),
-                  child: Text(cancelLabel),
+                  child: Text(cancelLabel, textAlign: TextAlign.center),
                 ),
               ),
             ),
@@ -36,6 +38,7 @@ Future<bool> showAppConfirmDialog(
                 constraints: const BoxConstraints(minHeight: 44),
                 child: FilledButton(
                   style: FilledButton.styleFrom(
+                    padding: actionPadding,
                     backgroundColor: destructive ? Colors.white : null,
                     foregroundColor: destructive
                         ? Theme.of(context).colorScheme.error
@@ -48,7 +51,7 @@ Future<bool> showAppConfirmDialog(
                         : null,
                   ),
                   onPressed: () => Navigator.of(context).pop(true),
-                  child: Text(confirmLabel),
+                  child: Text(confirmLabel, textAlign: TextAlign.center),
                 ),
               ),
             ),

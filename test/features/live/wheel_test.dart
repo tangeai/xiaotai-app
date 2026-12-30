@@ -40,6 +40,68 @@ Map<String, dynamic> controlFixture(String mode) => {
   ],
 };
 void main() {
+  for (final cancel in [false, true]) {
+    testWidgets(
+      'direction owner ends (cancel=$cancel) without handing off to an existing touch',
+      (tester) async {
+        final config = controlFixture('hold');
+        config['center']['mode'] = 'hold';
+        config['keys'][0]['mode'] = 'hold';
+        final events = <String>[];
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: HardwarePanel(
+                keys: HardwareKey.parse(config),
+                collapsed: false,
+                enabled: true,
+                send: (key, action) {
+                  events.add('${key.id}:$action');
+                  return true;
+                },
+              ),
+            ),
+          ),
+        );
+        final center = tester.getCenter(
+          find.byKey(const Key('direction-wheel')),
+        );
+        final up = center - const Offset(0, 67);
+        final right = center + const Offset(67, 0);
+        final first = await tester.startGesture(up);
+        final second = await tester.startGesture(right);
+        final hub = await tester.startGesture(center);
+        final side = await tester.startGesture(
+          tester.getCenter(find.byKey(const Key('hardware-k1'))),
+        );
+        await second.moveTo(center + const Offset(0, 67));
+        if (cancel) {
+          await first.cancel();
+        } else {
+          await first.up();
+        }
+        expect(events.last, 'dpad_up:hold_stop');
+        await second.moveTo(up);
+        await second.moveTo(right);
+        await tester.pump(const Duration(milliseconds: 600));
+        await second.up();
+        expect(events.where((e) => e.startsWith('dpad_')), [
+          'dpad_up:hold_start',
+          'dpad_up:hold_stop',
+        ]);
+        for (final key in ['center', 'k1']) {
+          expect(events.where((e) => e == '$key:hold_ping'), hasLength(3));
+        }
+        final fresh = await tester.startGesture(right);
+        expect(events.last, 'dpad_right:hold_start');
+        await fresh.up();
+        expect(events.last, 'dpad_right:hold_stop');
+        await side.up();
+        await hub.up();
+      },
+    );
+  }
+
   testWidgets('200ms slide retains parallel center and side holds', (
     tester,
   ) async {
