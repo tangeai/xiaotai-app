@@ -1,8 +1,8 @@
 # APP 需求覆盖与重测
 
-按 REQ Matrix v1.0 的适用端，28/28 项 APP 需求已映射，均有至少一条 L1 断言，仅代表存在覆盖证据。REQ-TALK-02 仅部分自动化，异步失败已复现 Major，暂缓合入。另列 REQ-CALL-03 的 APP 占用提示，与 REQ-LIVE-03 共享证据，合计 29 个追踪编号。微信原生通话、H5 引导、REQ-REMIND-01 和 REQ-ADMIN-01 不计入 APP 分母。Wave 2 仍列待补。
+按 REQ Matrix v1.0 的适用端，28/28 项 APP 需求已映射，均有至少一条 L1 断言，仅代表存在覆盖证据。REQ-TALK-02 异步失败已有正式 L1 回归，历史 Major 待原测试独立复核，系统输入仍须 L2。另列 REQ-CALL-03 的 APP 占用提示，与 REQ-LIVE-03 共享证据，合计 29 个追踪编号。微信原生通话、H5 引导、REQ-REMIND-01 和 REQ-ADMIN-01 不计入 APP 分母。Wave 2 仍列待补。
 
-按 [用例库](README.md) 的独立 TC 计，共 59 条，已自动化 34/59，待补齐 17/59（含已复现未通过的异步失败），仅 L2 手工 8/59。自动化只指该行所述断言，脚本可复用，不能推算整项需求通过率或代码覆盖率。待补含尚缺的产品能力、跨端契约和人工核验，L1 是其目标层。仅 L2 项均须单独记录，详见 [L0 清单](smoke-checklist.md)。
+按 [用例库](README.md) 的独立 TC 计，共 59 条，已自动化 35/59，待补齐 16/59，仅 L2 手工 8/59。自动化只指该行所述断言，脚本可复用，不能推算整项需求通过率或代码覆盖率。待补含尚缺的产品能力、跨端契约和人工核验，L1 是其目标层。仅 L2 项均须单独记录，详见 [L0 清单](smoke-checklist.md)。
 
 ## 变更必重测速查
 
@@ -43,11 +43,11 @@
 | REQ-LIVE-02 | [TC-APP-LIVE-003](test-cases/LIVE.md#tc-app-live-003) 分层与重连 | L0 / L1 | [live_page_test.dart](../../test/features/live/live_page_test.dart)<br>[live_controller_test.dart](../../test/features/live/live_controller_test.dart) | 已自动化 |
 | REQ-LIVE-02 | [TC-APP-LIVE-004](test-cases/LIVE.md#tc-app-live-004) 网络切换 | L2 | — | 仅 L2 手工 |
 | REQ-LIVE-03 | [TC-APP-LIVE-005](test-cases/LIVE.md#tc-app-live-005) 通话占用与诊断 | L1 | [live_page_test.dart](../../test/features/live/live_page_test.dart) | 已自动化 |
-| REQ-TALK-01 | [TC-APP-TALK-001](test-cases/TALK.md#tc-app-talk-001) 持续对讲 | L0 / L1 | [live_page_test.dart](../../test/features/live/live_page_test.dart)<br>[live_controller_test.dart](../../test/features/live/live_controller_test.dart) | 已自动化 |
+| REQ-TALK-01 | [TC-APP-TALK-001](test-cases/TALK.md#tc-app-talk-001) 持续对讲、同步 6110 与输入探测 | L0 / L1 | [live_controller_test.dart](../../test/features/live/live_controller_test.dart)<br>[live_page_test.dart](../../test/features/live/live_page_test.dart)<br>[talkback_input_test.dart](../../test/core/rtc/talkback_input_test.dart) | 已自动化 |
 | REQ-TALK-01 | [TC-APP-TALK-002](test-cases/TALK.md#tc-app-talk-002) 系统麦克风 | L0 / L2 | — | 仅 L2 手工 |
 | REQ-TALK-02 | [TC-APP-TALK-003](test-cases/TALK.md#tc-app-talk-003) 启动方法抛错清理（部分路径） | L0 / L1 | [live_page_test.dart](../../test/features/live/live_page_test.dart) | 已自动化 |
 | REQ-TALK-02 | [TC-APP-TALK-004](test-cases/TALK.md#tc-app-talk-004) 无输入通道 | L2 | — | 仅 L2 手工 |
-| REQ-TALK-02 | [TC-APP-TALK-005](test-cases/TALK.md#tc-app-talk-005) 提交成功后、运行前异步失败（Major 未通过） | L0 / L1 | — | 待补齐 |
+| REQ-TALK-02 | [TC-APP-TALK-005](test-cases/TALK.md#tc-app-talk-005) 提交成功后、运行前异步失败 | L0 / L1 | [live_controller_test.dart](../../test/features/live/live_controller_test.dart)<br>[live_page_test.dart](../../test/features/live/live_page_test.dart)<br>[talkback_input_test.dart](../../test/core/rtc/talkback_input_test.dart) | 已自动化 |
 | REQ-CTRL-01 | [TC-APP-CTRL-001](test-cases/CTRL.md#tc-app-ctrl-001) 长按、双键松开与取消、回执 | L0 / L1 | [wheel_test.dart](../../test/features/live/wheel_test.dart)<br>[live_controller_test.dart](../../test/features/live/live_controller_test.dart) | 已自动化 |
 | REQ-CTRL-01 | [TC-APP-CTRL-002](test-cases/CTRL.md#tc-app-ctrl-002) 执行端停控 | L0 / L2 | — | 仅 L2 手工 |
 | REQ-CTRL-02 | [TC-APP-CTRL-003](test-cases/CTRL.md#tc-app-ctrl-003) 滑切和多指 | L0 / L1 | [wheel_test.dart](../../test/features/live/wheel_test.dart) | 已自动化 |

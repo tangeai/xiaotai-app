@@ -7,10 +7,10 @@
 **持续对讲** · `REQ-TALK-01` · L0 / L1 · 已自动化
 
 - **前置**　模拟授权和在线会话
-- **步骤**　单击确认，再点主控或顶部停止，另在授权等待时取消、切后台和模拟释放失败
-- **预期**　持续态显示停止，取消无迟到启动，后台停麦，释放失败锁定
+- **步骤**　单击确认，再点主控或顶部停止，另在授权等待时取消、模拟 inactive、切后台和模拟释放失败。分别注入同步 6110、已知无设备或零声道、未知路由和有效输入
+- **预期**　持续态显示停止，取消无迟到启动，后台请求停麦，释放失败锁定。已知无效输入提前拦截，未知路由交给 SDK。同步 6110 清意图、请求停止、提示检查权限或输入设备，允许手动重试
 - 三端红线见[统一标准](../README.md#ui)。持续态顶部显示「对讲中 · 停止」，短提示不遮控件，锁定红条吸顶。
-- **脚本路径**　[live_page_test.dart](../../../test/features/live/live_page_test.dart)<br>[live_controller_test.dart](../../../test/features/live/live_controller_test.dart)
+- **脚本路径**　[live_controller_test.dart](../../../test/features/live/live_controller_test.dart)<br>[live_page_test.dart](../../../test/features/live/live_page_test.dart)<br>[talkback_input_test.dart](../../../test/core/rtc/talkback_input_test.dart)
 
 ### TC-APP-TALK-002
 
@@ -44,10 +44,10 @@
 
 ### TC-APP-TALK-005
 
-**提交成功后、运行前异步失败** · `REQ-TALK-02` · L0 / L1 · 待补齐
+**提交成功后、运行前异步失败** · `REQ-TALK-02` · L0 / L1 · 已自动化
 
 - **前置**　模拟 connected，授权通过，启动提交成功（等效返回 0），从未收到 running。
-- **步骤**　分别注入输入 failed、带英文消息的 onError、failed 后 onError。等待事件队列排空，检查意图、停止调用与提示。另模拟停麦失败，检查锁定。停麦成功时等待 10 秒再单击重试。
+- **步骤**　分别注入输入 failed、带英文消息的 onError、failed 后 onError。等待事件队列排空，检查意图、停止调用与提示。另模拟停麦失败或超时，检查锁定。重放旧轮次、旧会话和逆序回调，检查新一轮不受影响。停麦成功时等待 10 秒再单击重试。
 - **预期**　失败即清意图，停止一次，提示可操作中文，无自动重开。停麦失败锁定并阻止再次启动，停麦成功时允许一次手动点击重试。
 - 三端红线见[统一标准](../README.md#ui)。停止胶囊消失，异常锁定时吸顶告警。
-- **脚本路径**　暂无正式回归。临时控制器探针已复现 Major，未通过，见[验收单](../acceptance.md)。由生产修复专项补可执行断言。
+- **脚本路径**　[live_controller_test.dart](../../../test/features/live/live_controller_test.dart)<br>[live_page_test.dart](../../../test/features/live/live_page_test.dart)<br>[talkback_input_test.dart](../../../test/core/rtc/talkback_input_test.dart)

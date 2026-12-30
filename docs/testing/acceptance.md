@@ -2,6 +2,20 @@
 
 复用时复制本页，替换提交、环境、证据和结论。每行记录预期、实际、通过／失败／未验、复测条件。失败附级别、复现步骤、责任人及修复提交。新提交不得沿用旧 SHA 的远端结果。
 
+## 2026-12-30 对讲修复复测 · REQ-TALK-01 / REQ-TALK-02
+
+本次只更新第 06 项的 L1 结果。以下历史验收单保留原 SHA、原提示和失败记录。修复代码及测试为 [dfbf774](https://github.com/tangeai/xiaotai-app/commit/dfbf774abe33939d64b0c9ab91a3b145b8b6f721)，最终文档提交与双 CI 证据见关联 Draft PR。
+
+- 在主线 `8744483b` 上先加入正式控制器断言，按 [TC-APP-TALK-005](test-cases/TALK.md#tc-app-talk-005) 逐项复现。假会话启动成功、未 running，分别报告 failed、英文 onError、failed 后 onError。三组修前均为 held=true、talking=false、停止 0 次，0/3。修复后夹具随适配层加入带轮次的输入事件，原状态和次数断言不变，三组均为 false、false、停止 1 次，3/3。
+- 组件显示「对讲失败，请检查麦克风权限或输入设备后重试」，无停止胶囊。推进 10 秒无自启，再点一次直接重试。停止报错或超时保持锁定。另验 SDK 回调逆序、迟到 running、重复错误、旧轮次与旧会话、播放事件隔离。
+- REQ-TALK-01 单独模拟同步 6110、授权期间 inactive、后台、离页、断线和恢复。方法通道模拟无设备、零声道、有效和未知输入。Swift 针对 iPhoneOS SDK 类型检查通过。未切换原生路由、激活系统音频或新增权限。
+- macOS 27.3.1，Flutter 3.41.6，Dart 3.11.4，Node 24.22.3，Python 3.9.6。按[指南](README.md)定向回归 100/100，属于全量子集。`python3 docs/testing/run.py l1` 用时 33.27 秒，Flutter 386/386，格式、分析、发布预检、Python 门禁 25/25、执行器 4/4、Node 7/7、CoreVideo 6/6 通过。
+- 第 06 项 L2 仍未验，历史 Major 待原测试独立复核。仅在隔离环境复测 [TALK-002、004](test-cases/TALK.md)，核对首次授权、扬声器与耳机切换、无输入恢复、实际录音指示及后台上行。模拟器曾出现零声道转 8 kHz 单声道报 -50 和 6110，真机原因未知。SDK 在失败态可能仅更新本地停止状态，调用停止、解绑和释放不能作为物理停麦证据。
+
+---
+
+## 历史验收记录（下文均为修复前结果）
+
 ## 范围与结论
 
 - 2026-12-30，APP 测试，基线 [1507e93](https://github.com/tangeai/xiaotai-app/commit/1507e93cf9c2b8ce9b3a5417556d59e50e46c71b)。从该提交导出两份干净源码，无项目构建缓存，复用本机 Flutter 引擎与 pub.flutter-io.cn 已预热包缓存。第二份加入本地执行辅助做对照。
