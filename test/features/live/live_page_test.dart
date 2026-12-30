@@ -18,9 +18,7 @@ import '../../helpers/fake_rtc_session.dart';
 import '../../helpers/mocks.dart';
 
 void main() {
-  testWidgets('keeps the video stage size stable from waiting to rendering', (
-    tester,
-  ) async {
+  testWidgets('adapts the waiting stage to the rotated stream', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -61,10 +59,10 @@ void main() {
     await tester.pump();
 
     const stageFinder = Key('live-video-stage');
-    expect(find.text('WAITING'), findsOneWidget);
+    expect(find.text('等待'), findsOneWidget);
     expect(find.text('正在获取连接凭证'), findsWidgets);
     final waitingSize = tester.getSize(find.byKey(stageFinder));
-    expect(waitingSize.aspectRatio, closeTo(3 / 4, 0.0001));
+    expect(waitingSize.aspectRatio, closeTo(16 / 9, 0.0001));
 
     token.complete(
       const RtcToken(
@@ -90,11 +88,14 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('LIVE'), findsOneWidget);
-    expect(tester.getSize(find.byKey(stageFinder)), waitingSize);
+    expect(find.text('实时'), findsOneWidget);
+    expect(
+      tester.getSize(find.byKey(stageFinder)).aspectRatio,
+      closeTo(3 / 4, .001),
+    );
   });
 
-  testWidgets('renders live media state and drives mute and hold-to-talk', (
+  testWidgets('renders live media state and drives mute and continuous talk', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(390, 844);
@@ -166,8 +167,10 @@ void main() {
     expect(find.text('客厅学习机'), findsOneWidget);
     expect(find.text('TIRZ00000001'), findsNothing);
     expect(find.text('已连接，等待媒体'), findsWidgets);
-    final videoSurface = tester.widget<AspectRatio>(find.byType(AspectRatio));
-    expect(videoSurface.aspectRatio, closeTo(3 / 4, 0.0001));
+    expect(
+      tester.getSize(find.byKey(const Key('live-video-stage'))).height,
+      greaterThan(390),
+    );
     expect(find.text('设备未声明摄像头能力'), findsNothing);
 
     session.emit(
@@ -178,8 +181,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('画面与声音已就绪'), findsOneWidget);
-    expect(find.text('LIVE'), findsOneWidget);
+    expect(find.text('已连接'), findsOneWidget);
+    expect(find.text('实时'), findsOneWidget);
 
     for (final width in [320.0, 375.0, 430.0]) {
       tester.view.devicePixelRatio = 1;
@@ -197,57 +200,38 @@ void main() {
     tester.view.resetPhysicalSize();
     tester.view.resetDevicePixelRatio();
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('静音'));
+    await tester.tap(find.text('关闭声音'));
     await tester.pump();
     expect(session.calls, contains('setMuted:true'));
 
     final grant = Completer<MicrophonePermissionResult>();
     permission.pending = grant.future;
     final button = find.byKey(const Key('live-talkback-control'));
-    final pending = await tester.startGesture(tester.getCenter(button));
-    await tester.pump();
-    expect(find.text('准备中'), findsOneWidget);
-    expect(find.text('说话中'), findsNothing);
-    await pending.cancel();
-    await tester.pump();
-    expect(find.text('按住说话'), findsOneWidget);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确认'));
+    await tester.pumpAndSettle();
+    expect(find.text('关闭对讲'), findsOneWidget);
+    await tester.tap(button);
     grant.complete(MicrophonePermissionResult.granted);
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(session.calls, isNot(contains('startTalkback')));
-    session.calls.clear();
-
-    final gesture = await tester.startGesture(tester.getCenter(button));
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(find.text('对讲中 · 停止'), findsOneWidget);
+    await tester.tap(find.text('对讲中 · 停止'));
+    await tester.pumpAndSettle();
+    expect(session.calls.last, 'stopTalkback');
+    await tester.tap(find.byTooltip('全屏'));
+    await tester.pumpAndSettle();
+    expect(find.text('退出全屏'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
     await tester.pump();
-    expect(session.calls, contains('startTalkback'));
-    await gesture.up();
-    await tester.pump();
-    expect(session.calls, contains('stopTalkback'));
-
-    final cancel = await tester.startGesture(tester.getCenter(button));
-    await tester.pump();
-    await cancel.cancel();
-    await tester.pump();
-    expect(session.calls.where((call) => call == 'stopTalkback'), hasLength(2));
-    final slide = await tester.startGesture(tester.getCenter(button));
-    await tester.pump();
-    expect(find.text('说话中'), findsOneWidget);
-    await slide.moveBy(const Offset(-49, 0));
-    await tester.pump();
-    expect(session.calls.where((call) => call == 'stopTalkback'), hasLength(2));
-    expect(find.text('说话中'), findsOneWidget);
-    await slide.moveBy(const Offset(-111, 0));
-    await tester.pump();
-    expect(session.calls.where((call) => call == 'stopTalkback'), hasLength(3));
-    expect(find.text('按住说话'), findsOneWidget);
-    await slide.moveBy(const Offset(160, 0));
-    await tester.pump();
-    expect(
-      session.calls.where((call) => call == 'startTalkback'),
-      hasLength(3),
-    );
-    await slide.up();
-    await tester.pump();
-    expect(session.calls.where((call) => call == 'stopTalkback'), hasLength(3));
+    expect(find.text('退出全屏'), findsNothing);
+    await tester.tap(find.byKey(const Key('live-video-stage')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('退出全屏'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('更多'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('连接诊断'));
@@ -329,8 +313,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('按住说话'), findsOneWidget);
-    expect(find.byTooltip('静音'), findsOneWidget);
+    expect(find.text('开启对讲'), findsOneWidget);
+    expect(find.text('关闭声音'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

@@ -321,27 +321,27 @@ class AppInlineNotice extends StatelessWidget {
     AppStatusTone.brand => (
       foreground: AppColors.primary,
       background: AppColors.primarySoft,
-      border: const Color(0xFFD1FAE5),
+      border: AppColors.primarySoft,
     ),
     AppStatusTone.info => (
       foreground: AppColors.info,
       background: AppColors.infoSoft,
-      border: const Color(0xFFD7E3F0),
+      border: AppColors.infoBorder,
     ),
     AppStatusTone.success => (
       foreground: AppColors.success,
       background: AppColors.successSoft,
-      border: const Color(0xFFD1FAE5),
+      border: AppColors.primarySoft,
     ),
     AppStatusTone.warning => (
       foreground: AppColors.warning,
       background: AppColors.warningSoft,
-      border: const Color(0xFFEEDDBF),
+      border: AppColors.warningBorder,
     ),
     AppStatusTone.danger => (
       foreground: AppColors.danger,
       background: AppColors.dangerSoft,
-      border: const Color(0xFFF0D4D0),
+      border: AppColors.dangerBorder,
     ),
     AppStatusTone.neutral => (
       foreground: AppColors.muted,

@@ -241,6 +241,10 @@ class TiRtcSession implements RtcSession, HardwareChannel {
     _record('talkback_stop_requested');
     final code = await _audioInput.stop();
     _checkCode(code, stage: 'talkback_stop');
+    if (_audioInput.state != TiRtcInputState.stopped &&
+        _audioInput.state != TiRtcInputState.idle) {
+      throw StateError('麦克风未停止');
+    }
     _emit(_state.copyWith(talking: false), stage: 'talkback_stopped');
   }
 

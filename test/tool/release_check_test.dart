@@ -6,6 +6,19 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../tool/release_check.dart';
 
 void main() {
+  for (final path in [
+    'android/app/src/main/res/values/strings.xml',
+    'android/app/src/main/res/values-zh/strings.xml',
+    'ios/Runner/en.lproj/InfoPlist.strings',
+    'ios/Runner/zh.lproj/InfoPlist.strings',
+  ]) {
+    test('rejects invalid launcher names in $path', () {
+      final fixture = _ReleaseFixture.create();
+      addTearDown(fixture.dispose);
+      fixture.write(path, 'wrong');
+      expect(fixture.check().failures.join(), contains('launcher name'));
+    });
+  }
   group('ReleaseChecker dependency closure', () {
     test('accepts a consistent TiRTC 2.5.0 closure', () {
       final fixture = _ReleaseFixture.create();
@@ -268,6 +281,26 @@ namespace = "chat.xiaotai.app"
 applicationId = "chat.xiaotai.app"
 minSdk = 24
 ''')
+      ..write(
+        'android/app/src/main/AndroidManifest.xml',
+        'android:label="@string/app_name"',
+      )
+      ..write(
+        'android/app/src/main/res/values/strings.xml',
+        '<string name="app_name">XiaoTai</string>',
+      )
+      ..write(
+        'android/app/src/main/res/values-zh/strings.xml',
+        '<string name="app_name">探鸽小钛</string>',
+      )
+      ..write(
+        'ios/Runner/en.lproj/InfoPlist.strings',
+        '"CFBundleName" = "XiaoTai"; "CFBundleDisplayName" = "XiaoTai";',
+      )
+      ..write(
+        'ios/Runner/zh.lproj/InfoPlist.strings',
+        '"CFBundleName" = "探鸽小钛"; "CFBundleDisplayName" = "探鸽小钛";',
+      )
       ..write('ios/Podfile', "platform :ios, '13.0'\n")
       ..write(
         'ios/Runner/Info.plist',

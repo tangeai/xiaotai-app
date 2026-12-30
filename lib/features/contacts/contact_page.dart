@@ -669,7 +669,7 @@ class _ContactCard extends StatelessWidget {
                                 label: 'VoIP',
                                 color: AppColors.info,
                                 background: AppColors.infoSoft,
-                                border: Color(0xFFD7E3F0),
+                                border: AppColors.infoBorder,
                               ),
                           ],
                         ),

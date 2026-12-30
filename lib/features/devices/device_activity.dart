@@ -1,3 +1,4 @@
+import 'package:thingconnect/app/app_theme.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -578,12 +579,12 @@ class _ActivityState extends ConsumerState<ActivityPage> {
                   margin: const EdgeInsets.symmetric(vertical: 10),
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: const Color(0xffedf5ff),
+                    color: AppColors.infoSoft,
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: const Text(
                     '以下识别摘要与分析结果由人工智能（AI）生成，仅供参考',
-                    style: TextStyle(color: Color(0xff305e91)),
+                    style: TextStyle(color: AppColors.info),
                   ),
                 ),
               ],

@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:thingconnect/core/rtc/microphone_permission_gateway.dart';
+import 'package:thingconnect/core/network/api_failure.dart';
 import 'package:thingconnect/core/rtc/rtc_runtime.dart';
 import 'package:thingconnect/core/rtc/rtc_session.dart';
 import 'package:thingconnect/core/rtc/rtc_session_state.dart';
@@ -42,6 +43,83 @@ void main() {
     );
   }
 
+  test('late failed ping stops its press but never the next press', () async {
+    final session = _HardwareSession();
+    sessionFactory.sessions.add(session);
+    final c = createController();
+    await c.connect();
+    final key = c.hardware.single;
+    void fail(int i) => session.startConfig!.onReceipt!(
+      utf8.encode(
+        jsonEncode({
+          'control': key.id,
+          'req_id': session.ids[i],
+          'ok': false,
+          'message': 'hold not active',
+        }),
+      ),
+    );
+    bool send(String action) => c.sendControl(key, action);
+    send('hold_start');
+    send('hold_ping');
+    send('hold_ping');
+    fail(1);
+    expect(c.feedback, '操作已自动停止，请松手后重按');
+    expect(send('hold_ping'), isFalse);
+    expect(send('hold_start'), isTrue);
+    fail(0);
+    fail(2);
+    expect(send('hold_ping'), isTrue);
+    fail(3);
+    expect(send('hold_stop'), isFalse);
+    expect(session.actions, isNot(contains('hold_stop')));
+    await c.leavePage();
+    c.dispose();
+  });
+  test('backpressure bounds pending pings and stops once', () async {
+    final session = _HardwareSession();
+    sessionFactory.sessions.add(session);
+    final c = createController();
+    await c.connect();
+    final key = c.hardware.single;
+    c.sendControl(key, 'hold_start');
+    for (var i = 0; i < 10; i++) {
+      c.sendControl(key, 'hold_ping');
+    }
+    expect(session.actions.where((a) => a == 'hold_stop'), hasLength(1));
+    expect(session.actions.last, 'hold_stop');
+    await c.leavePage();
+    c.dispose();
+  });
+  test('stop failure latches the microphone lock', () async {
+    final session = _FailedStop();
+    sessionFactory.sessions.add(session);
+    final c = createController();
+    await c.connect();
+    await c.beginTalkback();
+    await c.endTalkback();
+    expect(c.state.locked, isTrue);
+    await c.beginTalkback();
+    expect(session.calls.where((a) => a == 'startTalkback'), hasLength(1));
+    await c.leavePage();
+    c.dispose();
+  });
+  test('403 cannot be retried', () async {
+    when(() => repository.getRtcToken(any())).thenThrow(
+      const AppFailure(
+        kind: FailureKind.forbidden,
+        message: '无权',
+        httpStatus: 403,
+      ),
+    );
+    final c = createController();
+    await c.connect();
+    await c.retry();
+    expect(c.state.blocked, isTrue);
+    expect(c.state.autoRetryCount, 0);
+    verify(() => repository.getRtcToken(any())).called(1);
+    c.dispose();
+  });
   test(
     'only the latest receipt for this control and live session is applied',
     () async {
@@ -136,47 +214,60 @@ void main() {
     controller.dispose();
   });
 
-  test('automatically retries only once, then supports manual retry', () async {
-    final first = FakeRtcSession(autoConnect: false);
-    final second = FakeRtcSession(autoConnect: false);
-    final third = FakeRtcSession();
-    sessionFactory.sessions.addAll(<FakeRtcSession>[first, second, third]);
-    final controller = createController();
+  test(
+    'automatically retries three times, then supports manual retry',
+    () async {
+      final first = FakeRtcSession(autoConnect: false);
+      final second = FakeRtcSession(autoConnect: false);
+      final third = FakeRtcSession();
+      sessionFactory.sessions.addAll(<FakeRtcSession>[
+        first,
+        second,
+        FakeRtcSession(autoConnect: false),
+        FakeRtcSession(autoConnect: false),
+        third,
+      ]);
+      final controller = createController();
 
-    await controller.connect();
-    first.emit(
-      const RtcSessionState(
-        phase: RtcSessionPhase.failed,
-        errorCode: 7001,
-        errorMessage: '第一次失败',
-      ),
-    );
-    await _flushTimers();
+      await controller.connect();
+      first.emit(
+        const RtcSessionState(
+          phase: RtcSessionPhase.failed,
+          errorCode: 7001,
+          errorMessage: '第一次失败',
+        ),
+      );
+      await _flushTimers();
 
-    expect(sessionFactory.createdCount, 2);
-    expect(controller.state.autoRetryCount, 1);
-    expect(first.calls, contains('dispose'));
-    second.emit(
-      const RtcSessionState(
-        phase: RtcSessionPhase.failed,
-        errorCode: 7002,
-        errorMessage: '第二次失败',
-      ),
-    );
-    await _flushTimers();
+      expect(sessionFactory.createdCount, 2);
+      expect(controller.state.autoRetryCount, 1);
+      expect(first.calls, contains('dispose'));
+      second.emit(
+        const RtcSessionState(
+          phase: RtcSessionPhase.failed,
+          errorCode: 7002,
+          errorMessage: '第二次失败',
+        ),
+      );
+      await _flushTimers();
 
-    expect(controller.state.phase, LivePhase.failed);
-    expect(controller.state.errorCode, 7002);
-    expect(sessionFactory.createdCount, 2);
-    expect(second.calls, contains('dispose'));
-
-    await controller.retry();
-    expect(sessionFactory.createdCount, 3);
-    expect(controller.state.phase, LivePhase.connected);
-
-    await controller.leavePage();
-    controller.dispose();
-  });
+      expect(sessionFactory.createdCount, 3);
+      expect(second.calls, contains('dispose'));
+      for (var i = 0; i < 2; i++) {
+        sessionFactory.sessions[sessionFactory.createdCount - 1].emit(
+          const RtcSessionState(phase: RtcSessionPhase.failed, errorCode: 7002),
+        );
+        await _flushTimers();
+      }
+      expect(controller.state.phase, LivePhase.failed);
+      expect(sessionFactory.createdCount, 4);
+      await controller.retry();
+      expect(sessionFactory.createdCount, 5);
+      expect(controller.state.phase, LivePhase.connected);
+      await controller.leavePage();
+      controller.dispose();
+    },
+  );
 
   test('pause releases the session and ignores its late callbacks', () async {
     final session = FakeRtcSession(closeOnDispose: false);
@@ -551,5 +642,12 @@ class _StartingSession extends FakeRtcSession {
     if (!submitted.isCompleted) submitted.complete();
     await started.future;
     emit(currentState.copyWith(talking: true));
+  }
+}
+
+class _FailedStop extends FakeRtcSession {
+  @override
+  Future<void> stopTalkback() async {
+    throw StateError('busy');
   }
 }

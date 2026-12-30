@@ -29,7 +29,7 @@ class AppErrorView extends StatelessWidget {
               decoration: BoxDecoration(
                 color: AppColors.dangerSoft,
                 borderRadius: BorderRadius.circular(AppRadii.card),
-                border: Border.all(color: const Color(0xFFF0D4D0)),
+                border: Border.all(color: AppColors.dangerBorder),
               ),
               child: const Icon(
                 Icons.error_outline_rounded,

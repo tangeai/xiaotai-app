@@ -6,36 +6,39 @@ import 'package:flutter/material.dart';
 /// clear instead of reading as grey. Emerald green carries primary actions
 /// and selected states, while white remains the dominant content surface.
 abstract final class AppColors {
-  static const ink = Color(0xFF191919);
-  static const inkSoft = Color(0xFF283548);
-  static const muted = Color(0xFF758078);
-  static const subtle = Color(0xFF8994A5);
-  static const disabled = Color(0xFFB5BECC);
+  static const ink = Color(0xFF142C29);
+  static const inkSoft = Color(0xFF142C29);
+  static const muted = Color(0xFF5C736C);
+  static const subtle = Color(0xFF8A948E);
+  static const disabled = Color(0xFF8A948E);
 
-  static const line = Color(0xFFEDEDED);
-  static const lineStrong = Color(0xFFD8DFEA);
-  static const background = Color(0xFFF7F7F7);
+  static const line = Color(0xFFE3EAE6);
+  static const lineStrong = Color(0xFFB7E1C9);
+  static const background = Color(0xFFF4F7F5);
   static const surface = Color(0xFFFFFFFF);
-  static const controlSurface = Color(0xFFFBFCFE);
-  static const surfaceMuted = Color(0xFFF1F4F9);
-  static const surfaceStrong = Color(0xFFE9EEF7);
+  static const controlSurface = Color(0xFFF2F5F3);
+  static const surfaceMuted = Color(0xFFF2F5F3);
+  static const surfaceStrong = Color(0xFFE7EEEA);
 
   static const primary = Color(0xFF07C160);
-  static const primaryPressed = Color(0xFF059669);
-  static const primarySoft = Color(0xFFECFDF5);
-  static const info = Color(0xFF3867A6);
-  static const infoSoft = Color(0xFFEEF4FA);
-  static const success = Color(0xFF059669);
-  static const successSoft = Color(0xFFECFDF5);
-  static const danger = Color(0xFFC4473D);
-  static const dangerSoft = Color(0xFFFBF0EE);
+  static const primaryPressed = Color(0xFF087A41);
+  static const primarySoft = Color(0xFFEBF5EF);
+  static const info = Color(0xFF2563EB);
+  static const infoSoft = Color(0xFFEEF5FC);
+  static const success = Color(0xFF087A41);
+  static const successSoft = Color(0xFFEBF5EF);
+  static const danger = Color(0xFFC8332B);
+  static const dangerSoft = Color(0xFFFDF2F2);
   static const warning = Color(0xFFA76516);
   static const warningSoft = Color(0xFFFBF4E8);
 
-  static const liveBackground = Color(0xFF111210);
-  static const liveSurface = Color(0xFF1A1C19);
-  static const liveLine = Color(0xFF30332E);
-  static const liveMuted = Color(0xFFA4A89F);
+  static const stage = Color(0xFF101917);
+  static const brandInk = primaryPressed;
+  static const brandBorder = lineStrong;
+  static const onlineBorder = Color(0xFFA8D4BE);
+  static const dangerBorder = Color(0xFFF5C2C0);
+  static const infoBorder = Color(0xFFCFE2F5);
+  static const warningBorder = Color(0xFFEEDDBF);
 }
 
 abstract final class AppSpacing {

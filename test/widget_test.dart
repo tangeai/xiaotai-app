@@ -906,10 +906,10 @@ void main() {
     expect(tester.widget<Text>(find.text('在线')).style?.fontSize, 10);
     expect(
       tester.widget<Text>(find.text('在线')).style?.color,
-      const Color(0xff078544),
+      const Color(0xff087a41),
     );
     expect(AppColors.primary, const Color(0xFF07C160));
-    expect(AppColors.success, const Color(0xFF059669));
+    expect(AppColors.success, const Color(0xFF087A41));
     expect(
       Theme.of(tester.element(find.text('我的设备'))).colorScheme.primary,
       AppColors.primary,

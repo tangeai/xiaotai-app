@@ -79,7 +79,7 @@ class DeviceCard extends StatelessWidget {
           radius: 12 * scale,
           shadow: null,
           borderColor: effectiveOnline
-              ? const Color(0xffa8d4be)
+              ? AppColors.onlineBorder
               : AppColors.line,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -121,7 +121,7 @@ class DeviceCard extends StatelessWidget {
                                     vertical: 1,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: const Color(0xffedf4ef),
+                                    color: AppColors.controlSurface,
                                     borderRadius: BorderRadius.circular(4),
                                   ),
                                   child: Text(
@@ -129,7 +129,7 @@ class DeviceCard extends StatelessWidget {
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
-                                      color: Color(0xff46634e),
+                                      color: AppColors.muted,
                                       fontWeight: FontWeight.w500,
                                       fontSize: 11,
                                     ),
@@ -145,7 +145,7 @@ class DeviceCard extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                            color: Color(0xff888888),
+                            color: AppColors.subtle,
                             fontSize: 12,
                           ),
                         ),
@@ -164,7 +164,7 @@ class DeviceCard extends StatelessWidget {
                       style: IconButton.styleFrom(
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         minimumSize: const Size.square(44),
-                        backgroundColor: const Color(0xfff2f2f2),
+                        backgroundColor: AppColors.controlSurface,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(6),
                         ),
@@ -187,8 +187,8 @@ class DeviceCard extends StatelessWidget {
                       style: TextButton.styleFrom(
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         minimumSize: const Size(0, 44),
-                        backgroundColor: const Color(0xffebf5ef),
-                        foregroundColor: const Color(0xff216342),
+                        backgroundColor: AppColors.primarySoft,
+                        foregroundColor: AppColors.brandInk,
                         padding: const EdgeInsets.symmetric(horizontal: 4),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(6),
@@ -210,7 +210,7 @@ class DeviceCard extends StatelessWidget {
                         minimumSize: const Size(0, 44),
                         padding: const EdgeInsets.symmetric(horizontal: 4),
                         backgroundColor: blocked == null
-                            ? const Color(0xfff2f2f2)
+                            ? AppColors.controlSurface
                             : AppColors.surfaceMuted,
                         foregroundColor: blocked == null
                             ? AppColors.ink
@@ -247,7 +247,7 @@ class DeviceCard extends StatelessWidget {
                 ],
               ),
               if (!device.shared) SizedBox(height: 7 * scale),
-              const Divider(height: 1, thickness: .5, color: Color(0xffe6ebe8)),
+              const Divider(height: 1, thickness: .5, color: AppColors.line),
               SizedBox(height: 3 * scale),
               Row(
                 key: const Key('device-actions-section'),
@@ -292,7 +292,7 @@ class DeviceCard extends StatelessWidget {
             top: 0,
             child: Container(
               decoration: const BoxDecoration(
-                color: Color(0xff087a41),
+                color: AppColors.brandInk,
                 borderRadius: BorderRadius.only(
                   topLeft: Radius.circular(12),
                   bottomRight: Radius.circular(7),
@@ -382,7 +382,7 @@ class DeviceCard extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             fontSize: 12,
-                            color: Color(0xff89938d),
+                            color: AppColors.subtle,
                           ),
                         ),
                       ],
@@ -414,7 +414,7 @@ class DeviceCard extends StatelessWidget {
                     const Divider(
                       height: 6,
                       thickness: 6,
-                      color: Color(0xfff5f6f5),
+                      color: AppColors.controlSurface,
                     ),
                     _sheetItem(
                       context,
@@ -454,14 +454,14 @@ class DeviceCard extends StatelessWidget {
         width: 20,
         height: 20,
         colorFilter: ColorFilter.mode(
-          color ?? const Color(0xff6e7b73),
+          color ?? AppColors.muted,
           BlendMode.srcIn,
         ),
       ),
       title: Text(
         label,
         style: TextStyle(
-          color: color ?? const Color(0xff242b27),
+          color: color ?? AppColors.ink,
           fontSize: 14,
           height: 1.5,
           fontWeight: FontWeight.w500,
@@ -481,12 +481,12 @@ class DeviceCard extends StatelessWidget {
         style: const TextStyle(
           fontSize: 12,
           height: 1.5,
-          color: Color(0xff89938d),
+          color: AppColors.subtle,
         ),
       ),
       trailing: destructive
           ? null
-          : const Icon(Icons.chevron_right, size: 16, color: Color(0xffa1aaa5)),
+          : const Icon(Icons.chevron_right, size: 16, color: AppColors.subtle),
       onTap: () => Navigator.pop(context, action),
     );
   }
@@ -656,7 +656,7 @@ class _Link extends StatelessWidget {
         padding: EdgeInsets.zero,
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         minimumSize: const Size(0, 44),
-        foregroundColor: const Color(0xff2c594a),
+        foregroundColor: AppColors.brandInk,
       ),
       onPressed: onTap,
       child: Row(
@@ -666,14 +666,14 @@ class _Link extends StatelessWidget {
             active == true ? Icons.circle : Icons.circle_outlined,
             size: 7,
             color: active == null
-                ? const Color(0xffa1aaa5)
+                ? AppColors.subtle
                 : active!
-                ? const Color(0xff078544)
-                : const Color(0xff909992),
+                ? AppColors.brandInk
+                : AppColors.subtle,
           ),
           const SizedBox(width: 4),
           Flexible(child: Text(label, style: const TextStyle(fontSize: 13.5))),
-          const Icon(Icons.chevron_right, size: 12, color: Color(0xff758c80)),
+          const Icon(Icons.chevron_right, size: 12, color: AppColors.muted),
         ],
       ),
     ),
@@ -698,7 +698,7 @@ class _DeviceVisual extends StatelessWidget {
       constraints: BoxConstraints(minHeight: 44 * scale),
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: active ? const Color(0xffe9f8ef) : const Color(0xfff1f3f2),
+        color: active ? AppColors.primarySoft : AppColors.controlSurface,
         borderRadius: BorderRadius.circular(11),
       ),
       child: Column(
@@ -709,7 +709,7 @@ class _DeviceVisual extends StatelessWidget {
             width: 24 * scale,
             height: 24 * scale,
             colorFilter: ColorFilter.mode(
-              active ? const Color(0xff078544) : const Color(0xff737d77),
+              active ? AppColors.brandInk : AppColors.muted,
               BlendMode.srcIn,
             ),
           ),
@@ -718,7 +718,7 @@ class _DeviceVisual extends StatelessWidget {
             key: const Key('device-online-status'),
             style: TextStyle(
               fontSize: 10,
-              color: active ? const Color(0xff078544) : AppColors.muted,
+              color: active ? AppColors.brandInk : AppColors.muted,
             ),
           ),
         ],

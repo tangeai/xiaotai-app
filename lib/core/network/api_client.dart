@@ -138,7 +138,11 @@ class ApiClient {
         );
       }
       if (raw is! Map) {
-        throw const AppFailure(kind: FailureKind.parsing, message: '服务响应格式错误');
+        throw AppFailure(
+          kind: FailureKind.parsing,
+          httpStatus: response.statusCode,
+          message: '服务响应格式错误',
+        );
       }
 
       final body = Map<String, Object?>.from(raw);

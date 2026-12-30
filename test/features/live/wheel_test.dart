@@ -40,6 +40,56 @@ Map<String, dynamic> controlFixture(String mode) => {
   ],
 };
 void main() {
+  testWidgets('200ms slide retains parallel center and side holds', (
+    tester,
+  ) async {
+    final config = controlFixture('hold');
+    config['center']['mode'] = 'hold';
+    config['keys'][0]['mode'] = 'hold';
+    config['keys'][0]['label'] = 'WWWWWWWWWWWWW长文';
+    final events = <String>[];
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 568);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: HardwarePanel(
+            keys: HardwareKey.parse(config),
+            collapsed: false,
+            enabled: true,
+            send: (k, a) {
+              events.add('${k.id}:$a');
+              return true;
+            },
+          ),
+        ),
+      ),
+    );
+    final center = tester.getCenter(find.byKey(const Key('direction-wheel')));
+    final finger = await tester.startGesture(center - const Offset(0, 67));
+    await tester.pump(const Duration(milliseconds: 199));
+    expect(events, hasLength(1));
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(events.last, 'dpad_up:hold_ping');
+    final hub = await tester.startGesture(center);
+    final side = await tester.startGesture(
+      tester.getCenter(find.byKey(const Key('hardware-k1'))),
+    );
+    await finger.moveTo(center + const Offset(67, 0));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(
+      events,
+      containsAll(['center:hold_ping', 'k1:hold_ping', 'dpad_right:hold_ping']),
+    );
+    expect(events.where((e) => e.endsWith('stop')), isEmpty);
+    await finger.up();
+    await hub.cancel();
+    await side.up();
+    expect(events.where((e) => e.endsWith('stop')), hasLength(3));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('configuration and hardware confirmations allow cancellation', (
     tester,
   ) async {

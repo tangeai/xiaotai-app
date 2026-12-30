@@ -1,6 +1,10 @@
 import 'dart:async';
 
-import 'package:flutter/gestures.dart' show kTouchSlop;
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:thingconnect/core/ui/app_confirm_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:thingconnect/app/app_theme.dart';
@@ -24,6 +28,8 @@ class _LivePageState extends ConsumerState<LivePage>
     with WidgetsBindingObserver {
   late final LiveController _controller;
   Future<void> _edit() async {
+    if (_controller.talkHeld) await _controller.endTalkback();
+    if (!mounted) return;
     final view = _controller.controlView;
     final epoch = _controller.generation;
     if (view == null || view['can_edit'] != true) return;
@@ -32,6 +38,7 @@ class _LivePageState extends ConsumerState<LivePage>
         builder: (_) => ControlEditor(
           view: view,
           device: widget.deviceId,
+          deviceName: widget.device?.displayName,
           current: () =>
               mounted &&
               epoch == _controller.generation &&
@@ -47,6 +54,7 @@ class _LivePageState extends ConsumerState<LivePage>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _controller = ref.read(liveControllerProvider(widget.deviceId).notifier);
+    _controller.freezeFrame = freeze;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         unawaited(_controller.connect());
@@ -69,137 +77,613 @@ class _LivePageState extends ConsumerState<LivePage>
 
   @override
   void dispose() {
+    _controller.freezeFrame = null;
+    clearFrame();
+    if (full) mode(false);
+    notice?.cancel();
+    hide?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_controller.leavePage());
     super.dispose();
   }
 
+  final boundary = GlobalKey();
+  ui.Image? frame;
+  bool full = false, hud = true, confirmed = false, confirming = false;
+  Timer? hide, notice;
+  String? toast;
+  void freeze() {
+    if (!mounted) return;
+    final render = boundary.currentContext?.findRenderObject();
+    if (render is RenderRepaintBoundary && render.hasSize) {
+      try {
+        final next = render.toImageSync(pixelRatio: 1);
+        clearFrame();
+        frame = next;
+      } on Object catch (error) {
+        debugPrint('Video frame unavailable: ${error.runtimeType}');
+      }
+    }
+  }
+
+  void clearFrame() {
+    frame?.dispose();
+    frame = null;
+  }
+
+  void reveal() {
+    hide?.cancel();
+    hud = true;
+    if (full)
+      hide = Timer(const Duration(seconds: 4), () {
+        if (mounted) setState(() => hud = false);
+      });
+  }
+
+  void mode(bool enabled) {
+    full = enabled;
+    reveal();
+    unawaited(
+      SystemChrome.setPreferredOrientations(
+        enabled
+            ? [
+                DeviceOrientation.landscapeLeft,
+                DeviceOrientation.landscapeRight,
+              ]
+            : [],
+      ),
+    );
+    unawaited(
+      SystemChrome.setEnabledSystemUIMode(
+        enabled ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
+      ),
+    );
+  }
+
+  void showToast(String message) {
+    notice?.cancel();
+    setState(() => toast = message);
+    notice = Timer(const Duration(milliseconds: 2600), () {
+      if (mounted) setState(() => toast = null);
+    });
+  }
+
+  Future<void> talk() async {
+    if (confirming) return;
+    if (_controller.talkHeld) {
+      await _controller.endTalkback();
+      return;
+    }
+    final epoch = _controller.generation;
+    if (!confirmed) {
+      confirming = true;
+      final ok = await showAppConfirmDialog(
+        context,
+        title: '开启对讲',
+        message: '开启后会持续向设备传送麦克风声音，再次点击或点击画面中的停止按钮即可关闭。',
+      );
+      confirming = false;
+      if (!mounted || epoch != _controller.generation) return;
+      if (!ok) {
+        showToast('已取消开启对讲');
+        return;
+      }
+      confirmed = true;
+    }
+    await _controller.beginTalkback();
+  }
+
   @override
   Widget build(BuildContext context) {
-    final state = ref.watch(liveControllerProvider(widget.deviceId));
-    final hardware =
-        (state.isConnected &&
-            (_controller.hardware.isNotEmpty ||
-                _controller.controlView?['can_edit'] == true))
-        ? HardwarePanel(
-            key: ObjectKey(_controller.hardware),
-            edit: _controller.controlView?['can_edit'] == true ? _edit : null,
-            feedback: _controller.feedback,
-            warning: _controller.warning,
-            active: _controller.activeControls,
-            keys: _controller.hardware,
-            collapsed: _controller.collapsed,
-            onCollapsedChanged: (collapsed) {
-              setState(() => _controller.collapsed = collapsed);
-            },
-            enabled: !state.inCall && !state.talking,
-            send: _controller.sendControl,
-          )
-        : null;
-    final horizontal =
-        MediaQuery.sizeOf(context).height < 500 &&
-        MediaQuery.sizeOf(context).width >= 560;
-    final cover =
-        !horizontal &&
-        hardware != null &&
-        hardware.keys.isNotEmpty &&
-        !hardware.collapsed;
-    final title = widget.device?.displayName ?? widget.deviceId;
-
-    return Scaffold(
-      backgroundColor: const Color(0xfff4f6f5),
-      appBar: AppBar(
-        backgroundColor: const Color(0xfff4f6f5),
-        foregroundColor: AppColors.ink,
-        surfaceTintColor: Colors.transparent,
-        titleSpacing: 4,
-        title: Tooltip(
-          message: title,
-          child: Text(
-            title,
+    final provider = liveControllerProvider(widget.deviceId);
+    final state = ref.watch(provider);
+    ref.listen(provider, (old, next) {
+      if (next.videoRendering ||
+          next.phase == LivePhase.failed ||
+          next.phase == LivePhase.paused)
+        clearFrame();
+      if (full && (!next.isConnected || next.locked)) mode(false);
+      if (next.inCall && old?.inCall != true) showToast('设备正在其他通话中');
+      if (next.noticeMessage != null &&
+          next.noticeMessage != old?.noticeMessage)
+        showToast(next.noticeMessage!);
+    });
+    final name = widget.device?.displayName ?? widget.deviceId;
+    final connected = state.isConnected;
+    final retrying =
+        state.autoRetryCount > 0 &&
+        !state.videoRendering &&
+        state.phase != LivePhase.failed &&
+        state.phase != LivePhase.paused;
+    final label = retrying
+        ? '重连中'
+        : connected
+        ? '已连接'
+        : state.phase == LivePhase.failed
+        ? (state.autoRetryCount >= 3 ? '已断开' : '连接失败')
+        : state.isBusy
+        ? '连接中'
+        : '已断开';
+    final title = MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.25,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            name,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.bold,
+              color: full ? Colors.white : AppColors.ink,
+            ),
           ),
-        ),
-        actions: <Widget>[
-          _ConnectionBadge(state: state),
-          PopupMenuButton<String>(
-            tooltip: '更多',
-            color: AppColors.liveSurface,
-            onSelected: (value) {
-              if (value == 'diagnostics') {
-                _showDiagnostics(context, state);
-              }
-            },
-            itemBuilder: (context) => const <PopupMenuEntry<String>>[
-              PopupMenuItem<String>(
-                value: 'diagnostics',
-                child: Row(
-                  children: <Widget>[
-                    Icon(
-                      Icons.receipt_long_outlined,
-                      size: 19,
-                      color: Colors.white,
-                    ),
-                    SizedBox(width: 10),
-                    Text('连接诊断', style: TextStyle(color: Colors.white)),
-                  ],
+          Row(
+            children: [
+              if (state.isBusy || retrying)
+                const SizedBox.square(
+                  dimension: 10,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: AppColors.warning,
+                  ),
+                )
+              else
+                Icon(
+                  Icons.circle,
+                  size: 9,
+                  color: connected
+                      ? AppColors.brandInk
+                      : label == '连接失败'
+                      ? AppColors.danger
+                      : AppColors.subtle,
+                ),
+              const SizedBox(width: 5),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: full ? Colors.white : AppColors.muted,
                 ),
               ),
             ],
-            icon: const Icon(Icons.more_vert_rounded, color: AppColors.ink),
           ),
-          const SizedBox(width: 4),
         ],
       ),
-      body: SafeArea(
-        top: false,
-        child: Row(
+    );
+    final hasKeys = _controller.hardware.isNotEmpty;
+    final held = _controller.talkHeld;
+    final enabled = connected && !state.inCall && !state.locked;
+    Widget action(
+      IconData icon,
+      String text,
+      VoidCallback? tap, {
+      Key? key,
+      bool active = false,
+    }) => Expanded(
+      child: Material(
+        key: key,
+        color: active ? AppColors.primarySoft : AppColors.surface,
+        shape: RoundedRectangleBorder(
+          side: BorderSide(
+            color: active ? AppColors.brandBorder : AppColors.line,
+          ),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: InkWell(
+          onTap: tap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 3),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  icon,
+                  size: 21,
+                  color: active
+                      ? AppColors.brandInk
+                      : tap == null
+                      ? AppColors.subtle
+                      : AppColors.ink,
+                ),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    text,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: state.locked && key != null
+                          ? AppColors.danger
+                          : active
+                          ? AppColors.brandInk
+                          : tap == null
+                          ? AppColors.subtle
+                          : AppColors.ink,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    final bar = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      child: Row(
+        spacing: 8,
+        children: [
+          action(
+            state.muted ? Icons.volume_off_outlined : Icons.volume_up_outlined,
+            state.muted ? '开启声音' : '关闭声音',
+            connected ? _controller.toggleMuted : null,
+            active: connected && !state.muted,
+          ),
+          action(
+            held ? Icons.mic : Icons.mic_off_outlined,
+            state.locked
+                ? '对讲已锁'
+                : held
+                ? '关闭对讲'
+                : '开启对讲',
+            enabled ? talk : null,
+            key: const Key('live-talkback-control'),
+            active: held,
+          ),
+          if (full)
+            action(
+              Icons.fullscreen_exit,
+              '退出全屏',
+              () => setState(() => mode(false)),
+            )
+          else
+            action(
+              Icons.grid_view,
+              _controller.collapsed ? '显示按键' : '隐藏按键',
+              connected && hasKeys
+                  ? () => setState(
+                      () => _controller.collapsed = !_controller.collapsed,
+                    )
+                  : null,
+              active: hasKeys && !_controller.collapsed,
+            ),
+        ],
+      ),
+    );
+    final panel = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: HardwarePanel(
+          key: ObjectKey(_controller.hardware),
+          edit: _controller.controlView?['can_edit'] == true ? _edit : null,
+          active: _controller.activeControls,
+          interruption: _controller.interruption,
+          keys: _controller.hardware,
+          collapsed: _controller.collapsed,
+          onCollapsedChanged: (v) => setState(() => _controller.collapsed = v),
+          enabled: enabled && !held,
+          send: _controller.sendControl,
+        ),
+      ),
+    );
+    final profile = state.streamProfile;
+    final device = widget.device;
+    final videoAspectRatio = _controller.videoAspectRatio;
+    final videoView = _controller.buildVideoView();
+    final cover = profile?.objectFit == 'cover';
+    final configuredAspectRatio =
+        videoAspectRatio ?? profile?.aspectRatio ?? device?.aspectRatio;
+    final sourceAspectRatio =
+        configuredAspectRatio != null &&
+            configuredAspectRatio.isFinite &&
+            configuredAspectRatio > 0
+        ? configuredAspectRatio
+        : 16 / 9;
+    Widget transformedVideo = videoView;
+    final cameraRotation = profile?.cameraRotation ?? device?.cameraRotation;
+    final quarterTurns = switch (cameraRotation) {
+      90 => 1,
+      180 => 2,
+      270 => 3,
+      _ => 0,
+    };
+    final horizontalMirror =
+        profile?.horizontalMirror ?? device?.horizontalMirror ?? false;
+    final verticalMirror =
+        profile?.verticalMirror ?? device?.verticalMirror ?? false;
+    if (horizontalMirror || verticalMirror) {
+      transformedVideo = Transform.flip(
+        flipX: horizontalMirror,
+        flipY: verticalMirror,
+        child: transformedVideo,
+      );
+    }
+    if (quarterTurns != 0) {
+      transformedVideo = RotatedBox(
+        quarterTurns: quarterTurns,
+        child: transformedVideo,
+      );
+    }
+    final displayAspectRatio = quarterTurns.isOdd
+        ? 1 / sourceAspectRatio
+        : sourceAspectRatio;
+    transformedVideo = FittedBox(
+      fit: cover
+          ? BoxFit.cover
+          : switch (profile?.objectFit ?? device?.objectFit) {
+              'fill' => BoxFit.fill,
+              'cover' => BoxFit.cover,
+              _ => BoxFit.contain,
+            },
+      clipBehavior: Clip.hardEdge,
+      child: SizedBox(
+        width: displayAspectRatio * 1000,
+        height: 1000,
+        child: transformedVideo,
+      ),
+    );
+
+    final msg = _controller.feedback ?? toast;
+    final showHud = !full || hud;
+    final stage = GestureDetector(
+      onTap: full
+          ? () => setState(() {
+              if (hud) {
+                hud = false;
+              } else {
+                reveal();
+              }
+            })
+          : null,
+      child: ColoredBox(
+        key: const Key('live-video-stage'),
+        color: AppColors.stage,
+        child: Stack(
+          fit: StackFit.expand,
           children: [
-            Expanded(
-              child: Column(
-                children: <Widget>[
-                  if (state.inCall && !cover) const _InCallBanner(),
-                  Expanded(
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: cover
-                            ? const BoxConstraints.expand()
-                            : const BoxConstraints(maxWidth: 980),
-                        child: Padding(
-                          padding: cover
-                              ? EdgeInsets.zero
-                              : const EdgeInsets.all(10),
-                          child: _VideoSurface(
-                            cover: cover,
-                            videoAspectRatio: _controller.videoAspectRatio,
-                            state: state,
-                            device: widget.device,
-                            hasVideoView: _controller.hasVideoView,
-                            videoView: _controller.buildVideoView(),
+            RepaintBoundary(key: boundary, child: transformedVideo),
+            if (retrying && frame != null)
+              ImageFiltered(
+                imageFilter: ui.ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+                child: RawImage(image: frame, fit: BoxFit.cover),
+              ),
+            if (!state.videoRendering)
+              ColoredBox(
+                color: Colors.black38,
+                child: Center(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (state.isBusy || retrying)
+                          const SizedBox.square(
+                            dimension: 24,
+                            child: CircularProgressIndicator(
+                              color: Colors.white,
+                              strokeWidth: 2,
+                            ),
+                          ),
+                        Text(
+                          retrying
+                              ? '正在重连'
+                              : state.errorMessage ?? state.statusLabel,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.white),
+                        ),
+                        if (state.blocked)
+                          TextButton(
+                            onPressed: () => Navigator.maybePop(context),
+                            child: const Text('返回设备列表'),
+                          )
+                        else if (!state.locked && (state.canRetry || retrying))
+                          TextButton(
+                            onPressed: _controller.retry,
+                            child: const Text('重新连接'),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            if (showHud)
+              Positioned(
+                top: 6,
+                left: 8,
+                right: 8,
+                child: Row(
+                  children: [
+                    if (full)
+                      Expanded(
+                        child: ColoredBox(color: Colors.black45, child: title),
+                      )
+                    else
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: Chip(
+                            backgroundColor: Colors.black54,
+                            side: BorderSide.none,
+                            label: Text(
+                              state.videoRendering ? '实时' : '等待',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    if (state.talking)
+                      TextButton(
+                        style: TextButton.styleFrom(
+                          backgroundColor: AppColors.brandInk,
+                          foregroundColor: Colors.white,
+                          minimumSize: const Size(44, 44),
+                        ),
+                        onPressed: talk,
+                        child: const Text('对讲中 · 停止'),
+                      ),
+                  ],
+                ),
+              ),
+            if (!full)
+              Positioned(
+                right: 6,
+                bottom: 4,
+                child: IconButton.filled(
+                  tooltip: '全屏',
+                  style: IconButton.styleFrom(
+                    backgroundColor: Colors.black54,
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: connected && state.videoRendering
+                      ? () => setState(() => mode(true))
+                      : null,
+                  icon: const Icon(Icons.fullscreen),
+                ),
+              ),
+            if (full && hud)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: ColoredBox(color: Colors.black45, child: bar),
+              ),
+            if (msg != null)
+              Positioned(
+                bottom: full && hud ? 84 : 6,
+                left: 8,
+                right: full ? 8 : 58,
+                child: Center(
+                  child: Material(
+                    color: Colors.black87,
+                    borderRadius: BorderRadius.circular(10),
+                    child: InkWell(
+                      onTap:
+                          state.microphoneIssue ==
+                              LiveMicrophoneIssue.permanentlyDenied
+                          ? _controller.openMicrophoneSettings
+                          : null,
+                      child: Padding(
+                        padding: const EdgeInsets.all(8),
+                        child: Text(
+                          msg,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
                           ),
                         ),
                       ),
                     ),
                   ),
-                  _LiveControlPanel(state: state, controller: _controller),
-                  if (!horizontal && hardware != null)
-                    ConstrainedBox(
-                      constraints: BoxConstraints(
-                        maxHeight: MediaQuery.sizeOf(context).height * .46,
-                      ),
-                      child: SingleChildScrollView(child: hardware),
-                    ),
-                ],
-              ),
-            ),
-            if (horizontal && hardware != null)
-              SizedBox(
-                width: MediaQuery.sizeOf(context).width >= 700 ? 332 : 292,
-                child: SingleChildScrollView(child: hardware),
+                ),
               ),
           ],
+        ),
+      ),
+    );
+    return PopScope(
+      canPop: !full,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop && full) setState(() => mode(false));
+      },
+      child: Scaffold(
+        backgroundColor: full ? AppColors.stage : AppColors.background,
+        appBar: full
+            ? null
+            : AppBar(
+                backgroundColor: AppColors.surface,
+                foregroundColor: AppColors.ink,
+                titleSpacing: 0,
+                title: title,
+                centerTitle: false,
+                actions: [
+                  PopupMenuButton<int>(
+                    tooltip: '更多',
+                    color: AppColors.surface,
+                    onSelected: (_) => _showDiagnostics(context, state),
+                    itemBuilder: (_) => [
+                      const PopupMenuItem(value: 1, child: Text('连接诊断')),
+                    ],
+                  ),
+                ],
+              ),
+        body: SafeArea(
+          top: false,
+          child: Column(
+            children: [
+              if (state.locked)
+                ColoredBox(
+                  color: AppColors.danger,
+                  child: Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          ' 麦克风释放异常，对讲已锁',
+                          style: TextStyle(color: Colors.white),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () => Navigator.maybePop(context),
+                        child: const Text(
+                          '退出',
+                          style: TextStyle(color: Colors.white),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, c) {
+                    if (full) return stage;
+                    final side = c.maxWidth >= 640 && c.maxWidth > c.maxHeight;
+                    final controls =
+                        connected &&
+                        (hasKeys ||
+                            _controller.controlView?['can_edit'] == true);
+                    final width = c.maxWidth - (side && controls ? 310 : 0);
+                    final height = (width / displayAspectRatio).clamp(
+                      140.0,
+                      math.max(140.0, c.maxHeight - 90),
+                    );
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: SingleChildScrollView(
+                            child: Column(
+                              children: [
+                                SizedBox(
+                                  height: height,
+                                  width: double.infinity,
+                                  child: stage,
+                                ),
+                                bar,
+                                if (!side && controls) panel,
+                              ],
+                            ),
+                          ),
+                        ),
+                        if (side && controls)
+                          SizedBox(
+                            width: 310,
+                            child: SingleChildScrollView(child: panel),
+                          ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -210,7 +694,7 @@ class _LivePageState extends ConsumerState<LivePage>
     var exporting = false;
     return showModalBottomSheet<void>(
       context: context,
-      backgroundColor: AppColors.liveSurface,
+      backgroundColor: AppColors.surface,
       showDragHandle: true,
       builder: (context) => StatefulBuilder(
         builder: (context, setModalState) => SafeArea(
@@ -224,7 +708,7 @@ class _LivePageState extends ConsumerState<LivePage>
                   const Text(
                     '连接诊断',
                     style: TextStyle(
-                      color: Colors.white,
+                      color: AppColors.ink,
                       fontSize: 18,
                       fontWeight: FontWeight.w700,
                     ),
@@ -233,7 +717,7 @@ class _LivePageState extends ConsumerState<LivePage>
                   const Text(
                     '可下载应用侧关键路径日志；SDK 内部日志仍需上传排查。'
                     '日志不包含连接 Token。',
-                    style: TextStyle(color: Color(0xFF91A49F), fontSize: 12),
+                    style: TextStyle(color: AppColors.muted, fontSize: 12),
                   ),
                   const SizedBox(height: 16),
                   Expanded(
@@ -241,15 +725,13 @@ class _LivePageState extends ConsumerState<LivePage>
                         ? const Center(
                             child: Text(
                               '暂无诊断记录',
-                              style: TextStyle(color: Color(0xFF91A49F)),
+                              style: TextStyle(color: AppColors.muted),
                             ),
                           )
                         : ListView.separated(
                             itemCount: state.diagnostics.length,
-                            separatorBuilder: (context, index) => const Divider(
-                              color: AppColors.liveLine,
-                              height: 1,
-                            ),
+                            separatorBuilder: (context, index) =>
+                                const Divider(color: AppColors.line, height: 1),
                             itemBuilder: (context, index) {
                               final event = state.diagnostics[index];
                               return Padding(
@@ -263,7 +745,7 @@ class _LivePageState extends ConsumerState<LivePage>
                                       child: Text(
                                         '${event.elapsedMilliseconds} ms',
                                         style: const TextStyle(
-                                          color: Color(0xFF70D7BF),
+                                          color: AppColors.brandInk,
                                           fontFamily: 'monospace',
                                           fontSize: 11,
                                         ),
@@ -273,7 +755,7 @@ class _LivePageState extends ConsumerState<LivePage>
                                       child: Text(
                                         event.stage,
                                         style: const TextStyle(
-                                          color: Colors.white,
+                                          color: AppColors.ink,
                                           fontSize: 13,
                                         ),
                                       ),
@@ -282,7 +764,7 @@ class _LivePageState extends ConsumerState<LivePage>
                                       Text(
                                         'code $code',
                                         style: const TextStyle(
-                                          color: Color(0xFFFFB4A9),
+                                          color: AppColors.danger,
                                           fontFamily: 'monospace',
                                           fontSize: 11,
                                         ),
@@ -299,10 +781,10 @@ class _LivePageState extends ConsumerState<LivePage>
                       Expanded(
                         child: OutlinedButton.icon(
                           style: OutlinedButton.styleFrom(
-                            foregroundColor: Colors.white,
-                            disabledForegroundColor: AppColors.liveMuted,
+                            foregroundColor: AppColors.ink,
+                            disabledForegroundColor: AppColors.muted,
                             backgroundColor: Colors.transparent,
-                            side: const BorderSide(color: AppColors.liveLine),
+                            side: const BorderSide(color: AppColors.line),
                           ),
                           onPressed: uploading || exporting
                               ? null
@@ -354,8 +836,8 @@ class _LivePageState extends ConsumerState<LivePage>
                       Expanded(
                         child: FilledButton.icon(
                           style: FilledButton.styleFrom(
-                            backgroundColor: Colors.white,
-                            foregroundColor: AppColors.liveBackground,
+                            backgroundColor: AppColors.primarySoft,
+                            foregroundColor: AppColors.ink,
                           ),
                           onPressed: uploading || exporting
                               ? null
@@ -441,560 +923,6 @@ class _LivePageState extends ConsumerState<LivePage>
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _ConnectionBadge extends StatelessWidget {
-  const _ConnectionBadge({required this.state});
-
-  final LiveState state;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = switch (state.phase) {
-      LivePhase.connected => const Color(0xff078547),
-      LivePhase.failed => const Color(0xffb33434),
-      LivePhase.paused => const Color(0xff975800),
-      _ => const Color(0xff59685e),
-    };
-    final label = switch (state.phase) {
-      LivePhase.connected => '已连接',
-      LivePhase.failed => '连接异常',
-      LivePhase.paused => '已暂停',
-      LivePhase.reconnecting => '重连中',
-      _ => '连接中',
-    };
-    return Container(
-      margin: const EdgeInsets.only(right: 2),
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: color.withValues(alpha: 0.35)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          Container(
-            width: 6,
-            height: 6,
-            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-          ),
-          const SizedBox(width: 6),
-          Text(
-            label,
-            style: TextStyle(
-              color: color,
-              fontSize: 10,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _VideoSurface extends StatelessWidget {
-  const _VideoSurface({
-    required this.cover,
-    required this.videoAspectRatio,
-    required this.state,
-    required this.device,
-    required this.hasVideoView,
-    required this.videoView,
-  });
-
-  final LiveState state;
-  final DeviceSummary? device;
-  final bool cover;
-  final double? videoAspectRatio;
-  final bool hasVideoView;
-  final Widget videoView;
-
-  @override
-  Widget build(BuildContext context) {
-    final profile = state.streamProfile;
-    final configuredAspectRatio =
-        (cover ? videoAspectRatio : null) ??
-        profile?.aspectRatio ??
-        device?.aspectRatio;
-    final sourceAspectRatio =
-        configuredAspectRatio != null &&
-            configuredAspectRatio.isFinite &&
-            configuredAspectRatio > 0
-        ? configuredAspectRatio
-        : 16 / 9;
-    Widget transformedVideo = videoView;
-    final cameraRotation = profile?.cameraRotation ?? device?.cameraRotation;
-    final quarterTurns = switch (cameraRotation) {
-      90 => 1,
-      180 => 2,
-      270 => 3,
-      _ => 0,
-    };
-    final horizontalMirror =
-        profile?.horizontalMirror ?? device?.horizontalMirror ?? false;
-    final verticalMirror =
-        profile?.verticalMirror ?? device?.verticalMirror ?? false;
-    if (horizontalMirror || verticalMirror) {
-      transformedVideo = Transform.flip(
-        flipX: horizontalMirror,
-        flipY: verticalMirror,
-        child: transformedVideo,
-      );
-    }
-    if (quarterTurns != 0) {
-      transformedVideo = RotatedBox(
-        quarterTurns: quarterTurns,
-        child: transformedVideo,
-      );
-    }
-    final displayAspectRatio = quarterTurns.isOdd
-        ? 1 / sourceAspectRatio
-        : sourceAspectRatio;
-    transformedVideo = FittedBox(
-      fit: cover
-          ? BoxFit.cover
-          : switch (profile?.objectFit ?? device?.objectFit) {
-              'fill' => BoxFit.fill,
-              'cover' => BoxFit.cover,
-              _ => BoxFit.contain,
-            },
-      clipBehavior: Clip.hardEdge,
-      child: SizedBox(
-        width: displayAspectRatio * 1000,
-        height: 1000,
-        child: transformedVideo,
-      ),
-    );
-
-    return AspectRatio(
-      key: const Key('live-video-stage'),
-      aspectRatio: 3 / 4,
-      child: ClipRRect(
-        borderRadius: cover ? BorderRadius.zero : BorderRadius.circular(12),
-        child: DecoratedBox(
-          decoration: const BoxDecoration(color: Color(0xff101815)),
-          child: Stack(
-            fit: StackFit.expand,
-            children: <Widget>[
-              if (hasVideoView) transformedVideo,
-              if (!state.videoRendering)
-                ColoredBox(
-                  color: const Color(0xB30A1211),
-                  child: Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[
-                          if (state.isBusy)
-                            const SizedBox.square(
-                              dimension: 30,
-                              child: CircularProgressIndicator(
-                                color: Color(0xFF70D7BF),
-                                strokeWidth: 2.5,
-                              ),
-                            )
-                          else
-                            const Icon(
-                              Icons.videocam_outlined,
-                              color: Color(0xFF91A49F),
-                              size: 36,
-                            ),
-                          const SizedBox(height: 14),
-                          Text(
-                            state.statusLabel,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              if (cover && state.inCall)
-                const Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  child: _InCallBanner(),
-                ),
-              Positioned(
-                left: 12,
-                top: 12,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 9,
-                    vertical: 5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: const Color(0xB307100F),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Container(
-                        width: 6,
-                        height: 6,
-                        decoration: BoxDecoration(
-                          color: state.videoRendering
-                              ? const Color(0xFF4DD6B4)
-                              : const Color(0xFF91A49F),
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        state.videoRendering ? 'LIVE' : 'WAITING',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 0.8,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _LiveControlPanel extends StatelessWidget {
-  const _LiveControlPanel({required this.state, required this.controller});
-
-  final LiveState state;
-  final LiveController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final talkEnabled = state.isConnected;
-    final talkLabel = state.talking
-        ? '说话中'
-        : controller.talkHeld
-        ? '准备中'
-        : '按住说话';
-    return Container(
-      width: double.infinity,
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        border: Border(top: BorderSide(color: AppColors.line)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              if (state.errorMessage case final message?)
-                _MessageRow(
-                  icon: Icons.error_outline_rounded,
-                  color: const Color(0xffb33434),
-                  message: message,
-                  actionLabel: state.canRetry ? '重试' : null,
-                  onAction: state.canRetry ? controller.retry : null,
-                )
-              else if (state.noticeMessage case final message?)
-                _MessageRow(
-                  icon: Icons.info_outline_rounded,
-                  color: const Color(0xff975800),
-                  message: message,
-                  actionLabel:
-                      state.microphoneIssue ==
-                          LiveMicrophoneIssue.permanentlyDenied
-                      ? '去设置'
-                      : null,
-                  onAction:
-                      state.microphoneIssue ==
-                          LiveMicrophoneIssue.permanentlyDenied
-                      ? controller.openMicrophoneSettings
-                      : null,
-                )
-              else if (state.phase == LivePhase.paused)
-                _MessageRow(
-                  icon: Icons.pause_circle_outline_rounded,
-                  color: const Color(0xff975800),
-                  message: 'App 进入后台时已安全断开实时连接',
-                  actionLabel: '重新连接',
-                  onAction: controller.retry,
-                ),
-              if (state.errorMessage != null ||
-                  state.noticeMessage != null ||
-                  state.phase == LivePhase.paused)
-                const SizedBox(height: 14),
-              Row(
-                children: <Widget>[
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Text(
-                          state.statusLabel,
-                          style: const TextStyle(
-                            color: AppColors.ink,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          state.audioPlaying
-                              ? (state.muted ? '远端声音已静音' : '远端声音播放中')
-                              : '等待远端声音',
-                          style: const TextStyle(
-                            color: AppColors.muted,
-                            fontSize: 11,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  _SoundButton(
-                    muted: state.muted,
-                    onPressed: state.isConnected
-                        ? controller.toggleMuted
-                        : null,
-                    icon: state.muted
-                        ? Icons.volume_off_rounded
-                        : Icons.volume_up_rounded,
-                  ),
-                  const SizedBox(width: 8),
-                  Semantics(
-                    button: true,
-                    enabled: talkEnabled,
-                    label: talkLabel,
-                    child: _TalkGesture(
-                      controller: controller,
-                      enabled: talkEnabled,
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 160),
-                        width: 96,
-                        height: 56,
-                        decoration: BoxDecoration(
-                          color: !talkEnabled
-                              ? const Color(0xffe9efeb)
-                              : state.talking
-                              ? const Color(0xffb33434)
-                              : const Color(0xff078547),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: <Widget>[
-                            Icon(
-                              state.talking
-                                  ? Icons.graphic_eq_rounded
-                                  : Icons.mic_none_rounded,
-                              color: talkEnabled
-                                  ? Colors.white
-                                  : const Color(0xFF71817D),
-                              size: 20,
-                            ),
-                            const SizedBox(height: 1),
-                            Text(
-                              talkLabel,
-                              style: TextStyle(
-                                color: talkEnabled
-                                    ? Colors.white
-                                    : const Color(0xFF71817D),
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _TalkGesture extends StatefulWidget {
-  const _TalkGesture({
-    required this.controller,
-    required this.enabled,
-    required this.child,
-  });
-  final LiveController controller;
-  final bool enabled;
-  final Widget child;
-  @override
-  State<_TalkGesture> createState() => _TalkGestureState();
-}
-
-class _TalkGestureState extends State<_TalkGesture> {
-  int? _pointer;
-  @override
-  void didUpdateWidget(_TalkGesture oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (!widget.enabled) {
-      _pointer = null;
-    }
-  }
-
-  void _release(PointerEvent event) {
-    if (event.pointer != _pointer) return;
-    _pointer = null;
-    unawaited(widget.controller.endTalkback());
-  }
-
-  @override
-  Widget build(BuildContext context) => Listener(
-    key: const Key('live-talkback-control'),
-    behavior: HitTestBehavior.opaque,
-    onPointerDown: (event) {
-      if (!widget.enabled || _pointer != null) return;
-      _pointer = event.pointer;
-      unawaited(widget.controller.beginTalkback());
-    },
-    onPointerMove: (event) {
-      final size = context.size;
-      if (size != null &&
-          !(Offset.zero & size)
-              .inflate(kTouchSlop)
-              .contains(event.localPosition)) {
-        _release(event);
-      }
-    },
-    onPointerUp: _release,
-    onPointerCancel: _release,
-    child: widget.child,
-  );
-}
-
-class _SoundButton extends StatelessWidget {
-  const _SoundButton({
-    required this.muted,
-    required this.onPressed,
-    required this.icon,
-  });
-
-  final bool muted;
-  final VoidCallback? onPressed;
-  final IconData icon;
-
-  @override
-  Widget build(BuildContext context) {
-    return Tooltip(
-      message: muted ? '恢复声音' : '静音',
-      child: TextButton(
-        style: TextButton.styleFrom(
-          backgroundColor: const Color(0xffe9efeb),
-          foregroundColor: AppColors.ink,
-          minimumSize: const Size(84, 56),
-          padding: const EdgeInsets.symmetric(horizontal: 6),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-          ),
-        ),
-        onPressed: onPressed,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 20),
-            Text(muted ? '开启声音' : '关闭声音', style: const TextStyle(fontSize: 13)),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _MessageRow extends StatelessWidget {
-  const _MessageRow({
-    required this.icon,
-    required this.color,
-    required this.message,
-    this.actionLabel,
-    this.onAction,
-  });
-
-  final IconData icon;
-  final Color color;
-  final String message;
-  final String? actionLabel;
-  final VoidCallback? onAction;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(12, 9, 8, 9),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(AppRadii.control),
-        border: Border.all(color: color.withValues(alpha: 0.2)),
-      ),
-      child: Row(
-        children: <Widget>[
-          Icon(icon, color: color, size: 18),
-          const SizedBox(width: 9),
-          Expanded(
-            child: Text(
-              message,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: color, fontSize: 12, height: 1.35),
-            ),
-          ),
-          if (actionLabel != null && onAction != null)
-            TextButton(
-              style: TextButton.styleFrom(
-                foregroundColor: color,
-                minimumSize: const Size(44, 36),
-              ),
-              onPressed: onAction,
-              child: Text(actionLabel!),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _InCallBanner extends StatelessWidget {
-  const _InCallBanner();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-      color: const Color(0xFF4A3515),
-      child: const Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: <Widget>[
-          Icon(Icons.call_outlined, color: Color(0xFFFFC768), size: 17),
-          SizedBox(width: 8),
-          Flexible(
-            child: Text(
-              '设备正在其他通话中，预览可能失败或被中断',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: Color(0xFFFFD99B), fontSize: 12),
-            ),
-          ),
-        ],
       ),
     );
   }
