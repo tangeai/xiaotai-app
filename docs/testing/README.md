@@ -10,35 +10,39 @@
 
 ## 本地一键回归
 
-仓库根目录使用 Bash、Flutter 3.41.6（含 Dart）、Python 3.10+ 和 Node 22。先备好锁定依赖，冷缓存可运行 `flutter pub get`，核对锁文件无意外变更。以下命令使用与锁文件一致的缓存源，任一步失败即停。macOS 另需匹配 SDK 的完整 Xcode。
+在仓库根目录运行。首次使用先检查 PATH，Flutter 3.41.6 自带 Dart 3.11.4，需 Bash、Python 3.9+、Node 22。macOS 需完整 Xcode，默认用 `/Applications/Xcode.app/Contents/Developer`，自定义安装先设置 `DEVELOPER_DIR`。以下检查不调度 CI。
 
 ```bash
-(
-  set -eo pipefail
-  export PUB_HOSTED_URL=https://pub.flutter-io.cn
-  flutter pub get --offline --enforce-lockfile
-  dart run build_runner build
-  dart format --output=none --set-exit-if-changed lib test integration_test tool
-  flutter analyze --no-pub
-  flutter test --no-pub
-  dart run tool/release_check.dart
-  bash -n .github/package.sh
-  bash -n .github/install-pods.sh
-  python3 -B .github/test_release.py
-  python3 -B .github/test_pgyer.py
-  python3 -B .github/test_app_names.py
-  node --test test/features/auth/captcha_bridge.test.cjs
-  if [[ $(uname) == Darwin ]]; then
-    DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer bash test/ios/check_iosurface.sh
-  fi
-)
+command -v bash flutter dart python3 node
+flutter --version
+dart --version
+python3 --version
+node --version
 ```
 
-定向复现可运行 `flutter test --no-pub test/features/live` 或将路径换为追踪表中的 Dart 文件。非 macOS 环境的 CoreVideo 项交给 CI，单独标注本地未跑。
+缺少命令时先把对应 SDK 的 bin 目录加入 PATH。首次需备好 Flutter 测试引擎和锁定依赖。项目目录可以是干净副本，但离线包缓存必须匹配锁文件的源。允许联网取公开依赖时用 `PUB_HOSTED_URL=https://pub.flutter-io.cn flutter pub get --enforce-lockfile` 预热。离线缺包应记录阻塞，勿改锁文件绕过。以下命令均从[本地脚本](run.py)启动，失败即停，输出分段与总耗时。
+
+| 目的 | 一键命令 | 证据边界 |
+|---|---|---|
+| 快速检查 L0 | `python3 docs/testing/run.py l0` | 从追踪表提取 L0 已自动化用例对应的整份 Dart 测试文件，跑发布预检、Shell 语法及三套 Python 离线门禁 |
+| PR 或发版全量 | `python3 docs/testing/run.py l1` | 含 L0 自动化范围，无需再跑 l0。增加格式、分析、全量 Flutter、Node 和 macOS CoreVideo，非 macOS 须另查 iOS CI |
+
+两种模式都会离线取包、生成代码、核对 L0 编号与路径，列出需另验的 TC。按[验收单示例](acceptance.md)另记 14 项结果和 L2。脚本不核实远端构建、不做系统专项。路径均相对仓库根目录，点击追踪表链接可查看源文件。
+
+### 按需求复现
+
+例如在[追踪表](req-coverage.md)查 `REQ-TALK-02`，其 [TC-APP-TALK-003](test-cases/TALK.md#tc-app-talk-003) 是第 06 项冒烟的失败清理断言。完成上面的环境准备和一次本地回归后，第一行单独复现，第二行覆盖整组实时、对讲、遥控、RTC 和通用确认框。两次结果有重叠。
+
+```bash
+flutter test --no-pub test/features/live/live_page_test.dart --plain-name 'partial microphone start failure stops input until explicit retry'
+flutter test --no-pub test/features/live test/core/rtc test/core/ui/app_confirm_dialog_test.dart
+```
+
+无输入通道的 [TC-APP-TALK-004](test-cases/TALK.md#tc-app-talk-004) 及系统麦克风仍须单独授权验证。
 
 ## CI 执行与复核
 
-[Flutter CI](../../.github/workflows/flutter_ci.yml) 在创建或更新 Draft PR 时自动跑，检查仓库禁入文件、脚本、质量、Android 和 iOS 的 debug/release 构建及包检查。Android 用 JDK 17，iOS 用 macOS、Xcode、CocoaPods 且关闭代码签名。[Mobile packages](../../.github/workflows/mobile.yml) 需单独调度。下列命令供获授权维护者在自己的普通测试分支使用。先确认无正式发布资源冲突、无同提交运行，PR 已触发 Flutter 时只执行 Mobile 行。手动 Flutter 运行不能替代 PR 检查。
+[Flutter CI](../../.github/workflows/flutter_ci.yml) 在创建或更新 Draft PR 时自动跑，检查仓库禁入文件、脚本、质量、Android 和 iOS 的 debug/release 构建及包检查。Android 用 JDK 17，iOS 用 macOS、Xcode、CocoaPods 且关闭代码签名。[Mobile packages](../../.github/workflows/mobile.yml) 需单独调度。下列命令供获授权维护者在自己的普通测试分支使用。先确认无正式发布资源冲突、同提交没有已调度的 Mobile 运行。PR 已自动触发 Flutter 时保留下方注释，执行整个保护块。手动 Flutter 运行不能替代 PR 检查。
 
 ```bash
 (
