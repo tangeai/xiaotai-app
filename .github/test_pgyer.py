@@ -150,6 +150,21 @@ class Distribution(unittest.TestCase):
         self.assertIn("name: Xiaotai-${{ env.VERSION }}-android-signed", publish)
         self.assertNotIn("package-ios", publish)
 
+    def assert_outputs(self, output, version, sign, publish):
+        if publish is None:
+            self.assertEqual(output, "")
+            return
+        self.assertEqual(output.splitlines(), [
+            "publish=" + str(publish).lower(),
+            "version=" + version,
+            "sign=" + str(sign).lower(),
+        ])
+
+    def test_duplicate_publish_is_rejected(self):
+        output = "publish=false\nversion=1.0.0+8\nsign=false\npublish=true\n"
+        with self.assertRaises(AssertionError):
+            self.assert_outputs(output, "1.0.0+8", False, False)
+
     def test_source_gate(self):
         source = Path(".github/workflows/mobile.yml").read_text().split("        run: |\n", 1)[1]
         script = textwrap.dedent(source.split("\n  package-android:", 1)[0])
@@ -184,13 +199,12 @@ class Distribution(unittest.TestCase):
             ("pull_request", "pull/1/merge", False, False, False),
         ]:
             with tempfile.NamedTemporaryFile() as f:
-                env = dict(os.environ, GITHUB_OUTPUT=f.name, GITHUB_REF="refs/"+ref,
+                env = dict(GITHUB_OUTPUT=f.name, GITHUB_REF="refs/"+ref,
                            GITHUB_EVENT_NAME=event, REQUEST=str(request).lower(), SIGN=str(sign).lower())
                 rc = subprocess.run(["bash", "-ec", "git() { return 0; }\n"+script],
                                     env=env, capture_output=True).returncode
                 self.assertEqual(rc == 0, expected is not None)
-                if not rc:
-                    self.assertIn("publish="+str(expected).lower(), Path(f.name).read_text())
+                self.assert_outputs(Path(f.name).read_text(), v, sign, expected)
 
 
 if __name__ == "__main__":

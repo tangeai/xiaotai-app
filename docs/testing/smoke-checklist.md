@@ -2,7 +2,7 @@
 
 每个 PR 合入前和每次发版前逐项执行。先按[执行指南](README.md)跑 `python3 docs/testing/run.py l1`，快速自查可用 `l0`。再按链接补验并填写[验收单](acceptance.md)，记录 SHA、平台、通过／失败／未验及脱敏证据。混合项含 L2 或待补步骤时不能只凭 CI 打勾。
 
-自动化覆盖其中 23 条 TC，另有 7 条待补、4 条仅 L2。第 01 项的系统冷启和第 14 项的同 SHA 结论要另查，单测数量不能换算成冒烟通过数。
+自动化覆盖其中 23 条 TC，另有 8 条待补、4 条仅 L2。第 01 项的系统冷启和第 14 项的同 SHA 结论要另查，单测数量不能换算成冒烟通过数。
 
 - [ ] **01** 清空合成会话后冷启动，切到登录，验证协议拦截和邮箱、手机号登录。　[TC-APP-AUTH-001](test-cases/AUTH.md#tc-app-auth-001)
 
@@ -14,9 +14,9 @@
 
 - [ ] **05** 进实时页看画面、静音和 44px 双胶囊，横屏恢复，断线退避，403 只返回。　[TC-APP-LIVE-001](test-cases/LIVE.md#tc-app-live-001)、[TC-APP-LIVE-002](test-cases/LIVE.md#tc-app-live-002)、[TC-APP-LIVE-003](test-cases/LIVE.md#tc-app-live-003)
 
-- [ ] **06** 单击持续对讲，再点停止，验证后台、启动失败清理与停麦失败锁定。　[TC-APP-TALK-001](test-cases/TALK.md#tc-app-talk-001)、[TC-APP-TALK-002](test-cases/TALK.md#tc-app-talk-002)、[TC-APP-TALK-003](test-cases/TALK.md#tc-app-talk-003)
+- [ ] **06** 单击持续对讲，再点停止，验证后台、同步抛错与异步失败清理、停麦失败锁定。　[TC-APP-TALK-001](test-cases/TALK.md#tc-app-talk-001)、[TC-APP-TALK-002](test-cases/TALK.md#tc-app-talk-002)、[TC-APP-TALK-003](test-cases/TALK.md#tc-app-talk-003)、[TC-APP-TALK-005](test-cases/TALK.md#tc-app-talk-005)
 
-- [ ] **07** 方向滑切、多指抬起、回中与 K1–K7 松停，检查 200ms 心跳和续期失败中断。　[TC-APP-CTRL-001](test-cases/CTRL.md#tc-app-ctrl-001)、[TC-APP-CTRL-002](test-cases/CTRL.md#tc-app-ctrl-002)、[TC-APP-CTRL-003](test-cases/CTRL.md#tc-app-ctrl-003)、[TC-APP-CTRL-004](test-cases/CTRL.md#tc-app-ctrl-004)
+- [ ] **07** 方向滑切、多指抬起、回中与 K1–K7 双键并按松开与取消，检查 200ms 心跳和续期失败中断。　[TC-APP-CTRL-001](test-cases/CTRL.md#tc-app-ctrl-001)、[TC-APP-CTRL-002](test-cases/CTRL.md#tc-app-ctrl-002)、[TC-APP-CTRL-003](test-cases/CTRL.md#tc-app-ctrl-003)、[TC-APP-CTRL-004](test-cases/CTRL.md#tc-app-ctrl-004)
 
 - [ ] **08** 打开联系人并切筛选，检查选中配色及访客只读。　[TC-APP-CALL-001](test-cases/CALL.md#tc-app-call-001)、[TC-APP-CALL-002](test-cases/CALL.md#tc-app-call-002)
 

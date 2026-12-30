@@ -2,6 +2,7 @@
 import io
 import json
 import os
+import re
 from pathlib import Path
 import unittest
 from unittest.mock import patch
@@ -126,17 +127,52 @@ class Transport(unittest.TestCase):
 
 
 class Workflow(unittest.TestCase):
-    def test_only_upload_follows_gate(self):
-        workflow = WORKFLOW.read_text()
-        self.assertEqual(workflow.count("python3 .github/pgyer.py"), 1)
-        job = workflow.split("  distribute-android:", 1)[1]
-        self.assertIn("github.event_name == 'workflow_dispatch'", job)
-        self.assertIn("needs.source.outputs.sign == 'true'", job)
-        self.assertIn("needs.source.outputs.publish == 'true'", job)
-        self.assertLess(job.index("actions/download-artifact"), job.index("check_release.py"))
-        self.assertLess(job.index("check_release.py"), job.index("PGYER_API_KEY"))
-        self.assertLess(job.index("PGYER_API_KEY"), job.index("pgyer.py"))
+    def assert_release_required(self, workflow):
+        job = workflow.split("\n  distribute-android:\n", 1)[1]
         self.assertNotIn("continue-on-error", job)
+        condition = job.split("    if: >-\n", 1)[1].split("\n    runs-on:", 1)[0]
+        self.assertEqual(" ".join(condition.split()), (
+            "${{ github.event_name == 'workflow_dispatch' && "
+            "needs.package-android.result == 'success' && "
+            "needs.source.outputs.publish == 'true' && needs.source.outputs.sign == 'true' && "
+            "github.repository == 'tangeai/xiaotai-app' }}"
+        ))
+        # The last two steps must be separate and unconditional. GitHub then
+        # applies its default success() check to the upload step.
+        steps = re.split(r"^      - ", job.split("    steps:\n", 1)[1], flags=re.M)[1:]
+        download, gate_step, upload = steps[-3:]
+        self.assertIn("        uses: actions/download-artifact@", download)
+        for script in ("check_release", "pgyer"):
+            self.assertEqual(workflow.count(f".github/{script}.py"), 1)
+        self.assertRegex(gate_step, (
+            r"\Aname: [^\n]+\n"
+            r"        env:\n"
+            r"          GH_TOKEN: \$\{\{ github\.token \}\}\n"
+            r"        run: python3 \.github/check_release\.py\n\Z"
+        ))
+        self.assertRegex(upload, (
+            r"\Aname: [^\n]+\n"
+            r"        env:\n"
+            r"(?:          [A-Z0-9_]+: [^\n]+\n)+"
+            r"        run: python3 \.github/pgyer\.py\n?\Z"
+        ))
+        self.assertIn("          PGYER_API_KEY: ", upload)
+
+    def test_only_upload_follows_gate(self):
+        self.assert_release_required(WORKFLOW.read_text())
+
+    def test_ignored_gate_or_unconditional_upload_is_rejected(self):
+        workflow = WORKFLOW.read_text()
+        gate_run = "run: python3 .github/check_release.py"
+        upload_run = "run: python3 .github/pgyer.py"
+        for old, new in [
+            (gate_run, gate_run + " || true"),
+            (gate_run, "if: false\n        " + gate_run),
+            (gate_run, "continue-on-error: true\n        " + gate_run),
+            (upload_run, "if: always()\n        " + upload_run),
+        ]:
+            with self.subTest(change=new), self.assertRaises(AssertionError):
+                self.assert_release_required(workflow.replace(old, new))
 
 
 if __name__ == "__main__":

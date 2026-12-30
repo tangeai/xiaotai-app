@@ -18,24 +18,53 @@ def smoke_paths():
     checklist = (DOCS / "smoke-checklist.md").read_text(encoding="utf-8")
     coverage = (DOCS / "req-coverage.md").read_text(encoding="utf-8")
     ids = re.findall(r"\[(TC-APP-[A-Z]+-\d{3})\]", checklist)
-    rows = [line for line in coverage.splitlines() if "| L0 / " in line]
-    mapped = re.findall(r"\[(TC-APP-[A-Z]+-\d{3})\]", "\n".join(rows))
+    mapped = []
+    paths = set()
+    for number, line in enumerate(coverage.splitlines(), 1):
+        if "TC-APP-" not in line:
+            continue
+        where = f"req-coverage.md:{number}"
+        cells = [cell.strip() for cell in line.split("|")]
+        if len(cells) != 7 or cells[0] or cells[-1]:
+            sys.exit(f"{where} 追踪表应有五列")
+        req, case, layer, scripts, status = cells[1:-1]
+        match = re.fullmatch(r"\[(TC-APP-([A-Z]+)-\d{3})\]\(([^)]+)\) .+", case)
+        if not match:
+            sys.exit(f"{where} 用例链接格式错误")
+        tc, module, link = match.groups()
+        if (not re.fullmatch(rf"REQ-{module}-\d{{2}}", req)
+                or link != f"test-cases/{module}.md#{tc.lower()}"
+                or f"### {tc}\n" not in (DOCS / "test-cases" / f"{module}.md").read_text(encoding="utf-8")):
+            sys.exit(f"{where} 需求或用例链接错误 {tc}")
+        if status not in ("已自动化", "待补齐", "仅 L2 手工"):
+            sys.exit(f"{where} 未知状态 {status}")
+        level = "L2" if status == "仅 L2 手工" else "L1"
+        if layer not in (level, "L0 / " + level):
+            sys.exit(f"{where} 层级与状态不符")
+        smoke = layer.startswith("L0")
+        if smoke:
+            mapped.append(tc)
+        if status != "已自动化":
+            if scripts != "—":
+                sys.exit(f"{where} 待验行不应列自动化脚本")
+            if smoke:
+                print("需另验", tc, status)
+            continue
+        for item in scripts.split("<br>"):
+            entry = re.fullmatch(r"\[([^\]]+)\]\(\.\./\.\./([^)]+)\)", item.strip())
+            if not entry:
+                sys.exit(f"{where} 脚本链接格式错误 {item}")
+            label, script = entry.groups()
+            dart = re.fullmatch(r"test/(?:\w+/)*\w+_test\.dart", script)
+            allowed = (*GATES, "tool/release_check.dart")
+            if not smoke:
+                allowed += ("test/features/auth/captcha_bridge.test.cjs",)
+            if (not dart and script not in allowed) or label != Path(script).name or not (ROOT / script).is_file():
+                sys.exit(f"{where} 无效脚本 {script}")
+            if smoke and dart:
+                paths.add(script)
     if not ids or sorted(ids) != sorted(mapped) or len(mapped) != len(set(mapped)):
         sys.exit("L0 用例编号缺失、重复或与追踪表不一致")
-    paths = set()
-    for row in rows:
-        if not row.endswith("| 已自动化 |"):
-            print("需另验", row.split("]")[0].split("[")[-1], row.split("|")[-2].strip())
-            continue
-        scripts = re.findall(r"\]\(\.\./\.\./([^)]+)\)", row)
-        if not scripts:
-            sys.exit(f"自动化行缺少脚本 {row}")
-        for script in scripts:
-            if script in (*GATES, "tool/release_check.dart"):
-                continue
-            if not re.fullmatch(r"test/(?:\w+/)*\w+_test\.dart", script) or not Path(script).is_file():
-                sys.exit(f"请核对 L0 脚本 {script}")
-            paths.add(script)
     if not paths:
         sys.exit("没有可运行的 L0 Flutter 文件")
     return sorted(paths)
@@ -82,6 +111,7 @@ def main():
     for path in GATES:
         run(sys.executable, "-B", path)
     if suite == "l1":
+        run(sys.executable, "-B", "docs/testing/test_run.py")
         run("node", "--test", "test/features/auth/captcha_bridge.test.cjs")
         if mac:
             run("bash", "test/ios/check_iosurface.sh")

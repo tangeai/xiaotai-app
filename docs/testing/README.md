@@ -5,7 +5,7 @@
 [鉴权](test-cases/AUTH.md) · [设备](test-cases/DEV.md) · [实时](test-cases/LIVE.md) · [对讲](test-cases/TALK.md) · [遥控](test-cases/CTRL.md) · [通讯](test-cases/CALL.md) · [AI](test-cases/AI.md) · [识别](test-cases/REC.md) · [我的](test-cases/ME.md) · [UI](test-cases/UI.md) · [发布](test-cases/REL.md)
 
 - **L0** 每个 PR 合入和发版前必跑 14 条，逐项记录。L0 是执行优先级，可与 L1 或 L2 重叠。
-- **L1** CI 回归覆盖单元、仓库契约、组件、布局、模拟 SDK、离线门禁和构建检查。基线 `11c54f29` 有 46 个 Dart 测试文件、362 项 Flutter 测试，本批 366 项，另有 Python 23 项、Node 7 项、CoreVideo 6 项。各框架独立计数，不能与 TC 数相加。
+- **L1** CI 回归覆盖单元、仓库契约、组件、布局、模拟 SDK、离线门禁和构建检查。基线 `11c54f29` 有 46 个 Dart 测试文件、362 项 Flutter 测试，当前 367 项，另有 Python 离线门禁 25 项、本地执行器自测 4 项、Node 7 项、CoreVideo 6 项。各框架独立计数，不能与 TC 数相加。
 - **L2** 另获授权后在隔离模拟器或真机检查系统会话、权限、原生播放、麦克风、网络和安全台架。按用例前置条件执行，缺环境标未验，记录原因与复测步骤。不得用内存存储、模拟 RTC 或 CoreVideo 脚本代替冷启和硬件证据。
 
 ## 本地一键回归
@@ -25,13 +25,13 @@ node --version
 | 目的 | 一键命令 | 证据边界 |
 |---|---|---|
 | 快速检查 L0 | `python3 docs/testing/run.py l0` | 从追踪表提取 L0 已自动化用例对应的整份 Dart 测试文件，跑发布预检、Shell 语法及三套 Python 离线门禁 |
-| PR 或发版全量 | `python3 docs/testing/run.py l1` | 含 L0 自动化范围，无需再跑 l0。增加格式、分析、全量 Flutter、Node 和 macOS CoreVideo，非 macOS 须另查 iOS CI |
+| PR 或发版全量 | `python3 docs/testing/run.py l1` | 含 L0 自动化范围，无需再跑 l0。增加格式、分析、全量 Flutter、[执行器自测](test_run.py)、Node 和 macOS CoreVideo，非 macOS 须另查 iOS CI |
 
-两种模式都会离线取包、生成代码、核对 L0 编号与路径，列出需另验的 TC。按[验收单示例](acceptance.md)另记 14 项结果和 L2。脚本不核实远端构建、不做系统专项。路径均相对仓库根目录，点击追踪表链接可查看源文件。
+两种模式都会离线取包、生成代码、核对 L0 编号、追踪表状态和各脚本链接，列出需另验的 TC。按[验收单示例](acceptance.md)另记 14 项结果和 L2。脚本不核实远端构建、不做系统专项。路径均相对仓库根目录，点击追踪表链接可查看源文件。
 
 ### 按需求复现
 
-例如在[追踪表](req-coverage.md)查 `REQ-TALK-02`，其 [TC-APP-TALK-003](test-cases/TALK.md#tc-app-talk-003) 是第 06 项冒烟的失败清理断言。完成上面的环境准备和一次本地回归后，第一行单独复现，第二行覆盖整组实时、对讲、遥控、RTC 和通用确认框。两次结果有重叠。
+例如在[追踪表](req-coverage.md)查 `REQ-TALK-02`，其 [TC-APP-TALK-003](test-cases/TALK.md#tc-app-talk-003) 仅覆盖第 06 项中启动方法抛错后的清理。[TC-APP-TALK-005](test-cases/TALK.md#tc-app-talk-005) 在提交成功后、运行前异步失败，已复现 Major，尚无正式回归，自动化绿灯不能放行。完成上面的环境准备和一次本地回归后，第一行单独复现，第二行覆盖整组实时、对讲、遥控、RTC 和通用确认框。两次结果有重叠。
 
 ```bash
 flutter test --no-pub test/features/live/live_page_test.dart --plain-name 'partial microphone start failure stops input until explicit retry'
