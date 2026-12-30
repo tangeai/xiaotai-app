@@ -44,6 +44,151 @@ void main() {
     );
   }
 
+  for (final path in ['failed', 'onError', 'failed+onError']) {
+    test('TC-APP-TALK-005 $path before running', () async {
+      final s = SubmittedInput();
+      sessionFactory.sessions.add(s);
+      final c = createController();
+      await c.connect();
+      await c.beginTalkback();
+      expect(c.talkHeld, isTrue);
+      expect(c.state.talking, isFalse);
+      if (path.startsWith('failed')) s.fail();
+      if (path.endsWith('onError')) s.fail(error: true);
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        (
+          c.talkHeld,
+          c.state.talking,
+          s.calls.where((v) => v == 'stopTalkback').length,
+        ),
+        (false, false, 1),
+      );
+      expect(c.state.noticeMessage, contains('输入设备'));
+      expect(c.state.noticeMessage, isNot(matches('[a-zA-Z]')));
+      await c.endTalkback();
+      await c.leavePage();
+      expect(s.calls.where((v) => v == 'stopTalkback'), hasLength(1));
+      c.dispose();
+    });
+  }
+  for (final timeout in [true, false]) {
+    testWidgets('TC-APP-TALK-005 stop locks on timeout=$timeout', (
+      tester,
+    ) async {
+      final s = SubmittedInput()
+        ..stopAction = () => timeout
+            ? Completer<void>().future
+            : Future.error(StateError('failed'));
+      sessionFactory.sessions.add(s);
+      final c = createController();
+      await c.connect();
+      await c.beginTalkback();
+      s.fail(error: true);
+      s.fail();
+      await tester.pump();
+      expect(c.talkHeld, isFalse);
+      await tester.pump(const Duration(seconds: 3));
+      expect(c.state.locked, isTrue);
+      expect(c.state.errorMessage, contains('退出'));
+      await c.beginTalkback();
+      expect(s.calls.where((v) => v.endsWith('Talkback')), [
+        'startTalkback',
+        'stopTalkback',
+      ]);
+      c.dispose();
+    });
+  }
+
+  test('REQ-TALK-01 synchronous 6110 clears and allows manual retry', () async {
+    final s = SubmittedInput()
+      ..startFailure = const RtcException(
+        stage: 'talkback_start',
+        code: 6110,
+        message: 'AudioConverter failed',
+      );
+    sessionFactory.sessions.add(s);
+    final c = createController();
+    await c.connect();
+    await c.beginTalkback();
+    await Future<void>.delayed(Duration.zero);
+    expect(c.talkHeld, isFalse);
+    expect(c.state.talking, isFalse);
+    expect(c.state.noticeMessage, '对讲失败，请检查麦克风权限或输入设备后重试');
+    expect(s.calls, ['start', 'startTalkback', 'stopTalkback']);
+    s.startFailure = null;
+    await c.beginTalkback();
+    expect(c.talkHeld, isTrue);
+    expect(s.calls.last, 'startTalkback');
+    await c.leavePage();
+    c.dispose();
+  });
+
+  test(
+    'TC-APP-TALK-005 isolates output, old attempts and old sessions',
+    () async {
+      final s = SubmittedInput();
+      final next = SubmittedInput();
+      sessionFactory.sessions.addAll([s, next]);
+      final c = createController();
+      await c.connect();
+      await c.beginTalkback();
+      s.emit(
+        s.currentState.copyWith(
+          audioPlaying: true,
+          errorCode: 6110,
+          errorMessage: '播放异常',
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(c.talkHeld, isTrue);
+      final old = s.owner;
+      s.fail();
+      await Future<void>.delayed(Duration.zero);
+      await c.beginTalkback();
+      s.emit(s.currentState.copyWith(talking: true));
+      s.fail(attempt: old, error: true);
+      await Future<void>.delayed(Duration.zero);
+      expect(c.talkHeld, isTrue);
+      expect(c.state.talking, isTrue);
+      expect(s.calls.where((v) => v == 'stopTalkback'), hasLength(1));
+      final previous = s.owner;
+      await c.pause();
+      await c.resume();
+      await c.beginTalkback();
+      next.fail(attempt: previous, error: true);
+      await Future<void>.delayed(Duration.zero);
+      expect(c.talkHeld, isTrue);
+      expect(next.calls, ['start', 'startTalkback']);
+      await c.leavePage();
+      c.dispose();
+    },
+  );
+
+  test(
+    'REQ-TALK-01 background release failure remains locked after resume',
+    () async {
+      final s = SubmittedInput()
+        ..stopAction = () async => throw StateError('busy');
+      sessionFactory.sessions.add(s);
+      final c = createController();
+      await c.connect();
+      await c.beginTalkback();
+      s.emit(s.currentState.copyWith(talking: true));
+      await Future<void>.delayed(Duration.zero);
+      expect(c.state.talking, isTrue);
+      await c.pause();
+      await c.resume();
+      await c.beginTalkback();
+      expect(c.talkHeld, isFalse);
+      expect(c.state.talking, isFalse);
+      expect(c.state.locked, isTrue);
+      expect(c.state.errorMessage, contains('退出'));
+      expect(s.calls, ['start', 'startTalkback', 'stopTalkback', 'dispose']);
+      c.dispose();
+    },
+  );
+
   test('late failed ping stops its press but never the next press', () async {
     final session = _HardwareSession();
     sessionFactory.sessions.add(session);

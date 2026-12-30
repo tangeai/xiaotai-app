@@ -10,6 +10,7 @@ import 'package:thingconnect/core/rtc/rtc_cleanup.dart';
 import 'package:thingconnect/core/rtc/rtc_logger.dart';
 import 'package:thingconnect/core/rtc/rtc_session.dart';
 import 'package:thingconnect/core/rtc/rtc_session_state.dart';
+import 'package:thingconnect/core/rtc/talkback_input.dart';
 import 'package:tirtc_flutter/tirtc_flutter.dart';
 
 const _tiRtcLogTag = 'thingconnect_flutter';
@@ -53,7 +54,7 @@ class TiRtcSession implements RtcSession, HardwareChannel {
   final TiRtcConn _connection;
   final TiRtcAudioOutput _audioOutput;
   final TiRtcVideoOutput _videoOutput;
-  final TiRtcAudioInput _audioInput;
+  TiRtcAudioInput _audioInput;
   final _states = StreamController<RtcSessionState>.broadcast();
   final _diagnostics = <RtcDiagnosticEvent>[];
   final _disposeCoordinator = TiRtcDisposeCoordinator();
@@ -194,6 +195,10 @@ class TiRtcSession implements RtcSession, HardwareChannel {
       return;
     }
 
+    if (!await hasUsableInput()) {
+      throw const RtcException(stage: 'talkback_input', message: '请检查麦克风输入设备');
+    }
+    if (!stillHeld()) return;
     if (!_audioInputBound) {
       _record('talkback_configure_requested');
       _checkCode(
@@ -224,6 +229,27 @@ class TiRtcSession implements RtcSession, HardwareChannel {
     // Permission or the gesture may have ended during configuration/attach.
     if (!stillHeld()) return;
     _ensureConnected('talkback_start');
+    final input = _audioInput;
+    final generation = _callbackGeneration.current;
+    bindTalkbackInput(
+      input,
+      current: () =>
+          _callbackGeneration.accepts(generation) &&
+          identical(input, _audioInput) &&
+          !_disposeRequested &&
+          _connected &&
+          stillHeld(),
+      talking: (active) => _emit(
+        _state.copyWith(talking: active),
+        stage: active ? 'talkback_running' : 'talkback_idle',
+      ),
+      failed: (code) => _emit(
+        _state.copyWith(talking: false),
+        stage: code == null ? 'talkback_failed' : 'talkback_error',
+        errorCode: code,
+        failure: TalkbackFailure(stillHeld),
+      ),
+    );
     _record('talkback_start_requested');
     _checkCode(await _audioInput.start(), stage: 'talkback_start');
     if (!stillHeld()) {
@@ -242,6 +268,8 @@ class TiRtcSession implements RtcSession, HardwareChannel {
       );
       return;
     }
+    _audioInput.onStateChanged = null;
+    _audioInput.onError = null;
     _record('talkback_stop_requested');
     final code = await _audioInput.stop();
     _checkCode(code, stage: 'talkback_stop');
@@ -249,6 +277,15 @@ class TiRtcSession implements RtcSession, HardwareChannel {
         _audioInput.state != TiRtcInputState.idle) {
       throw StateError('麦克风未停止');
     }
+    // A failed SDK input may already report stopped locally. Release its
+    // host object and never attach the next attempt to the same input.
+    _checkCode(
+      await _audioInput.detach(connection: _connection),
+      stage: 'talkback_detach',
+    );
+    _audioInputBound = false;
+    _checkCode(await _audioInput.dispose(), stage: 'talkback_dispose');
+    _audioInput = TiRtcAudioInput();
     _emit(_state.copyWith(talking: false), stage: 'talkback_stopped');
   }
 
@@ -536,34 +573,6 @@ class TiRtcSession implements RtcSession, HardwareChannel {
         );
       }
     };
-    _audioInput.onStateChanged = (inputState) {
-      if (!acceptsCallback()) {
-        return;
-      }
-      _record('talkback_input_${inputState.name}');
-      switch (inputState) {
-        case TiRtcInputState.idle:
-        case TiRtcInputState.stopped:
-          _emit(_state.copyWith(talking: false));
-        case TiRtcInputState.running:
-          _emit(_state.copyWith(talking: true), stage: 'talkback_running');
-        case TiRtcInputState.failed:
-          _emit(_state.copyWith(talking: false), stage: 'talkback_failed');
-      }
-    };
-    _audioInput.onError = (code, message) {
-      if (!acceptsCallback()) {
-        return;
-      }
-      _record('talkback_error', errorCode: code);
-      _emit(
-        _state.copyWith(
-          talking: false,
-          errorCode: code,
-          errorMessage: message ?? '对讲启动失败',
-        ),
-      );
-    };
   }
 
   void _onConnected() {
@@ -790,7 +799,12 @@ class TiRtcSession implements RtcSession, HardwareChannel {
         '${details == null ? '' : ' $details'}';
   }
 
-  void _emit(RtcSessionState next, {String? stage, int? errorCode}) {
+  void _emit(
+    RtcSessionState next, {
+    String? stage,
+    int? errorCode,
+    TalkbackFailure? failure,
+  }) {
     if (_states.isClosed) {
       return;
     }
@@ -800,7 +814,9 @@ class TiRtcSession implements RtcSession, HardwareChannel {
     _state = next.copyWith(
       diagnostics: List<RtcDiagnosticEvent>.unmodifiable(_diagnostics),
     );
-    _states.add(_state);
+    _states.add(
+      failure == null ? _state : _state.copyWith(talkbackFailure: failure),
+    );
   }
 
   void _clearCallbacks() {

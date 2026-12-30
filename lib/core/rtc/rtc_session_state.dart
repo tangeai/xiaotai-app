@@ -19,6 +19,12 @@ class RtcDiagnosticEvent {
   final int? errorCode;
 }
 
+/// One stream event, never inherited by subsequent media snapshots.
+class TalkbackFailure {
+  const TalkbackFailure(this.stillHeld);
+  final bool Function() stillHeld;
+}
+
 class RtcSessionState {
   const RtcSessionState({
     this.phase = RtcSessionPhase.idle,
@@ -27,6 +33,7 @@ class RtcSessionState {
     this.videoAspectRatio,
     this.muted = false,
     this.talking = false,
+    this.talkbackFailure,
     this.errorCode,
     this.errorMessage,
     this.diagnostics = const <RtcDiagnosticEvent>[],
@@ -38,6 +45,7 @@ class RtcSessionState {
   final double? videoAspectRatio;
   final bool muted;
   final bool talking;
+  final TalkbackFailure? talkbackFailure;
   final int? errorCode;
   final String? errorMessage;
   final List<RtcDiagnosticEvent> diagnostics;
@@ -49,6 +57,7 @@ class RtcSessionState {
     double? videoAspectRatio,
     bool? muted,
     bool? talking,
+    TalkbackFailure? talkbackFailure,
     Object? errorCode = _notProvided,
     Object? errorMessage = _notProvided,
     List<RtcDiagnosticEvent>? diagnostics,
@@ -60,6 +69,7 @@ class RtcSessionState {
       videoAspectRatio: videoAspectRatio ?? this.videoAspectRatio,
       muted: muted ?? this.muted,
       talking: talking ?? this.talking,
+      talkbackFailure: talkbackFailure,
       errorCode: identical(errorCode, _notProvided)
           ? this.errorCode
           : errorCode as int?,

@@ -361,6 +361,94 @@ void main() {
     verify(() => repository.getRtcToken('fixture')).called(1);
   });
 
+  for (final path in [
+    'failed',
+    'onError',
+    'failed+onError',
+    'lock',
+    'inactive',
+  ]) {
+    testWidgets('TC-APP-TALK-005 page $path', (tester) async {
+      final repository = MockDeviceRepository();
+      when(() => repository.getRtcToken('fixture')).thenAnswer(
+        (_) async => const RtcToken(
+          token: 'fixture',
+          appId: 'app',
+          endpoint: null,
+          inCall: false,
+          streamProfile: null,
+        ),
+      );
+      final session = SubmittedInput();
+      final permission = _GrantedPermissionGateway();
+      final grant = Completer<MicrophonePermissionResult>();
+      if (path == 'inactive') permission.pending = grant.future;
+      if (path == 'lock') {
+        session.stopAction = () async => throw StateError('busy');
+      }
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            deviceRepositoryProvider.overrideWithValue(repository),
+            rtcRuntimeProvider.overrideWithValue(_FakeRuntime()),
+            microphonePermissionGatewayProvider.overrideWithValue(permission),
+            rtcSessionFactoryProvider.overrideWithValue(
+              _SingleSessionFactory(session),
+            ),
+          ],
+          child: const MaterialApp(home: LivePage(deviceId: 'fixture')),
+        ),
+      );
+      await tester.pump();
+      await tester.pumpAndSettle();
+      final button = find.byKey(const Key('live-talkback-control'));
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('确认'));
+      await tester.pumpAndSettle();
+      if (path == 'inactive') {
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        grant.complete(MicrophonePermissionResult.granted);
+        await tester.pump();
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pumpAndSettle();
+        expect(session.calls, ['start']);
+      } else {
+        if (path != 'onError') session.fail();
+        if (path.endsWith('onError')) session.fail(error: true);
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Invalid'), findsNothing);
+        if (path == 'lock') {
+          expect(find.textContaining('麦克风释放异常'), findsOneWidget);
+          expect(find.text('退出'), findsOneWidget);
+          return;
+        }
+        expect(find.text('对讲失败，请检查麦克风权限或输入设备后重试'), findsOneWidget);
+        expect(session.calls, ['start', 'startTalkback', 'stopTalkback']);
+      }
+      expect(find.text('开启对讲'), findsOneWidget);
+      expect(find.text('对讲中 · 停止'), findsNothing);
+      await tester.pump(const Duration(seconds: 10));
+      expect(
+        session.calls.where((c) => c == 'startTalkback'),
+        hasLength(path == 'inactive' ? 0 : 1),
+      );
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(session.calls.last, 'startTalkback');
+      session.emit(session.currentState.copyWith(talking: true));
+      await tester.pumpAndSettle();
+      expect(find.text('对讲中 · 停止'), findsOneWidget);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(session.calls.last, 'stopTalkback');
+    });
+  }
+
   testWidgets(
     'partial microphone start failure stops input until explicit retry',
     (tester) async {
@@ -397,7 +485,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('确认'));
       await tester.pumpAndSettle();
-      expect(find.text('对讲启动失败，请稍后重试'), findsOneWidget);
+      expect(find.text('对讲失败，请检查麦克风权限或输入设备后重试'), findsOneWidget);
       expect(find.text('开启对讲'), findsOneWidget);
       expect(find.text('对讲中 · 停止'), findsNothing);
       expect(session.currentState.talking, isFalse);
