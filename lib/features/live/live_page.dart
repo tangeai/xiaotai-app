@@ -92,7 +92,7 @@ class _LivePageState extends ConsumerState<LivePage>
   ui.Image? frame;
   bool full = false, hud = true, confirmed = false, confirming = false;
   Timer? hide, notice;
-  String? toast;
+  ({String message, bool busy})? toast;
   void freeze() {
     if (!mounted) return;
     final render = boundary.currentContext?.findRenderObject();
@@ -142,9 +142,9 @@ class _LivePageState extends ConsumerState<LivePage>
     );
   }
 
-  void showToast(String message) {
+  void showToast(String message, {bool busy = false}) {
     notice?.cancel();
-    setState(() => toast = message);
+    setState(() => toast = (message: message, busy: busy));
     notice = Timer(const Duration(milliseconds: 2600), () {
       if (mounted) setState(() => toast = null);
     });
@@ -193,7 +193,9 @@ class _LivePageState extends ConsumerState<LivePage>
         clearFrame();
       }
       if (full && (!next.isConnected || next.locked)) mode(false);
-      if (next.inCall && old?.inCall != true) showToast('设备正在其他通话中');
+      if (next.inCall && old?.inCall != true) {
+        showToast('设备正在其他通话中', busy: true);
+      }
       if (next.noticeMessage != null &&
           next.noticeMessage != old?.noticeMessage) {
         showToast(next.noticeMessage!);
@@ -438,7 +440,9 @@ class _LivePageState extends ConsumerState<LivePage>
       ),
     );
 
-    final msg = _controller.feedback ?? toast;
+    final msg = _controller.feedback ?? toast?.message;
+    final busyNotice = _controller.feedback == null && toast?.busy == true;
+    const badgeHeight = 44.0;
     final showHud = !full || hud;
     Widget fade(Widget child) => AnimatedSwitcher(
       duration: const Duration(milliseconds: 220),
@@ -520,14 +524,28 @@ class _LivePageState extends ConsumerState<LivePage>
                       Expanded(
                         child: Align(
                           alignment: Alignment.centerLeft,
-                          child: Chip(
-                            backgroundColor: Colors.black54,
-                            side: BorderSide.none,
-                            label: Text(
-                              state.videoRendering ? '实时' : '等待',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 12,
+                          child: Material(
+                            color: Colors.black54,
+                            shape: const StadiumBorder(),
+                            child: SizedBox(
+                              height: badgeHeight,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                ),
+                                child: Center(
+                                  widthFactor: 1,
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(
+                                      state.videoRendering ? '实时' : '等待',
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ),
+                                ),
                               ),
                             ),
                           ),
@@ -540,7 +558,9 @@ class _LivePageState extends ConsumerState<LivePage>
                           style: TextButton.styleFrom(
                             backgroundColor: AppColors.brandInk,
                             foregroundColor: Colors.white,
-                            minimumSize: const Size(44, 44),
+                            minimumSize: const Size(44, badgeHeight),
+                            fixedSize: const Size.fromHeight(badgeHeight),
+                            shape: const StadiumBorder(),
                           ),
                           onPressed: talk,
                           child: const Text('对讲中 · 停止'),
@@ -580,7 +600,7 @@ class _LivePageState extends ConsumerState<LivePage>
                 right: full ? 8 : 58,
                 child: Center(
                   child: Material(
-                    color: Colors.black87,
+                    color: busyNotice ? AppColors.surface : Colors.black87,
                     borderRadius: BorderRadius.circular(10),
                     child: InkWell(
                       onTap:
@@ -594,8 +614,8 @@ class _LivePageState extends ConsumerState<LivePage>
                           msg,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Colors.white,
+                          style: TextStyle(
+                            color: busyNotice ? AppColors.ink : Colors.white,
                             fontSize: 12,
                           ),
                         ),

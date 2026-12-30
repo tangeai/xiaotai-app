@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -19,6 +20,146 @@ import '../../helpers/fake_rtc_session.dart';
 import '../../helpers/mocks.dart';
 
 void main() {
+  for (final width in [320, 390]) {
+    for (final busy in [true, false]) {
+      testWidgets('painted ${busy ? "busy toast" : "talk badges"} at $width', (
+        tester,
+      ) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = Size(
+          width.toDouble(),
+          width == 320 ? 568 : 844,
+        );
+        addTearDown(tester.view.reset);
+        final repository = MockDeviceRepository();
+        when(() => repository.getRtcToken('fixture')).thenAnswer(
+          (_) async => RtcToken(
+            token: 'fixture',
+            appId: 'app',
+            endpoint: null,
+            inCall: busy,
+            streamProfile: null,
+          ),
+        );
+        final session = FakeRtcSession();
+        final root = GlobalKey();
+        await tester.pumpWidget(
+          RepaintBoundary(
+            key: root,
+            child: ProviderScope(
+              overrides: [
+                deviceRepositoryProvider.overrideWithValue(repository),
+                rtcRuntimeProvider.overrideWithValue(_FakeRuntime()),
+                microphonePermissionGatewayProvider.overrideWithValue(
+                  _GrantedPermissionGateway(),
+                ),
+                rtcSessionFactoryProvider.overrideWithValue(
+                  _SingleSessionFactory(session),
+                ),
+              ],
+              child: MaterialApp(
+                theme: AppTheme.light,
+                builder: (context, child) => MediaQuery(
+                  data: MediaQuery.of(context).copyWith(
+                    textScaler: TextScaler.linear(width == 320 ? 1.6 : 1),
+                  ),
+                  child: child!,
+                ),
+                home: LivePage(
+                  deviceId: 'fixture',
+                  device: DeviceSummary.fromJson({
+                    'device_id': 'fixture',
+                    'device_name': 'WWWWWWWWWWWWW',
+                    'status': 1,
+                  }),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pumpAndSettle();
+        final stage = find.byKey(const Key('live-video-stage'));
+        final rect = tester.getRect(stage);
+        final control = find.byKey(const Key('live-talkback-control'));
+        final stop = find.text('对讲中 · 停止');
+        if (!busy) {
+          session.emit(
+            const RtcSessionState(
+              phase: RtcSessionPhase.connected,
+              videoRendering: true,
+            ),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(control);
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('确认'));
+          await tester.pumpAndSettle();
+        }
+        // Sample actual painted pixels. Chip and TextButton can have identical
+        // layout boxes but different transparent tap-target padding.
+        final boundary = tester.renderObject<RenderRepaintBoundary>(
+          find.byKey(root),
+        );
+        final bytes = await tester.runAsync(() async {
+          final image = await boundary.toImage();
+          try {
+            return await image.toByteData();
+          } finally {
+            image.dispose();
+          }
+        });
+        int rgb(int x, int y) => bytes!.getUint32((y * width + x) * 4) >>> 8;
+        if (busy) {
+          final message = find.text('设备正在其他通话中');
+          final label = tester.getRect(message);
+          expect(
+            rgb(label.left.floor() - 3, label.center.dy.floor()),
+            AppColors.surface.toARGB32() & 0xffffff,
+          );
+          expect(tester.widget<Text>(message).style!.color, AppColors.ink);
+          expect(tester.widget<Text>(message).maxLines, 2);
+          expect(label.bottom, lessThan(rect.bottom));
+          final before = tester.getRect(control);
+          await tester.pump(const Duration(seconds: 3));
+          expect(message, findsNothing);
+          expect(tester.getRect(stage), rect);
+          expect(tester.getRect(control), before);
+        } else {
+          final left = tester.getRect(find.text('实时'));
+          final right = tester.getRect(stop);
+          expect(left.right, lessThan(right.left));
+          final stageColor = AppColors.stage.toARGB32() & 0xffffff;
+          List<int> rows(Rect label) => [
+            for (int y = rect.top.ceil(); y < rect.top + 64; y++)
+              if (rgb(label.center.dx.floor(), y) != stageColor) y,
+          ];
+          final statusRows = rows(left), stopRows = rows(right);
+          expect(statusRows.length, 44);
+          expect(stopRows, statusRows);
+          expect(
+            tester.getSize(find.widgetWithText(TextButton, '对讲中 · 停止')).height,
+            greaterThanOrEqualTo(44),
+          );
+          await tester.tap(find.byTooltip('全屏'));
+          tester.view.physicalSize = Size(
+            width == 320 ? 568 : 844,
+            width.toDouble(),
+          );
+          await tester.pumpAndSettle();
+          expect(
+            tester.getRect(find.text('WWWWWWWWWWWWW')).right,
+            lessThan(tester.getRect(stop).left),
+          );
+          await tester.tap(stop);
+          await tester.pumpAndSettle();
+          expect(session.calls.last, 'stopTalkback');
+        }
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
+
   for (final screen in [
     const Size(320, 568),
     const Size(390, 844),
