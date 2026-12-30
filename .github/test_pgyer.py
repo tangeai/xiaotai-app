@@ -156,8 +156,11 @@ class Distribution(unittest.TestCase):
         v = next(line.split()[1] for line in Path("pubspec.yaml").read_text().splitlines()
                  if line.startswith("version:"))
         for event, ref, sign, request, expected in [
-            ("push", "tags/v"+v, True, False, True),
-            ("push", "tags/v"+v.split("+")[0], True, False, True),
+            ("push", "tags/v"+v, True, False, False),
+            ("push", "tags/v"+v.split("+")[0], True, False, False),
+            ("push", "tags/v"+v, True, True, False),
+            ("workflow_dispatch", "tags/v"+v, True, True, True),
+            ("workflow_dispatch", "tags/v"+v.split("+")[0], True, True, True),
             ("push", "tags/vwrong", True, False, None),
             ("workflow_dispatch", "heads/dev", True, True, None),
             ("workflow_dispatch", "heads/main", True, True, True),

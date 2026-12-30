@@ -14,7 +14,7 @@ on:
         type: boolean
         default: false
       publish_pgyer:
-        description: 发布正式 Android APK 至蒲公英（须同时勾选 sign）
+        description: 发布正式 Android APK 至蒲公英（须已正式发布对应 GitHub Release 并勾选 sign）
         type: boolean
         default: false
       release_notes:
@@ -53,8 +53,8 @@ jobs:
             fi
           fi
           publish=false
-          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/tags/v* ]] ||
-             [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$REQUEST" == true ]]; then
+          # Tag pushes only package. Dispatch once after publishing the Release.
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$REQUEST" == true ]]; then
             [[ "$SIGN" == true ]] || { echo "::error::发布必须勾选 sign"; exit 1; }
             publish=true
           fi
@@ -143,7 +143,7 @@ jobs:
     needs: [source, package-android]
     # iOS can fail independently. Only the exact signed Android artifact is eligible.
     if: >-
-      ${{ needs.package-android.result == 'success' &&
+      ${{ github.event_name == 'workflow_dispatch' && needs.package-android.result == 'success' &&
           needs.source.outputs.publish == 'true' && needs.source.outputs.sign == 'true' &&
           github.repository == 'tangeai/xiaotai-app' }}
     runs-on: ubuntu-latest
@@ -167,6 +167,10 @@ jobs:
         with:
           name: Xiaotai-${{ env.VERSION }}-android-signed
           path: packages/Xiaotai-${{ env.VERSION }}-android-signed
+      - name: Require published GitHub Release at signed package commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/check_release.py
       - name: Verify and distribute signed Android APK
         env:
           PGYER_API_KEY: ${{ secrets.PGYER_API_KEY }}
