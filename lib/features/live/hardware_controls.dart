@@ -1,10 +1,10 @@
-import 'package:thingconnect/app/app_theme.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:thingconnect/app/app_theme.dart';
 import 'package:thingconnect/core/ui/app_confirm_dialog.dart';
 
 class HardwareKey {
@@ -176,8 +176,9 @@ class _PanelState extends State<HardwarePanel> {
     if (!widget.enabled ||
         collapsed ||
         confirming ||
-        holds.containsKey(key.group))
+        holds.containsKey(key.group)) {
       return;
+    }
     if (key.mode == 'hold') {
       start(key, source);
       return;
@@ -334,8 +335,9 @@ class _PanelState extends State<HardwarePanel> {
         onPointerUp: (e) => release(e.pointer),
         onPointerCancel: (e) => release(e.pointer),
         onPointerMove: (e) {
-          if (direction != null || holds[key.group]?.source != e.pointer)
+          if (direction != null || holds[key.group]?.source != e.pointer) {
             return;
+          }
           final size = context.size!;
           if (!(Offset.zero & size).contains(e.localPosition)) {
             release(e.pointer);
@@ -399,8 +401,9 @@ class _PanelState extends State<HardwarePanel> {
                   child: Listener(
                     onPointerMove: (event) {
                       final current = holds['dpad'];
-                      if (current == null || current.source != event.pointer)
+                      if (current == null || current.source != event.pointer) {
                         return;
+                      }
                       final v = event.localPosition - const Offset(91, 91);
                       if (v.distance < 42 || v.distance > 91) {
                         finish('dpad');

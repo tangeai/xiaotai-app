@@ -90,8 +90,9 @@ class LiveController extends StateNotifier<LiveState> {
           msg.toString().toLowerCase().contains('hold not active');
       final failed = data['ok'] == false || inactive;
       if (item.action == 'click') {
-        if (data['active'] case final bool active)
+        if (data['active'] case final bool active) {
           activeControls[key.id] = active;
+        }
         toast(
           inactive
               ? '操作已自动停止，请松手后重按'
@@ -137,15 +138,18 @@ class LiveController extends StateNotifier<LiveState> {
         !state.isConnected ||
         _closed ||
         _leaving ||
-        !_foreground)
+        !_foreground) {
       return false;
+    }
     if (action != 'hold_stop' &&
-        (state.inCall || state.talking || talkHeld || state.locked))
+        (state.inCall || state.talking || talkHeld || state.locked)) {
       return false;
+    }
     final group = key.group;
     final hold = _holds[group];
-    if ((action == 'hold_ping' || action == 'hold_stop') && hold?.key != key)
+    if ((action == 'hold_ping' || action == 'hold_stop') && hold?.key != key) {
       return false;
+    }
     if (action == 'hold_start' && hold?.key == key) return false;
     // Preserve the start and every outstanding ping for this press, but bound
     // the window when a peer stops acknowledging commands.
@@ -161,8 +165,9 @@ class LiveController extends StateNotifier<LiveState> {
     final seq = ++_seq;
     final ts = DateTime.now().millisecondsSinceEpoch;
     final req = 'ctl-$seq-$ts';
-    if (action != 'hold_ping')
+    if (action != 'hold_ping') {
       _pending.removeWhere((_, r) => r.key.group == group);
+    }
     final press = action == 'hold_start' ? seq : hold?.press ?? seq;
     _pending[req] = (key: key, action: action, press: press);
     if (action == 'hold_start') _holds[group] = (key: key, press: press);
@@ -389,7 +394,7 @@ class LiveController extends StateNotifier<LiveState> {
     _stopControl();
     final hold = Object();
     _hold = hold;
-    _setState(state.copyWith(talking: false));
+    _setState(state.copyWith(talking: false, noticeMessage: null));
     bool current() =>
         identical(_hold, hold) &&
         _accept(generation) &&
@@ -436,7 +441,11 @@ class LiveController extends StateNotifier<LiveState> {
         if (!current()) return;
         _inputRequested = true;
         try {
-          await session.startTalkback(stillHeld: current);
+          await session
+              .startTalkback(stillHeld: current)
+              .timeout(const Duration(seconds: 5));
+        } on TimeoutException {
+          if (identical(session, _session)) _lockInput();
         } on Object catch (error) {
           if (current()) {
             // The host may already have partially started capture.
@@ -649,12 +658,12 @@ class LiveController extends StateNotifier<LiveState> {
         error is AppFailure &&
             (error.kind == FailureKind.forbidden ||
                 const [403, 404].contains(error.httpStatus));
-    if (!denied && state.videoRendering && _foreground) freezeFrame?.call();
-    final message = _errorMessage(error);
+    final message = denied ? "设备不存在或无权查看" : _errorMessage(error);
     _record(stage, errorCode: errorCode);
+    if (!denied && state.videoRendering && _foreground) freezeFrame?.call();
     unawaited(_releaseFailedSession(generation));
 
-    if (!denied && _foreground && _autoRetryCount < 3) {
+    if (!denied && !state.locked && _foreground && _autoRetryCount < 3) {
       _autoRetryCount += 1;
       _setState(
         state.copyWith(

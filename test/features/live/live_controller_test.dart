@@ -3,12 +3,13 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
-import 'package:thingconnect/core/rtc/microphone_permission_gateway.dart';
 import 'package:thingconnect/core/network/api_failure.dart';
+import 'package:thingconnect/core/rtc/microphone_permission_gateway.dart';
 import 'package:thingconnect/core/rtc/rtc_runtime.dart';
 import 'package:thingconnect/core/rtc/rtc_session.dart';
 import 'package:thingconnect/core/rtc/rtc_session_state.dart';
 import 'package:thingconnect/features/devices/device_models.dart';
+import 'package:thingconnect/features/live/hardware_controls.dart';
 import 'package:thingconnect/features/live/live_controller.dart';
 import 'package:thingconnect/features/live/live_state.dart';
 
@@ -73,6 +74,55 @@ void main() {
     fail(3);
     expect(send('hold_stop'), isFalse);
     expect(session.actions, isNot(contains('hold_stop')));
+    await c.leavePage();
+    c.dispose();
+  });
+  test('old up and right receipts cannot stop a new up press', () async {
+    final session = _HardwareSession();
+    sessionFactory.sessions.add(session);
+    final c = createController();
+    await c.connect();
+    final keys = HardwareKey.parse({
+      'dpad': {
+        'field': 'drive',
+        'mode': 'hold',
+        'visible': true,
+        'values': {'up': 'up', 'right': 'right', 'stop': 'stop'},
+      },
+    });
+    c.hardware = keys;
+    final up = keys.first, right = keys.last;
+    c.sendControl(up, 'hold_start');
+    c.sendControl(up, 'hold_ping');
+    c.sendControl(right, 'hold_start');
+    c.sendControl(up, 'hold_start');
+    for (final i in [2, 0, 1]) {
+      session.startConfig!.onReceipt!(
+        utf8.encode(
+          jsonEncode({
+            'control': i == 2 ? right.id : up.id,
+            'req_id': session.ids[i],
+            'ok': false,
+            'message': 'hold not active',
+          }),
+        ),
+      );
+    }
+    expect(c.feedback, isNull);
+    expect(c.sendControl(up, 'hold_ping'), isTrue);
+    expect(c.sendControl(up, 'hold_stop'), isTrue);
+    session.startConfig!.onReceipt!(
+      utf8.encode(
+        jsonEncode({
+          'control': up.id,
+          'req_id': session.ids.last,
+          'ok': false,
+          'code': 4001,
+        }),
+      ),
+    );
+    expect(c.feedback, isNull);
+    expect(session.actions.where((s) => s == 'hold_stop'), hasLength(1));
     await c.leavePage();
     c.dispose();
   });

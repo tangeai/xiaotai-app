@@ -1,13 +1,13 @@
 import 'dart:async';
-
 import 'dart:math' as math;
 import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
-import 'package:thingconnect/core/ui/app_confirm_dialog.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:thingconnect/app/app_theme.dart';
+import 'package:thingconnect/core/ui/app_confirm_dialog.dart';
 import 'package:thingconnect/features/devices/device_models.dart';
 import 'package:thingconnect/features/live/control_editor.dart';
 import 'package:thingconnect/features/live/hardware_controls.dart';
@@ -69,6 +69,7 @@ class _LivePageState extends ConsumerState<LivePage>
       case AppLifecycleState.hidden:
       case AppLifecycleState.paused:
       case AppLifecycleState.detached:
+        clearFrame();
         unawaited(_controller.pause());
       case AppLifecycleState.resumed:
         unawaited(_controller.resume());
@@ -114,10 +115,11 @@ class _LivePageState extends ConsumerState<LivePage>
   void reveal() {
     hide?.cancel();
     hud = true;
-    if (full)
+    if (full) {
       hide = Timer(const Duration(seconds: 4), () {
         if (mounted) setState(() => hud = false);
       });
+    }
   }
 
   void mode(bool enabled) {
@@ -150,6 +152,7 @@ class _LivePageState extends ConsumerState<LivePage>
 
   Future<void> talk() async {
     if (confirming) return;
+    if (full) reveal();
     if (_controller.talkHeld) {
       await _controller.endTalkback();
       return;
@@ -171,6 +174,7 @@ class _LivePageState extends ConsumerState<LivePage>
       confirmed = true;
     }
     await _controller.beginTalkback();
+    if (mounted && full) setState(reveal);
   }
 
   @override
@@ -178,20 +182,27 @@ class _LivePageState extends ConsumerState<LivePage>
     final provider = liveControllerProvider(widget.deviceId);
     final state = ref.watch(provider);
     ref.listen(provider, (old, next) {
+      if (next.phase == LivePhase.reconnecting ||
+          next.phase == LivePhase.failed) {
+        notice?.cancel();
+        toast = null;
+      }
       if (next.videoRendering ||
           next.phase == LivePhase.failed ||
-          next.phase == LivePhase.paused)
+          next.phase == LivePhase.paused) {
         clearFrame();
+      }
       if (full && (!next.isConnected || next.locked)) mode(false);
       if (next.inCall && old?.inCall != true) showToast('设备正在其他通话中');
       if (next.noticeMessage != null &&
-          next.noticeMessage != old?.noticeMessage)
+          next.noticeMessage != old?.noticeMessage) {
         showToast(next.noticeMessage!);
+      }
     });
     final name = widget.device?.displayName ?? widget.deviceId;
     final connected = state.isConnected;
     final retrying =
-        state.autoRetryCount > 0 &&
+        (state.autoRetryCount > 0 || frame != null) &&
         !state.videoRendering &&
         state.phase != LivePhase.failed &&
         state.phase != LivePhase.paused;
@@ -429,6 +440,10 @@ class _LivePageState extends ConsumerState<LivePage>
 
     final msg = _controller.feedback ?? toast;
     final showHud = !full || hud;
+    Widget fade(Widget child) => AnimatedSwitcher(
+      duration: const Duration(milliseconds: 220),
+      child: showHud ? child : const SizedBox.shrink(),
+    );
     final stage = GestureDetector(
       onTap: full
           ? () => setState(() {
@@ -490,12 +505,12 @@ class _LivePageState extends ConsumerState<LivePage>
                   ),
                 ),
               ),
-            if (showHud)
-              Positioned(
-                top: 6,
-                left: 8,
-                right: 8,
-                child: Row(
+            Positioned(
+              top: 6,
+              left: 8,
+              right: 8,
+              child: fade(
+                Row(
                   children: [
                     if (full)
                       Expanded(
@@ -519,18 +534,22 @@ class _LivePageState extends ConsumerState<LivePage>
                         ),
                       ),
                     if (state.talking)
-                      TextButton(
-                        style: TextButton.styleFrom(
-                          backgroundColor: AppColors.brandInk,
-                          foregroundColor: Colors.white,
-                          minimumSize: const Size(44, 44),
+                      MediaQuery.withClampedTextScaling(
+                        maxScaleFactor: 1.2,
+                        child: TextButton(
+                          style: TextButton.styleFrom(
+                            backgroundColor: AppColors.brandInk,
+                            foregroundColor: Colors.white,
+                            minimumSize: const Size(44, 44),
+                          ),
+                          onPressed: talk,
+                          child: const Text('对讲中 · 停止'),
                         ),
-                        onPressed: talk,
-                        child: const Text('对讲中 · 停止'),
                       ),
                   ],
                 ),
               ),
+            ),
             if (!full)
               Positioned(
                 right: 6,
@@ -547,12 +566,12 @@ class _LivePageState extends ConsumerState<LivePage>
                   icon: const Icon(Icons.fullscreen),
                 ),
               ),
-            if (full && hud)
+            if (full)
               Positioned(
                 left: 0,
                 right: 0,
                 bottom: 0,
-                child: ColoredBox(color: Colors.black45, child: bar),
+                child: fade(ColoredBox(color: Colors.black45, child: bar)),
               ),
             if (msg != null)
               Positioned(
@@ -662,7 +681,7 @@ class _LivePageState extends ConsumerState<LivePage>
                             child: Column(
                               children: [
                                 SizedBox(
-                                  height: height,
+                                  height: height.toDouble(),
                                   width: double.infinity,
                                   child: stage,
                                 ),

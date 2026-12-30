@@ -1,9 +1,9 @@
-import 'package:thingconnect/app/app_theme.dart';
 import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:thingconnect/app/app_theme.dart';
 import 'package:thingconnect/features/devices/device_services.dart';
 
 typedef PictureAction =

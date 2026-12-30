@@ -1,9 +1,9 @@
-import 'package:thingconnect/app/app_theme.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:thingconnect/app/app_theme.dart';
 import 'package:thingconnect/core/network/api_failure.dart';
 import 'package:thingconnect/core/ui/app_confirm_dialog.dart';
 import 'package:thingconnect/features/devices/device_controllers.dart';

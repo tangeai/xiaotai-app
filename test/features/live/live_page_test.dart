@@ -18,6 +18,120 @@ import '../../helpers/fake_rtc_session.dart';
 import '../../helpers/mocks.dart';
 
 void main() {
+  testWidgets('foreground failure freezes the stage and backs off 1/2/4s', (
+    tester,
+  ) async {
+    final repository = MockDeviceRepository();
+    var attempts = 0;
+    when(() => repository.getRtcToken('fixture')).thenAnswer((_) async {
+      if (++attempts > 1) throw TimeoutException('offline');
+      return const RtcToken(
+        token: 'fixture',
+        appId: 'app',
+        endpoint: null,
+        inCall: false,
+        streamProfile: null,
+      );
+    });
+    final session = FakeRtcSession();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          deviceRepositoryProvider.overrideWithValue(repository),
+          rtcRuntimeProvider.overrideWithValue(_FakeRuntime()),
+          rtcSessionFactoryProvider.overrideWithValue(
+            _SingleSessionFactory(session),
+          ),
+        ],
+        child: const MaterialApp(home: LivePage(deviceId: 'fixture')),
+      ),
+    );
+    await tester.pump();
+    await tester.pumpAndSettle();
+    session.emit(
+      const RtcSessionState(
+        phase: RtcSessionPhase.connected,
+        videoRendering: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+    session.emit(const RtcSessionState(phase: RtcSessionPhase.failed));
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(RawImage), findsOneWidget);
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pump();
+    expect(find.text('重新连接'), findsOneWidget);
+    for (final delay in [1, 2, 4]) {
+      final before = attempts;
+      await tester.pump(Duration(milliseconds: delay * 1000 - 1));
+      expect(attempts, before);
+      await tester.pump(const Duration(milliseconds: 1));
+      await tester.pump();
+      expect(attempts, before + 1);
+    }
+    expect(find.byType(RawImage), findsNothing);
+    expect(find.text('已断开'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 10));
+    expect(attempts, 4);
+  });
+  testWidgets(
+    'L2 cancellation clears, L3 release failure persists above video',
+    (tester) async {
+      final repository = MockDeviceRepository();
+      when(() => repository.getRtcToken('fixture')).thenAnswer(
+        (_) async => const RtcToken(
+          token: 'fixture',
+          appId: 'app',
+          endpoint: null,
+          inCall: false,
+          streamProfile: null,
+        ),
+      );
+      final session = _StopError();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            deviceRepositoryProvider.overrideWithValue(repository),
+            rtcRuntimeProvider.overrideWithValue(_FakeRuntime()),
+            microphonePermissionGatewayProvider.overrideWithValue(
+              _GrantedPermissionGateway(),
+            ),
+            rtcSessionFactoryProvider.overrideWithValue(
+              _SingleSessionFactory(session),
+            ),
+          ],
+          child: const MaterialApp(home: LivePage(deviceId: 'fixture')),
+        ),
+      );
+      await tester.pump();
+      await tester.pumpAndSettle();
+      final button = find.byKey(const Key('live-talkback-control'));
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(find.text('已取消开启对讲'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+      expect(find.text('已取消开启对讲'), findsNothing);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('确认'));
+      await tester.pumpAndSettle();
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(find.text('对讲已锁'), findsOneWidget);
+      expect(
+        tester.getBottomLeft(find.text('退出')).dy,
+        lessThan(
+          tester.getTopLeft(find.byKey(const Key('live-video-stage'))).dy,
+        ),
+      );
+      await tester.pump(const Duration(seconds: 5));
+      expect(find.text('退出'), findsOneWidget);
+    },
+  );
+
   testWidgets('adapts the waiting stage to the rotated stream', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
@@ -226,7 +340,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('退出全屏'), findsOneWidget);
     await tester.pump(const Duration(seconds: 5));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(find.text('退出全屏'), findsNothing);
     await tester.tap(find.byKey(const Key('live-video-stage')));
     await tester.pumpAndSettle();
@@ -356,5 +470,12 @@ class _GrantedPermissionGateway implements MicrophonePermissionGateway {
   @override
   Future<MicrophonePermissionResult> request() async {
     return pending ?? MicrophonePermissionResult.granted;
+  }
+}
+
+class _StopError extends FakeRtcSession {
+  @override
+  Future<void> stopTalkback() async {
+    throw StateError('busy');
   }
 }
