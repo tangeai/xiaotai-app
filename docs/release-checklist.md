@@ -6,7 +6,7 @@
 
 | 项目 | 固定值 |
 |---|---|
-| App 版本 | `1.0.0+7` |
+| App 版本 | `1.0.0+8` |
 | Android applicationId | `chat.xiaotai.app` |
 | iOS Bundle ID | `chat.xiaotai.app` |
 | iOS 桌面显示名 | 探鸽小钛 |
@@ -62,7 +62,7 @@ flutter test integration_test/core_flow_test.dart
 3. 执行 `flutter build appbundle --release`，确认 Gradle 使用 `release` 签名而不是 Debug 证书。
 4. 核对 `versionCode`、`versionName`、API 24、麦克风与扫码相机权限和目标 ABI。
 5. 首次分发验证新包独立安装、与旧包并存及重新登录。后续仅对同包名、同签名的版本验证覆盖升级。
-6. 按[蒲公英分发说明](mobile-release.md)核对新应用目标和正式签名指纹。新目标未核实前禁止上传，不使用旧版直传脚本。
+6. 按[蒲公英分发说明](mobile-release.md)核对新应用目标和正式签名指纹。核实外部渠道版本未占用，先发布同提交的正式 GitHub Release，再手动分发一次，不使用旧版直传脚本。
 
 未提供 `key.properties` 时，工程只产出未签名 Release 编译候选包，不得直接发布。
 
