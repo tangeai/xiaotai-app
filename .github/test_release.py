@@ -44,6 +44,33 @@ class Release(unittest.TestCase):
             self.assertEqual(self.check(ref), tag)
             self.api.assert_called_with("git/tags/" + OTHER)
 
+    def test_nested_tags_require_matching_final_commit(self):
+        inner = "c" * 40
+        for final in (SHA, "d" * 40):
+            with self.subTest(final=final):
+                self.api.reset_mock()
+                self.api.side_effect = [
+                    dict(self.release, target_commitish=SHA),
+                    dict(self.ref, object=dict(type="tag", sha=OTHER)),
+                    dict(sha=OTHER, object=dict(type="tag", sha=inner)),
+                    dict(sha=inner, object=dict(type="commit", sha=final)),
+                ]
+                if final == SHA:
+                    self.assertEqual(self.check(), TAG)
+                else:
+                    with self.assertRaisesRegex(gate.Blocked, "指向的提交"):
+                        self.check()
+                self.assertEqual([c.args[0] for c in self.api.call_args_list[2:]],
+                                 ["git/tags/" + OTHER, "git/tags/" + inner])
+
+    def test_cyclic_tag_resolution_is_bounded(self):
+        tag = dict(type="tag", sha=OTHER)
+        self.api.side_effect = [self.release, dict(self.ref, object=tag),
+                                *[dict(sha=OTHER, object=tag)] * 10]
+        with self.assertRaisesRegex(gate.Blocked, "嵌套过深"):
+            self.check()
+        self.assertEqual(self.api.call_count, 12)
+
     def test_untrusted_source(self):
         for args in (dict(repo="fork/app"), dict(ref="refs/heads/dev"),
                      dict(ref="refs/tags/v1.0.0+7"), dict(source="Commit " + OTHER)):

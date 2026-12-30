@@ -40,6 +40,46 @@ Map<String, dynamic> controlFixture(String mode) => {
   ],
 };
 void main() {
+  testWidgets('each K1–K7 hold stops on release without further pings', (
+    tester,
+  ) async {
+    final config = controlFixture('hold');
+    for (final key in config['keys']) {
+      key['mode'] = 'hold';
+    }
+    final events = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: HardwarePanel(
+            keys: HardwareKey.parse(config),
+            collapsed: false,
+            enabled: true,
+            send: (key, action) {
+              events.add('${key.id}:$action');
+              return true;
+            },
+          ),
+        ),
+      ),
+    );
+    for (var i = 1; i <= 7; i++) {
+      final key = 'k$i';
+      final press = await tester.startGesture(
+        tester.getCenter(find.byKey(Key('hardware-$key'))),
+      );
+      await tester.pump(const Duration(milliseconds: 199));
+      expect(events, ['$key:hold_start']);
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(events.last, '$key:hold_ping');
+      await press.up();
+      expect(events.last, '$key:hold_stop');
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(events, hasLength(3));
+      events.clear();
+    }
+  });
+
   for (final cancel in [false, true]) {
     testWidgets(
       'direction owner ends (cancel=$cancel) without handing off to an existing touch',
@@ -167,12 +207,17 @@ void main() {
           home: ControlEditor(
             view: {'effective': config, 'can_edit': true},
             device: 'demo',
+            deviceName: '示例设备',
             current: () => true,
           ),
         ),
       ),
     );
     await tester.pumpAndSettle();
+    expect(find.text('自定义 · 示例设备'), findsOneWidget);
+    expect(find.text('方向键'), findsOneWidget);
+    expect(find.textContaining('dpad'), findsNothing);
+    expect(find.textContaining('K1 · K1'), findsNothing);
     await tester.ensureVisible(find.text('恢复设备默认'));
     await tester.tap(find.text('恢复设备默认'));
     await tester.pumpAndSettle();
@@ -246,6 +291,9 @@ void main() {
         await tester.pump();
       }
       expect(events, ['north', 'east', 'south', 'west', 'reset']);
+      final label = tester.widget<Text>(find.text('K4'));
+      expect(label.maxLines, 2);
+      expect(label.overflow, TextOverflow.ellipsis);
       expect(tester.getCenter(find.text('K4')).dx, lessThan(wheel.left));
       expect(tester.getCenter(find.text('K7')).dx, greaterThan(wheel.right));
       expect(tester.getCenter(find.text('K2')).dy, greaterThan(wheel.bottom));

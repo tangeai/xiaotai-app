@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -159,9 +160,17 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text(guest ? '退出分享' : '解绑设备'));
       await tester.pumpAndSettle();
+      if (!guest) {
+        final confirm = find.widgetWithText(FilledButton, '解绑');
+        final material = tester.widget<Material>(
+          find.descendant(of: confirm, matching: find.byType(Material)).first,
+        );
+        expect(material.textStyle!.color, const Color(0xffc8332b));
+      }
       expect(find.text('取消'), findsOneWidget);
       await tester.tap(find.text('取消'));
       await tester.pumpAndSettle();
+      verifyNever(() => devices.resetDevice(any()));
       expect(find.text('示例设备'), findsWidgets);
       final router = container.read(appRouterProvider);
       final session = container.read(sessionControllerProvider.notifier);
@@ -602,8 +611,41 @@ void main() {
     expect(find.text('重置密码'), findsOneWidget);
   });
 
+  testWidgets('both legal documents load and return to the signed-out form', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appConfigProvider.overrideWithValue(_config),
+          sessionStoreProvider.overrideWithValue(InMemorySessionStore()),
+          _captchaConfigOverride(),
+        ],
+        child: const ThingConnectApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (final link in ['《用户协议》', '《隐私政策》']) {
+      await tester.tap(find.text(link));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<Markdown>(find.byType(Markdown)).data.trim(),
+        isNotEmpty,
+      );
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(FilledButton, '登录'), findsOneWidget);
+    }
+  });
+
   testWidgets('routes an authenticated session to devices', (tester) async {
     final deviceRepository = _deviceRepositoryWith(<DeviceSummary>[]);
+    final store = InMemorySessionStore(
+      credentials: const SessionCredentials(
+        token: 'fixture',
+        userId: 'fixture',
+      ),
+    );
     final auth = MockAuthRepository();
     when(() => auth.currentAccount()).thenAnswer(
       (_) async => authAccount(phone: false, input: 'user@example.org'),
@@ -614,14 +656,7 @@ void main() {
           authRepositoryProvider.overrideWithValue(auth),
           appConfigProvider.overrideWithValue(_config),
           _captchaConfigOverride(),
-          sessionStoreProvider.overrideWithValue(
-            InMemorySessionStore(
-              credentials: const SessionCredentials(
-                token: 'jwt',
-                userId: 'user-1',
-              ),
-            ),
-          ),
+          sessionStoreProvider.overrideWithValue(store),
           deviceRepositoryProvider.overrideWithValue(deviceRepository),
         ],
         child: const ThingConnectApp(),
@@ -651,6 +686,24 @@ void main() {
     await tester.tap(find.text('设备'));
     await tester.pumpAndSettle();
     expect(find.text('我的设备'), findsOneWidget);
+    expect(await store.read(), isNotNull);
+    await tester.tap(find.text('我的'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('退出登录'));
+    await tester.pumpAndSettle();
+    final confirm = find.widgetWithText(FilledButton, '退出登录');
+    expect(
+      tester
+          .widget<Material>(
+            find.descendant(of: confirm, matching: find.byType(Material)).first,
+          )
+          .color,
+      const Color(0xff07c160),
+    );
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(await store.read(), isNull);
+    expect(find.widgetWithText(FilledButton, '登录'), findsOneWidget);
   });
 
   for (final input in [
@@ -693,6 +746,12 @@ void main() {
         find.widgetWithText(TextFormField, '密码'),
         'password',
       );
+      await tester.tap(find.widgetWithText(FilledButton, '登录'));
+      await tester.pumpAndSettle();
+      expect(find.text('请先阅读并同意用户协议和隐私政策'), findsOneWidget);
+      verifyZeroInteractions(repository);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('我已阅读并同意'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilledButton, '登录'));
@@ -825,22 +884,29 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('修改设备名称'));
         await tester.pumpAndSettle();
-        await tester.enterText(find.byType(TextField), '12345678901234');
+        await tester.enterText(find.byType(TextField), '🌿' * 14);
         await tester.tap(find.text('保存名称'));
         await tester.pumpAndSettle();
         expect(find.text('设备名称最多 13 个字符'), findsOneWidget);
-        await tester.enterText(find.byType(TextField), '1234567890123');
+        await tester.enterText(find.byType(TextField), '🌿' * 13);
         await tester.pump();
         expect(find.text('设备名称最多 13 个字符'), findsNothing);
+        expect(find.text('13 / 13'), findsOneWidget);
         await tester.tap(find.text('取消'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('继续编辑'));
         await tester.pumpAndSettle();
-        expect(find.text('1234567890123'), findsOneWidget);
+        expect(find.text('🌿' * 13), findsOneWidget);
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
         await tester.tap(find.text('放弃修改'));
         await tester.pumpAndSettle();
+        verifyNever(
+          () => repository.renameDevice(
+            deviceId: any(named: 'deviceId'),
+            deviceName: any(named: 'deviceName'),
+          ),
+        );
         expect(find.text('实时查看'), findsOneWidget);
         await tester.tap(find.byTooltip('更多设备操作'));
         await tester.pumpAndSettle();
@@ -863,8 +929,8 @@ void main() {
     final groupTalkRepository = _groupTalkRepositoryWith();
     final agentRepository = _agentRepositoryWith();
     when(
-      () => repository.getQuota(),
-    ).thenAnswer((_) async => const DeviceQuota(quota: 1));
+      repository.getQuota,
+    ).thenAnswer((_) async => const DeviceQuota(quota: 0));
     when(() => repository.bindWithCode('123456')).thenAnswer(
       (_) async => const DeviceBindingResult(
         deviceId: 'TIRZ00000002',
@@ -988,6 +1054,15 @@ void main() {
     await tester.tap(find.text('关闭'));
     await tester.pumpAndSettle();
 
+    await tester.tap(find.text('添加设备'));
+    await tester.pumpAndSettle();
+    expect(find.text('设备额度已用尽，请联系管理员申请扩容'), findsOneWidget);
+    expect(find.byType(BindDevicePage), findsNothing);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    when(
+      repository.getQuota,
+    ).thenAnswer((_) async => const DeviceQuota(quota: 1));
     await tester.tap(find.text('添加设备'));
     await tester.pumpAndSettle();
     expect(find.text('添加设备'), findsWidgets);

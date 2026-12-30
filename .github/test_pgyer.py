@@ -155,7 +155,21 @@ class Distribution(unittest.TestCase):
         script = textwrap.dedent(source.split("\n  package-android:", 1)[0])
         v = next(line.split()[1] for line in Path("pubspec.yaml").read_text().splitlines()
                  if line.startswith("version:"))
+        for status in (1, 128):
+            with self.subTest(ancestor_status=status), tempfile.NamedTemporaryFile() as f:
+                env = dict(GITHUB_OUTPUT=f.name, GITHUB_REF="refs/tags/v"+v,
+                           GITHUB_EVENT_NAME="workflow_dispatch", REQUEST="true", SIGN="true",
+                           ANCESTOR_STATUS=str(status))
+                stub = 'git() { echo "$*"; return "$ANCESTOR_STATUS"; }\n'
+                result = subprocess.run(["bash", "-ec", stub + script], env=env,
+                                        capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("merge-base --is-ancestor HEAD refs/remotes/origin/main",
+                              result.stdout.splitlines())
+                self.assertIn("标签提交未合入 main", result.stdout)
+                self.assertEqual(Path(f.name).read_text(), "")
         for event, ref, sign, request, expected in [
+            ("workflow_dispatch", "heads/dev", False, False, False),
             ("push", "tags/v"+v, True, False, False),
             ("push", "tags/v"+v.split("+")[0], True, False, False),
             ("push", "tags/v"+v, True, True, False),
