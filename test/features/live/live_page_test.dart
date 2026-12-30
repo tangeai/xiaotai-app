@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:thingconnect/app/app_theme.dart';
 import 'package:thingconnect/core/rtc/microphone_permission_gateway.dart';
 import 'package:thingconnect/core/rtc/rtc_runtime.dart';
 import 'package:thingconnect/core/rtc/rtc_session.dart';
@@ -18,6 +19,110 @@ import '../../helpers/fake_rtc_session.dart';
 import '../../helpers/mocks.dart';
 
 void main() {
+  for (final screen in [
+    const Size(320, 568),
+    const Size(390, 844),
+    const Size(844, 390),
+    const Size(568, 320),
+    const Size(1024, 768),
+  ]) {
+    testWidgets('diagnostics and long labels at $screen', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = screen;
+      addTearDown(tester.view.reset);
+      final repository = MockDeviceRepository();
+      when(() => repository.getRtcToken('fixture')).thenAnswer(
+        (_) async => RtcToken(
+          token: 'fixture',
+          appId: 'app',
+          endpoint: null,
+          inCall: false,
+          streamProfile: null,
+          controlView: const {'can_edit': true},
+          controls: {
+            'dpad': {
+              'visible': true,
+              'field': 'motion',
+              'mode': 'hold',
+              'values': {
+                'up': 'north',
+                'left': 'west',
+                'right': 'east',
+                'down': 'south',
+                'stop': 'stop',
+              },
+            },
+            'center': {
+              'visible': true,
+              'field': 'reset',
+              'mode': 'hold',
+              'label': '复位',
+              'value': 'reset',
+            },
+            'keys': [
+              for (var i = 1; i <= 7; i++)
+                {
+                  'slot': 'k$i',
+                  'visible': true,
+                  'label': 'WWWWWWWWWWWWW长文本',
+                  'field': 'key',
+                  'mode': 'hold',
+                  'value': 'run',
+                },
+            ],
+          },
+        ),
+      );
+      final session = FakeRtcSession();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            deviceRepositoryProvider.overrideWithValue(repository),
+            rtcRuntimeProvider.overrideWithValue(_FakeRuntime()),
+            microphonePermissionGatewayProvider.overrideWithValue(
+              _GrantedPermissionGateway(),
+            ),
+            rtcSessionFactoryProvider.overrideWithValue(
+              _SingleSessionFactory(session),
+            ),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.light,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: TextScaler.linear(1.6)),
+              child: child!,
+            ),
+            home: LivePage(
+              deviceId: 'fixture',
+              device: DeviceSummary.fromJson({
+                'device_id': 'fixture',
+                'device_name': 'WWWWWWWWWWWWW',
+                'status': 1,
+              }),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pumpAndSettle();
+      session.emit(
+        const RtcSessionState(
+          phase: RtcSessionPhase.connected,
+          videoRendering: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byTooltip('更多'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('连接诊断'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('foreground failure freezes the stage and backs off 1/2/4s', (
     tester,
   ) async {

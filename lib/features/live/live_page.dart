@@ -712,6 +712,8 @@ class _LivePageState extends ConsumerState<LivePage>
     var uploading = false;
     var exporting = false;
     return showModalBottomSheet<void>(
+      isScrollControlled: true,
+      useSafeArea: true,
       context: context,
       backgroundColor: AppColors.surface,
       showDragHandle: true,
