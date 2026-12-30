@@ -228,6 +228,8 @@ class LiveController extends StateNotifier<LiveState> {
   Object? _hold;
   bool get talkHeld => _hold != null;
   bool _inputRequested = false;
+  bool _stopQueued = false;
+  static const _inputHint = '对讲失败，请检查麦克风权限或输入设备后重试';
   Future<MicrophonePermissionResult>? _permission;
   Future<void> _inputOperations = Future<void>.value();
   var _foreground = true;
@@ -274,7 +276,7 @@ class LiveController extends StateNotifier<LiveState> {
     final generation = ++_generation;
     _handledFailureGeneration = -1;
     await _releaseCurrent();
-    if (!_accept(generation)) {
+    if (!_accept(generation) || state.locked) {
       return;
     }
 
@@ -320,6 +322,7 @@ class LiveController extends StateNotifier<LiveState> {
 
       final session = _sessionFactory.create();
       _session = session;
+      _stopQueued = false;
       _seenSessionDiagnostics = 0;
       _sessionSubscription = session.states.listen(
         (sessionState) => _handleSessionState(
@@ -440,24 +443,25 @@ class LiveController extends StateNotifier<LiveState> {
       await (_inputOperations = _inputOperations.then((_) async {
         if (!current()) return;
         _inputRequested = true;
+        _stopQueued = false;
         try {
           await session
               .startTalkback(stillHeld: current)
               .timeout(const Duration(seconds: 5));
         } on TimeoutException {
           if (identical(session, _session)) _lockInput();
-        } on Object catch (error) {
+        } on Object {
           if (current()) {
             // The host may already have partially started capture.
             unawaited(endTalkback());
-            _showControlError(_errorMessage(error));
+            _showControlError(_inputHint);
           }
         }
       }));
-    } on Object catch (error) {
+    } on Object {
       if (current()) {
         _hold = null;
-        _showControlError(_errorMessage(error));
+        _showControlError(_inputHint);
       }
     }
   }
@@ -468,6 +472,8 @@ class LiveController extends StateNotifier<LiveState> {
     final session = _session;
     if (session == null) return Future<void>.value();
     if (!_closed) _setState(state.copyWith(talking: false));
+    if (_stopQueued) return _inputOperations;
+    _stopQueued = true;
     return _inputOperations = _inputOperations.then((_) async {
       try {
         await _stopInput(session);
@@ -486,20 +492,19 @@ class LiveController extends StateNotifier<LiveState> {
     _hold = null;
     _inputRequested = false;
     if (!_closed && mounted && !state.locked) {
-      _setState(state.copyWith(locked: true, talking: false));
-      if (_session != null) {
-        _cancelTimers();
-        _setState(
-          state.copyWith(
-            phase: LivePhase.failed,
-            muted: true,
-            videoRendering: false,
-            audioPlaying: false,
-            errorMessage: '对讲已锁，请退出实时查看',
-          ),
-        );
-        unawaited(_releaseCurrent());
-      }
+      _cancelTimers();
+      _setState(
+        state.copyWith(
+          locked: true,
+          talking: false,
+          phase: LivePhase.failed,
+          muted: true,
+          videoRendering: false,
+          audioPlaying: false,
+          errorMessage: '对讲已锁，请退出实时查看',
+        ),
+      );
+      if (_session != null) unawaited(_releaseCurrent());
     }
   }
 
@@ -510,6 +515,21 @@ class LiveController extends StateNotifier<LiveState> {
   Future<RtcLogUploadResult> uploadLogs() => _runtime.uploadLogs();
 
   Future<RtcLogExportResult> exportAppLogs() => _runtime.exportAppLogs();
+
+  // A system permission sheet can make the app inactive. Cancel the
+  // intent immediately but keep playback until an actual background event.
+  void inactive() {
+    if (_permission != null && !_inputRequested) {
+      _foreground = false;
+      _stopControl();
+      _hold = null;
+      _setState(
+        state.copyWith(talking: false, noticeMessage: '授权结束后，请再次点击开启对讲'),
+      );
+      return;
+    }
+    unawaited(pause());
+  }
 
   Future<void> pause() {
     _stopControl();
@@ -580,6 +600,9 @@ class LiveController extends StateNotifier<LiveState> {
     ++_generation;
     _cancelTimers();
     await _releaseCurrent();
+    if (!_closed && mounted && state.talking) {
+      _setState(state.copyWith(talking: false));
+    }
   }
 
   void _handleSessionState({
@@ -602,8 +625,11 @@ class LiveController extends StateNotifier<LiveState> {
       );
       return;
     }
+    final failure = sessionState.talkbackFailure;
+    if (failure != null && (!_inputRequested || !failure.stillHeld())) return;
     if (talkHeld &&
-        (sessionState.phase != RtcSessionPhase.connected ||
+        (failure != null ||
+            sessionState.phase != RtcSessionPhase.connected ||
             (state.talking && !sessionState.talking))) {
       unawaited(endTalkback());
     }
@@ -631,7 +657,9 @@ class LiveController extends StateNotifier<LiveState> {
             ? null
             : state.errorMessage,
         errorCode: nextPhase == LivePhase.connected ? null : state.errorCode,
-        noticeMessage: sessionState.errorMessage,
+        noticeMessage: failure != null
+            ? _inputHint
+            : sessionState.errorMessage ?? state.noticeMessage,
       ),
     );
   }
@@ -753,7 +781,7 @@ class LiveController extends StateNotifier<LiveState> {
     }
     try {
       await _inputOperations.timeout(const Duration(seconds: 3));
-      await _stopInput(session);
+      if (!_stopQueued) await _stopInput(session);
     } on Object catch (error) {
       _lockInput();
       AppLogger.warning('RTC talkback cleanup failed', data: error);

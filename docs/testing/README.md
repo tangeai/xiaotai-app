@@ -5,7 +5,7 @@
 [鉴权](test-cases/AUTH.md) · [设备](test-cases/DEV.md) · [实时](test-cases/LIVE.md) · [对讲](test-cases/TALK.md) · [遥控](test-cases/CTRL.md) · [通讯](test-cases/CALL.md) · [AI](test-cases/AI.md) · [识别](test-cases/REC.md) · [我的](test-cases/ME.md) · [UI](test-cases/UI.md) · [发布](test-cases/REL.md)
 
 - **L0** 每个 PR 合入和发版前必跑 14 条，逐项记录。L0 是执行优先级，可与 L1 或 L2 重叠。
-- **L1** CI 回归覆盖单元、仓库契约、组件、布局、模拟 SDK、离线门禁和构建检查。基线 `11c54f29` 有 46 个 Dart 测试文件、362 项 Flutter 测试，当前 367 项，另有 Python 离线门禁 25 项、本地执行器自测 4 项、Node 7 项、CoreVideo 6 项。各框架独立计数，不能与 TC 数相加。
+- **L1** CI 回归覆盖单元、仓库契约、组件、布局、模拟 SDK、离线门禁和构建检查。基线 `11c54f29` 有 46 个 Dart 测试文件、362 项 Flutter 测试，当前 386 项，另有 Python 离线门禁 25 项、本地执行器自测 4 项、Node 7 项、CoreVideo 6 项。各框架独立计数，不能与 TC 数相加。
 - **L2** 另获授权后在隔离模拟器或真机检查系统会话、权限、原生播放、麦克风、网络和安全台架。按用例前置条件执行，缺环境标未验，记录原因与复测步骤。不得用内存存储、模拟 RTC 或 CoreVideo 脚本代替冷启和硬件证据。
 
 ## 本地一键回归
@@ -31,9 +31,10 @@ node --version
 
 ### 按需求复现
 
-例如在[追踪表](req-coverage.md)查 `REQ-TALK-02`，其 [TC-APP-TALK-003](test-cases/TALK.md#tc-app-talk-003) 仅覆盖第 06 项中启动方法抛错后的清理。[TC-APP-TALK-005](test-cases/TALK.md#tc-app-talk-005) 在提交成功后、运行前异步失败，已复现 Major，尚无正式回归，自动化绿灯不能放行。完成上面的环境准备和一次本地回归后，第一行单独复现，第二行覆盖整组实时、对讲、遥控、RTC 和通用确认框。两次结果有重叠。
+例如在[追踪表](req-coverage.md)查 `REQ-TALK-02`，其 [TC-APP-TALK-003](test-cases/TALK.md#tc-app-talk-003) 仅覆盖第 06 项中启动方法抛错后的清理。[TC-APP-TALK-005](test-cases/TALK.md#tc-app-talk-005) 在提交成功后、运行前异步失败，历史 Major 已有正式 L1 回归，待原测试独立复核。完成上面的环境准备和一次本地回归后，前两行分别检查异步与同步故障，第三行覆盖整组实时、对讲、遥控、RTC 和通用确认框。各次结果有重叠。
 
 ```bash
+flutter test --no-pub test/features/live test/core/rtc --plain-name TC-APP-TALK-005
 flutter test --no-pub test/features/live/live_page_test.dart --plain-name 'partial microphone start failure stops input until explicit retry'
 flutter test --no-pub test/features/live test/core/rtc test/core/ui/app_confirm_dialog_test.dart
 ```

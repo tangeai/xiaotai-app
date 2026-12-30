@@ -78,3 +78,40 @@ class FakeRtcSession implements RtcSession {
 
   Future<void> close() => _states.close();
 }
+
+class SubmittedInput extends FakeRtcSession {
+  late bool Function() owner;
+  Object? startFailure;
+  Future<void> Function()? stopAction;
+
+  @override
+  Future<void> startTalkback({required bool Function() stillHeld}) async {
+    owner = stillHeld;
+    calls.add('startTalkback');
+    if (startFailure != null) throw startFailure!;
+  }
+
+  @override
+  Future<void> stopTalkback() async {
+    calls.add('stopTalkback');
+    await stopAction?.call();
+    emit(currentState.copyWith(talking: false, errorMessage: null));
+  }
+
+  void fail({bool error = false, bool Function()? attempt}) {
+    emit(
+      currentState.copyWith(
+        talkbackFailure: TalkbackFailure(attempt ?? owner),
+        talking: false,
+        errorCode: error ? 6110 : null,
+        errorMessage: error ? 'Invalid input format' : null,
+        diagnostics: [
+          RtcDiagnosticEvent(
+            stage: error ? 'talkback_error' : 'talkback_failed',
+            elapsedMilliseconds: 1,
+          ),
+        ],
+      ),
+    );
+  }
+}
