@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:thingconnect/app/app_theme.dart';
 import 'package:thingconnect/core/ui/app_confirm_dialog.dart';
 
 class HardwareKey {
@@ -16,6 +18,7 @@ class HardwareKey {
     this.confirm,
   );
   final String id, label, field, value, mode, stop, confirm;
+  String get group => id.startsWith('dpad_') ? 'dpad' : id;
   static List<HardwareKey> parse(Map? config) {
     final result = <HardwareKey>[];
     void add(String id, Map data) {
@@ -85,6 +88,7 @@ class HardwarePanel extends StatefulWidget {
     this.edit,
     this.onCollapsedChanged,
     this.active = const {},
+    this.interruption,
     this.feedback,
     this.warning = false,
     super.key,
@@ -93,6 +97,7 @@ class HardwarePanel extends StatefulWidget {
   final VoidCallback? edit;
   final ValueChanged<bool>? onCollapsedChanged;
   final Map<String, bool> active;
+  final ValueNotifier<String?>? interruption;
   final String? feedback;
   final bool warning;
   final bool collapsed, enabled;
@@ -103,55 +108,79 @@ class HardwarePanel extends StatefulWidget {
 
 class _PanelState extends State<HardwarePanel> {
   late bool collapsed = widget.collapsed;
-  Timer? ping;
-  HardwareKey? held;
-  Object? pointer;
+  final holds = <String, ({Object source, HardwareKey key, Timer ping})>{};
   bool confirming = false;
   final focus = FocusNode();
-  final pressed = ValueNotifier<String?>(null);
+  final pressed = ValueNotifier<Set<String>>({});
+  void refresh() => pressed.value = {for (final h in holds.values) h.key.id};
+  void finish(String group, {bool sendStop = true}) {
+    final h = holds.remove(group);
+    if (h == null) return;
+    h.ping.cancel();
+    refresh();
+    if (sendStop) widget.send(h.key, 'hold_stop');
+  }
+
   void stop() {
-    final key = held;
-    held = null;
-    pointer = null;
-    ping?.cancel();
-    pressed.value = null;
-    if (key != null) widget.send(key, 'hold_stop');
+    for (final group in holds.keys.toList()) {
+      finish(group);
+    }
+  }
+
+  void start(HardwareKey key, Object source) {
+    finish(key.group, sendStop: false);
+    if (!widget.send(key, 'hold_start')) return;
+    final ping = Timer.periodic(const Duration(milliseconds: 200), (_) {
+      if (!widget.send(key, 'hold_ping')) finish(key.group);
+    });
+    holds[key.group] = (source: source, key: key, ping: ping);
+    refresh();
   }
 
   @override
   void didUpdateWidget(HardwarePanel oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!widget.enabled || oldWidget.keys != widget.keys) stop();
+    if (!widget.enabled ||
+        oldWidget.keys != widget.keys ||
+        widget.collapsed != oldWidget.collapsed) {
+      stop();
+      collapsed = widget.collapsed;
+    }
+    if (oldWidget.interruption != widget.interruption) {
+      oldWidget.interruption?.removeListener(interrupted);
+      widget.interruption?.addListener(interrupted);
+    }
+  }
+
+  void interrupted() {
+    final group = widget.interruption?.value;
+    if (group != null) finish(group, sendStop: false);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    widget.interruption?.addListener(interrupted);
   }
 
   @override
   void dispose() {
+    widget.interruption?.removeListener(interrupted);
     stop();
     focus.dispose();
     pressed.dispose();
     super.dispose();
   }
 
-  bool send(HardwareKey key, String action) {
-    if (widget.send(key, action)) return true;
-    stop();
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('控制发送失败，请检查连接')));
-    return false;
-  }
-
   Future<void> invoke(HardwareKey key, Object source) async {
-    if (!widget.enabled || collapsed || confirming || held != null) return;
+    if (!widget.enabled ||
+        collapsed ||
+        confirming ||
+        holds.containsKey(key.group)) {
+      return;
+    }
     if (key.mode == 'hold') {
-      if (!send(key, 'hold_start')) return;
-      held = key;
-      pressed.value = key.id;
-      pointer = source;
-      ping = Timer.periodic(
-        const Duration(milliseconds: 250),
-        (_) => send(key, 'hold_ping'),
-      );
+      start(key, source);
       return;
     }
     if (key.mode == 'confirm') {
@@ -170,11 +199,13 @@ class _PanelState extends State<HardwarePanel> {
         return;
       }
     }
-    send(key, 'click');
+    widget.send(key, 'click');
   }
 
   void release(Object source) {
-    if (pointer == source) stop();
+    for (final h in holds.values.toList()) {
+      if (h.source == source) finish(h.key.group);
+    }
   }
 
   KeyEventResult shortcut(FocusNode _, KeyEvent event) {
@@ -215,15 +246,15 @@ class _PanelState extends State<HardwarePanel> {
     final label = direction == null
         ? key.label
         : const ['上', '右', '下', '左'][direction];
-    final child = ValueListenableBuilder<String?>(
+    final child = ValueListenableBuilder<Set<String>>(
       valueListenable: pressed,
       builder: (context, down, _) {
-        final active = down == key.id || widget.active[key.id] == true;
+        final active = down.contains(key.id) || widget.active[key.id] == true;
         final color = !widget.enabled
             ? Colors.black26
             : active
             ? Colors.white
-            : const Color(0xff214935);
+            : AppColors.ink;
         return Semantics(
           button: true,
           label: label,
@@ -233,12 +264,12 @@ class _PanelState extends State<HardwarePanel> {
           onTap: hold || !widget.enabled ? null : () => invoke(key, 'tap'),
           child: Material(
             color: !widget.enabled
-                ? const Color(0xffeeeeee)
+                ? AppColors.controlSurface
                 : active
-                ? const Color(0xff078547)
+                ? AppColors.brandInk
                 : center
-                ? const Color(0xffd2ebdc)
-                : const Color(0xffedf4ef),
+                ? AppColors.primarySoft
+                : AppColors.controlSurface,
             shape: center
                 ? const CircleBorder(
                     side: BorderSide(color: Colors.white, width: 2),
@@ -275,7 +306,7 @@ class _PanelState extends State<HardwarePanel> {
                         ),
                         child: Text(
                           label,
-                          maxLines: 3,
+                          maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           textAlign: TextAlign.center,
                           style: TextStyle(
@@ -304,15 +335,25 @@ class _PanelState extends State<HardwarePanel> {
         onPointerUp: (e) => release(e.pointer),
         onPointerCancel: (e) => release(e.pointer),
         onPointerMove: (e) {
-          if (pointer != e.pointer) return;
+          if (direction != null || holds[key.group]?.source != e.pointer) {
+            return;
+          }
           final size = context.size!;
-          if (direction == null
-              ? !(Offset.zero & size).contains(e.localPosition)
-              : !_Sector(direction).getClip(size).contains(e.localPosition)) {
+          if (!(Offset.zero & size).contains(e.localPosition)) {
             release(e.pointer);
           }
         },
-        child: child,
+        child: hold && widget.enabled
+            ? RawGestureDetector(
+                gestures: {
+                  EagerGestureRecognizer:
+                      GestureRecognizerFactoryWithHandlers<
+                        EagerGestureRecognizer
+                      >(EagerGestureRecognizer.new, (_) {}),
+                },
+                child: child,
+              )
+            : child,
       ),
     );
   }
@@ -357,28 +398,51 @@ class _PanelState extends State<HardwarePanel> {
                 SizedBox.square(
                   key: const Key('direction-wheel'),
                   dimension: directions ? 182 : 84,
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      for (final (index, id) in names.indexed)
-                        if (keys[id] case final key?)
-                          Positioned.fill(
-                            child: ClipPath(
-                              clipper: _Sector(index),
-                              child: Align(
-                                alignment: Alignment.center,
-                                child: button(key, direction: index),
+                  child: Listener(
+                    onPointerMove: (event) {
+                      final current = holds['dpad'];
+                      if (current == null || current.source != event.pointer) {
+                        return;
+                      }
+                      final v = event.localPosition - const Offset(91, 91);
+                      if (v.distance < 42 || v.distance > 91) {
+                        finish('dpad');
+                        return;
+                      }
+                      final index =
+                          ((v.direction + math.pi / 2) / (math.pi / 2))
+                              .round() %
+                          4;
+                      final next = keys[names[index]];
+                      if (next == null || next.mode != 'hold') {
+                        finish('dpad');
+                        return;
+                      }
+                      if (next != current.key) start(next, event.pointer);
+                    },
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        for (final (index, id) in names.indexed)
+                          if (keys[id] case final key?)
+                            Positioned.fill(
+                              child: ClipPath(
+                                clipper: _Sector(index),
+                                child: Align(
+                                  alignment: Alignment.center,
+                                  child: button(key, direction: index),
+                                ),
                               ),
                             ),
+                        if (keys['center'] case final center?)
+                          ClipOval(
+                            child: SizedBox.square(
+                              dimension: 84,
+                              child: button(center),
+                            ),
                           ),
-                      if (keys['center'] case final center?)
-                        ClipOval(
-                          child: SizedBox.square(
-                            dimension: 84,
-                            child: button(center),
-                          ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
                 column(['k6', 'k7']),
@@ -410,14 +474,14 @@ class _PanelState extends State<HardwarePanel> {
               const SizedBox(width: 8),
               const Expanded(
                 child: Text(
-                  '硬件控制',
+                  '设备控制',
                   style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
                 ),
               ),
               if (widget.edit != null)
-                IconButton(
-                  tooltip: '控制设置',
-                  icon: const Icon(Icons.tune),
+                TextButton.icon(
+                  label: const Text('自定义'),
+                  icon: const Icon(Icons.settings, size: 16),
                   onPressed: widget.enabled
                       ? () {
                           stop();
@@ -436,15 +500,6 @@ class _PanelState extends State<HardwarePanel> {
                 ),
             ],
           ),
-          if (widget.feedback != null)
-            Text(
-              widget.feedback!,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: widget.warning ? Colors.red : Colors.green,
-              ),
-            ),
           if (!collapsed) layout(),
         ],
       ),

@@ -19,6 +19,8 @@ class LiveState {
   const LiveState({
     this.phase = LivePhase.idle,
     this.inCall = false,
+    this.locked = false,
+    this.blocked = false,
     this.streamProfile,
     this.audioPlaying = false,
     this.videoRendering = false,
@@ -33,7 +35,7 @@ class LiveState {
   });
 
   final LivePhase phase;
-  final bool inCall;
+  final bool inCall, locked, blocked;
   final StreamProfile? streamProfile;
   final bool audioPlaying;
   final bool videoRendering;
@@ -74,6 +76,8 @@ class LiveState {
   LiveState copyWith({
     LivePhase? phase,
     bool? inCall,
+    bool? locked,
+    bool? blocked,
     Object? streamProfile = _notProvided,
     bool? audioPlaying,
     bool? videoRendering,
@@ -89,6 +93,8 @@ class LiveState {
     return LiveState(
       phase: phase ?? this.phase,
       inCall: inCall ?? this.inCall,
+      locked: locked ?? this.locked,
+      blocked: blocked ?? this.blocked,
       streamProfile: identical(streamProfile, _notProvided)
           ? this.streamProfile
           : streamProfile as StreamProfile?,

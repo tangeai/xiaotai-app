@@ -51,7 +51,7 @@ class _DeviceListState extends ConsumerState<DeviceListPage> {
         toolbarHeight: 44,
         titleTextStyle: const TextStyle(
           fontSize: 14,
-          color: Color(0xff191919),
+          color: AppColors.ink,
           fontWeight: FontWeight.w500,
         ),
         centerTitle: true,
@@ -89,8 +89,8 @@ class _DeviceListState extends ConsumerState<DeviceListPage> {
                                 fontSize: 10,
                                 height: 1.4,
                                 color: _tab == item.$1
-                                    ? const Color(0xff07b75b)
-                                    : const Color(0xff939b96),
+                                    ? AppColors.primary
+                                    : AppColors.subtle,
                               ),
                             ),
                           ],
@@ -148,7 +148,7 @@ class _DeviceListState extends ConsumerState<DeviceListPage> {
                                 ? null
                                 : _scan,
                             style: IconButton.styleFrom(
-                              backgroundColor: const Color(0xfff2f2f2),
+                              backgroundColor: AppColors.controlSurface,
                               minimumSize: const Size.square(44),
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(6),
@@ -239,9 +239,8 @@ class _DeviceListState extends ConsumerState<DeviceListPage> {
                                                   : const Text(
                                                       '✓ 使用中',
                                                       style: TextStyle(
-                                                        color: Color(
-                                                          0xff078544,
-                                                        ),
+                                                        color:
+                                                            AppColors.brandInk,
                                                       ),
                                                     ),
                                             ),
@@ -420,7 +419,7 @@ class _Profile extends ConsumerWidget {
     trailing: const Icon(
       Icons.chevron_right,
       size: 18,
-      color: Color(0xff89938d),
+      color: AppColors.subtle,
     ),
     onTap: action,
   );
@@ -444,7 +443,7 @@ class _Profile extends ConsumerWidget {
               height: 44,
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: const Color(0xffe5f7ed),
+                color: AppColors.primarySoft,
                 borderRadius: BorderRadius.circular(14),
               ),
               child: SvgPicture.string(
@@ -452,7 +451,7 @@ class _Profile extends ConsumerWidget {
                 width: 30,
                 height: 30,
                 colorFilter: const ColorFilter.mode(
-                  Color(0xff079b50),
+                  AppColors.brandInk,
                   BlendMode.srcIn,
                 ),
               ),
@@ -463,7 +462,7 @@ class _Profile extends ConsumerWidget {
             ),
             subtitleTextStyle: const TextStyle(
               fontSize: 13,
-              color: Color(0xff758078),
+              color: AppColors.muted,
             ),
             subtitle: account.when(
               loading: () => const Text('正在加载…'),
@@ -522,7 +521,7 @@ class _Profile extends ConsumerWidget {
         const SizedBox(height: 12),
         TextButton(
           style: TextButton.styleFrom(
-            backgroundColor: const Color(0xfffff0f0),
+            backgroundColor: AppColors.dangerSoft,
             foregroundColor: AppColors.danger,
           ),
           onPressed: onSignOut,

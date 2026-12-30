@@ -1,9 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:thingconnect/app/app_theme.dart';
 import 'package:thingconnect/core/rtc/microphone_permission_gateway.dart';
 import 'package:thingconnect/core/rtc/rtc_runtime.dart';
 import 'package:thingconnect/core/rtc/rtc_session.dart';
@@ -18,9 +20,365 @@ import '../../helpers/fake_rtc_session.dart';
 import '../../helpers/mocks.dart';
 
 void main() {
-  testWidgets('keeps the video stage size stable from waiting to rendering', (
+  for (final width in [320, 390]) {
+    for (final busy in [true, false]) {
+      testWidgets('painted ${busy ? "busy toast" : "talk badges"} at $width', (
+        tester,
+      ) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = Size(
+          width.toDouble(),
+          width == 320 ? 568 : 844,
+        );
+        addTearDown(tester.view.reset);
+        final repository = MockDeviceRepository();
+        when(() => repository.getRtcToken('fixture')).thenAnswer(
+          (_) async => RtcToken(
+            token: 'fixture',
+            appId: 'app',
+            endpoint: null,
+            inCall: busy,
+            streamProfile: null,
+          ),
+        );
+        final session = FakeRtcSession();
+        final root = GlobalKey();
+        await tester.pumpWidget(
+          RepaintBoundary(
+            key: root,
+            child: ProviderScope(
+              overrides: [
+                deviceRepositoryProvider.overrideWithValue(repository),
+                rtcRuntimeProvider.overrideWithValue(_FakeRuntime()),
+                microphonePermissionGatewayProvider.overrideWithValue(
+                  _GrantedPermissionGateway(),
+                ),
+                rtcSessionFactoryProvider.overrideWithValue(
+                  _SingleSessionFactory(session),
+                ),
+              ],
+              child: MaterialApp(
+                theme: AppTheme.light,
+                builder: (context, child) => MediaQuery(
+                  data: MediaQuery.of(context).copyWith(
+                    textScaler: TextScaler.linear(width == 320 ? 1.6 : 1),
+                  ),
+                  child: child!,
+                ),
+                home: LivePage(
+                  deviceId: 'fixture',
+                  device: DeviceSummary.fromJson({
+                    'device_id': 'fixture',
+                    'device_name': 'WWWWWWWWWWWWW',
+                    'status': 1,
+                  }),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pumpAndSettle();
+        final stage = find.byKey(const Key('live-video-stage'));
+        final rect = tester.getRect(stage);
+        final control = find.byKey(const Key('live-talkback-control'));
+        final stop = find.text('对讲中 · 停止');
+        if (!busy) {
+          session.emit(
+            const RtcSessionState(
+              phase: RtcSessionPhase.connected,
+              videoRendering: true,
+            ),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(control);
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('确认'));
+          await tester.pumpAndSettle();
+        }
+        // Sample actual painted pixels. Chip and TextButton can have identical
+        // layout boxes but different transparent tap-target padding.
+        final boundary = tester.renderObject<RenderRepaintBoundary>(
+          find.byKey(root),
+        );
+        final bytes = await tester.runAsync(() async {
+          final image = await boundary.toImage();
+          try {
+            return await image.toByteData();
+          } finally {
+            image.dispose();
+          }
+        });
+        int rgb(int x, int y) => bytes!.getUint32((y * width + x) * 4) >>> 8;
+        if (busy) {
+          final message = find.text('设备正在其他通话中');
+          final label = tester.getRect(message);
+          expect(
+            rgb(label.left.floor() - 3, label.center.dy.floor()),
+            AppColors.surface.toARGB32() & 0xffffff,
+          );
+          expect(tester.widget<Text>(message).style!.color, AppColors.ink);
+          expect(tester.widget<Text>(message).maxLines, 2);
+          expect(label.bottom, lessThan(rect.bottom));
+          final before = tester.getRect(control);
+          await tester.pump(const Duration(seconds: 3));
+          expect(message, findsNothing);
+          expect(tester.getRect(stage), rect);
+          expect(tester.getRect(control), before);
+        } else {
+          final left = tester.getRect(find.text('实时'));
+          final right = tester.getRect(stop);
+          expect(left.right, lessThan(right.left));
+          final stageColor = AppColors.stage.toARGB32() & 0xffffff;
+          List<int> rows(Rect label) => [
+            for (int y = rect.top.ceil(); y < rect.top + 64; y++)
+              if (rgb(label.center.dx.floor(), y) != stageColor) y,
+          ];
+          final statusRows = rows(left), stopRows = rows(right);
+          expect(statusRows.length, 44);
+          expect(stopRows, statusRows);
+          expect(
+            tester.getSize(find.widgetWithText(TextButton, '对讲中 · 停止')).height,
+            greaterThanOrEqualTo(44),
+          );
+          await tester.tap(find.byTooltip('全屏'));
+          tester.view.physicalSize = Size(
+            width == 320 ? 568 : 844,
+            width.toDouble(),
+          );
+          await tester.pumpAndSettle();
+          expect(
+            tester.getRect(find.text('WWWWWWWWWWWWW')).right,
+            lessThan(tester.getRect(stop).left),
+          );
+          await tester.tap(stop);
+          await tester.pumpAndSettle();
+          expect(session.calls.last, 'stopTalkback');
+        }
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
+
+  for (final screen in [
+    const Size(320, 568),
+    const Size(390, 844),
+    const Size(844, 390),
+    const Size(568, 320),
+    const Size(1024, 768),
+  ]) {
+    testWidgets('diagnostics and long labels at $screen', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = screen;
+      addTearDown(tester.view.reset);
+      final repository = MockDeviceRepository();
+      when(() => repository.getRtcToken('fixture')).thenAnswer(
+        (_) async => RtcToken(
+          token: 'fixture',
+          appId: 'app',
+          endpoint: null,
+          inCall: false,
+          streamProfile: null,
+          controlView: const {'can_edit': true},
+          controls: {
+            'dpad': {
+              'visible': true,
+              'field': 'motion',
+              'mode': 'hold',
+              'values': {
+                'up': 'north',
+                'left': 'west',
+                'right': 'east',
+                'down': 'south',
+                'stop': 'stop',
+              },
+            },
+            'center': {
+              'visible': true,
+              'field': 'reset',
+              'mode': 'hold',
+              'label': '复位',
+              'value': 'reset',
+            },
+            'keys': [
+              for (var i = 1; i <= 7; i++)
+                {
+                  'slot': 'k$i',
+                  'visible': true,
+                  'label': 'WWWWWWWWWWWWW长文本',
+                  'field': 'key',
+                  'mode': 'hold',
+                  'value': 'run',
+                },
+            ],
+          },
+        ),
+      );
+      final session = FakeRtcSession();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            deviceRepositoryProvider.overrideWithValue(repository),
+            rtcRuntimeProvider.overrideWithValue(_FakeRuntime()),
+            microphonePermissionGatewayProvider.overrideWithValue(
+              _GrantedPermissionGateway(),
+            ),
+            rtcSessionFactoryProvider.overrideWithValue(
+              _SingleSessionFactory(session),
+            ),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.light,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: TextScaler.linear(1.6)),
+              child: child!,
+            ),
+            home: LivePage(
+              deviceId: 'fixture',
+              device: DeviceSummary.fromJson({
+                'device_id': 'fixture',
+                'device_name': 'WWWWWWWWWWWWW',
+                'status': 1,
+              }),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pumpAndSettle();
+      session.emit(
+        const RtcSessionState(
+          phase: RtcSessionPhase.connected,
+          videoRendering: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byTooltip('更多'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('连接诊断'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('foreground failure freezes the stage and backs off 1/2/4s', (
     tester,
   ) async {
+    final repository = MockDeviceRepository();
+    var attempts = 0;
+    when(() => repository.getRtcToken('fixture')).thenAnswer((_) async {
+      if (++attempts > 1) throw TimeoutException('offline');
+      return const RtcToken(
+        token: 'fixture',
+        appId: 'app',
+        endpoint: null,
+        inCall: false,
+        streamProfile: null,
+      );
+    });
+    final session = FakeRtcSession();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          deviceRepositoryProvider.overrideWithValue(repository),
+          rtcRuntimeProvider.overrideWithValue(_FakeRuntime()),
+          rtcSessionFactoryProvider.overrideWithValue(
+            _SingleSessionFactory(session),
+          ),
+        ],
+        child: const MaterialApp(home: LivePage(deviceId: 'fixture')),
+      ),
+    );
+    await tester.pump();
+    await tester.pumpAndSettle();
+    session.emit(
+      const RtcSessionState(
+        phase: RtcSessionPhase.connected,
+        videoRendering: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+    session.emit(const RtcSessionState(phase: RtcSessionPhase.failed));
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(RawImage), findsOneWidget);
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pump();
+    expect(find.text('重新连接'), findsOneWidget);
+    for (final delay in [1, 2, 4]) {
+      final before = attempts;
+      await tester.pump(Duration(milliseconds: delay * 1000 - 1));
+      expect(attempts, before);
+      await tester.pump(const Duration(milliseconds: 1));
+      await tester.pump();
+      expect(attempts, before + 1);
+    }
+    expect(find.byType(RawImage), findsNothing);
+    expect(find.text('已断开'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 10));
+    expect(attempts, 4);
+  });
+  testWidgets(
+    'L2 cancellation clears, L3 release failure persists above video',
+    (tester) async {
+      final repository = MockDeviceRepository();
+      when(() => repository.getRtcToken('fixture')).thenAnswer(
+        (_) async => const RtcToken(
+          token: 'fixture',
+          appId: 'app',
+          endpoint: null,
+          inCall: false,
+          streamProfile: null,
+        ),
+      );
+      final session = _StopError();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            deviceRepositoryProvider.overrideWithValue(repository),
+            rtcRuntimeProvider.overrideWithValue(_FakeRuntime()),
+            microphonePermissionGatewayProvider.overrideWithValue(
+              _GrantedPermissionGateway(),
+            ),
+            rtcSessionFactoryProvider.overrideWithValue(
+              _SingleSessionFactory(session),
+            ),
+          ],
+          child: const MaterialApp(home: LivePage(deviceId: 'fixture')),
+        ),
+      );
+      await tester.pump();
+      await tester.pumpAndSettle();
+      final button = find.byKey(const Key('live-talkback-control'));
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(find.text('已取消开启对讲'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+      expect(find.text('已取消开启对讲'), findsNothing);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('确认'));
+      await tester.pumpAndSettle();
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(find.text('对讲已锁'), findsOneWidget);
+      expect(
+        tester.getBottomLeft(find.text('退出')).dy,
+        lessThan(
+          tester.getTopLeft(find.byKey(const Key('live-video-stage'))).dy,
+        ),
+      );
+      await tester.pump(const Duration(seconds: 5));
+      expect(find.text('退出'), findsOneWidget);
+    },
+  );
+
+  testWidgets('adapts the waiting stage to the rotated stream', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -61,10 +419,10 @@ void main() {
     await tester.pump();
 
     const stageFinder = Key('live-video-stage');
-    expect(find.text('WAITING'), findsOneWidget);
+    expect(find.text('等待'), findsOneWidget);
     expect(find.text('正在获取连接凭证'), findsWidgets);
     final waitingSize = tester.getSize(find.byKey(stageFinder));
-    expect(waitingSize.aspectRatio, closeTo(3 / 4, 0.0001));
+    expect(waitingSize.aspectRatio, closeTo(16 / 9, 0.0001));
 
     token.complete(
       const RtcToken(
@@ -90,11 +448,14 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('LIVE'), findsOneWidget);
-    expect(tester.getSize(find.byKey(stageFinder)), waitingSize);
+    expect(find.text('实时'), findsOneWidget);
+    expect(
+      tester.getSize(find.byKey(stageFinder)).aspectRatio,
+      closeTo(3 / 4, .001),
+    );
   });
 
-  testWidgets('renders live media state and drives mute and hold-to-talk', (
+  testWidgets('renders live media state and drives mute and continuous talk', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(390, 844);
@@ -166,8 +527,10 @@ void main() {
     expect(find.text('客厅学习机'), findsOneWidget);
     expect(find.text('TIRZ00000001'), findsNothing);
     expect(find.text('已连接，等待媒体'), findsWidgets);
-    final videoSurface = tester.widget<AspectRatio>(find.byType(AspectRatio));
-    expect(videoSurface.aspectRatio, closeTo(3 / 4, 0.0001));
+    expect(
+      tester.getSize(find.byKey(const Key('live-video-stage'))).height,
+      greaterThan(390),
+    );
     expect(find.text('设备未声明摄像头能力'), findsNothing);
 
     session.emit(
@@ -178,8 +541,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('画面与声音已就绪'), findsOneWidget);
-    expect(find.text('LIVE'), findsOneWidget);
+    expect(find.text('已连接'), findsOneWidget);
+    expect(find.text('实时'), findsOneWidget);
 
     for (final width in [320.0, 375.0, 430.0]) {
       tester.view.devicePixelRatio = 1;
@@ -197,57 +560,38 @@ void main() {
     tester.view.resetPhysicalSize();
     tester.view.resetDevicePixelRatio();
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('静音'));
+    await tester.tap(find.text('关闭声音'));
     await tester.pump();
     expect(session.calls, contains('setMuted:true'));
 
     final grant = Completer<MicrophonePermissionResult>();
     permission.pending = grant.future;
     final button = find.byKey(const Key('live-talkback-control'));
-    final pending = await tester.startGesture(tester.getCenter(button));
-    await tester.pump();
-    expect(find.text('准备中'), findsOneWidget);
-    expect(find.text('说话中'), findsNothing);
-    await pending.cancel();
-    await tester.pump();
-    expect(find.text('按住说话'), findsOneWidget);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确认'));
+    await tester.pumpAndSettle();
+    expect(find.text('关闭对讲'), findsOneWidget);
+    await tester.tap(button);
     grant.complete(MicrophonePermissionResult.granted);
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(session.calls, isNot(contains('startTalkback')));
-    session.calls.clear();
-
-    final gesture = await tester.startGesture(tester.getCenter(button));
-    await tester.pump();
-    expect(session.calls, contains('startTalkback'));
-    await gesture.up();
-    await tester.pump();
-    expect(session.calls, contains('stopTalkback'));
-
-    final cancel = await tester.startGesture(tester.getCenter(button));
-    await tester.pump();
-    await cancel.cancel();
-    await tester.pump();
-    expect(session.calls.where((call) => call == 'stopTalkback'), hasLength(2));
-    final slide = await tester.startGesture(tester.getCenter(button));
-    await tester.pump();
-    expect(find.text('说话中'), findsOneWidget);
-    await slide.moveBy(const Offset(-49, 0));
-    await tester.pump();
-    expect(session.calls.where((call) => call == 'stopTalkback'), hasLength(2));
-    expect(find.text('说话中'), findsOneWidget);
-    await slide.moveBy(const Offset(-111, 0));
-    await tester.pump();
-    expect(session.calls.where((call) => call == 'stopTalkback'), hasLength(3));
-    expect(find.text('按住说话'), findsOneWidget);
-    await slide.moveBy(const Offset(160, 0));
-    await tester.pump();
-    expect(
-      session.calls.where((call) => call == 'startTalkback'),
-      hasLength(3),
-    );
-    await slide.up();
-    await tester.pump();
-    expect(session.calls.where((call) => call == 'stopTalkback'), hasLength(3));
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(find.text('对讲中 · 停止'), findsOneWidget);
+    await tester.tap(find.text('对讲中 · 停止'));
+    await tester.pumpAndSettle();
+    expect(session.calls.last, 'stopTalkback');
+    await tester.tap(find.byTooltip('全屏'));
+    await tester.pumpAndSettle();
+    expect(find.text('退出全屏'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.text('退出全屏'), findsNothing);
+    await tester.tap(find.byKey(const Key('live-video-stage')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('退出全屏'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('更多'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('连接诊断'));
@@ -329,8 +673,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('按住说话'), findsOneWidget);
-    expect(find.byTooltip('静音'), findsOneWidget);
+    expect(find.text('开启对讲'), findsOneWidget);
+    expect(find.text('关闭声音'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
@@ -372,5 +716,12 @@ class _GrantedPermissionGateway implements MicrophonePermissionGateway {
   @override
   Future<MicrophonePermissionResult> request() async {
     return pending ?? MicrophonePermissionResult.granted;
+  }
+}
+
+class _StopError extends FakeRtcSession {
+  @override
+  Future<void> stopTalkback() async {
+    throw StateError('busy');
   }
 }

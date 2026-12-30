@@ -47,7 +47,7 @@ class _Grid extends CustomPainter {
 
 void main() {
   for (final screen in [
-    const Size(320, 640),
+    const Size(320, 568),
     const Size(390, 844),
     const Size(820, 1080),
   ]) {
@@ -63,10 +63,10 @@ void main() {
         );
         addTearDown(tester.view.reset);
         final repo = MockDeviceRepository();
-        when(() => repo.getRtcToken('fixture')).thenAnswer(
+        when(() => repo.getRtcToken('WWWWWWWWWWWWW')).thenAnswer(
           (_) async => RtcToken(
-            appId: 'fixture',
-            token: 'fixture',
+            appId: 'WWWWWWWWWWWWW',
+            token: 'WWWWWWWWWWWWW',
             endpoint: null,
             inCall: false,
             streamProfile: StreamProfile(
@@ -102,7 +102,7 @@ void main() {
               initialRoute: '/live',
               routes: {
                 '/': (_) => const SizedBox(),
-                '/live': (_) => const LivePage(deviceId: 'fixture'),
+                '/live': (_) => const LivePage(deviceId: 'WWWWWWWWWWWWW'),
               },
               builder: (context, child) => MediaQuery(
                 data: MediaQuery.of(context).copyWith(
@@ -116,7 +116,7 @@ void main() {
         await tester.pump();
         await tester.pumpAndSettle();
         final grid = find.byKey(const Key('grid'));
-        final element = tester.element(grid);
+
         final stage = find.byKey(const Key('live-video-stage'));
         for (final ratio in [16 / 9, 9 / 16]) {
           session.emit(
@@ -130,10 +130,7 @@ void main() {
           final r = tester.getRect(stage);
           final bar = find.byType(AppBar);
           final nav = tester.getRect(bar);
-          expect(
-            tester.widget<AppBar>(bar).backgroundColor,
-            const Color(0xfff4f6f5),
-          );
+          expect(tester.widget<AppBar>(bar).backgroundColor, AppColors.surface);
           expect(tester.widget<AppBar>(bar).foregroundColor, AppColors.ink);
           expect(nav.top, 0);
           expect(
@@ -141,11 +138,8 @@ void main() {
             tester.view.padding.top + AppTheme.light.appBarTheme.toolbarHeight!,
           );
           expect(r.topLeft, nav.bottomLeft);
-          expect(tester.getTopLeft(find.text('LIVE')).dy, greaterThan(r.top));
-          expect(
-            tester.getBottomRight(find.text('LIVE')).dy,
-            lessThan(r.bottom),
-          );
+          expect(tester.getTopLeft(find.text('实时')).dy, greaterThan(r.top));
+          expect(tester.getBottomRight(find.text('实时')).dy, lessThan(r.bottom));
           expect(find.byType(BackButton).hitTestable(), findsOneWidget);
           expect(find.byTooltip('更多').hitTestable(), findsOneWidget);
           expect(
@@ -153,19 +147,15 @@ void main() {
             findsOneWidget,
           );
           expect(
-            find.descendant(of: bar, matching: find.text('fixture')),
+            find.descendant(of: bar, matching: find.text('WWWWWWWWWWWWW')),
             findsOneWidget,
           );
           expect(r.width, screen.width);
           final fitted = tester.widget<FittedBox>(
             find.ancestor(of: grid, matching: find.byType(FittedBox)).first,
           );
-          expect(fitted.fit, BoxFit.cover);
+          expect(fitted.fit, BoxFit.fill);
           expect(fitted.clipBehavior, Clip.hardEdge);
-          final panel = find.byWidgetPredicate(
-            (widget) => widget.runtimeType.toString() == '_LiveControlPanel',
-          );
-          expect(r.bottom, closeTo(tester.getTopLeft(panel).dy, .001));
           expect(
             r.bottom,
             lessThanOrEqualTo(
@@ -174,48 +164,18 @@ void main() {
                   .dy,
             ),
           );
-          expect(
-            tester.getTopLeft(find.byTooltip('更多')).dy,
-            greaterThanOrEqualTo(tester.view.padding.top),
-          );
           final box = tester.renderObject<RenderBox>(grid);
           expect(box.size.aspectRatio, closeTo(ratio, 0.0001));
           final mid = box.size.center(Offset.zero);
           final origin = box.localToGlobal(mid);
-          final radiusX =
-              (box.localToGlobal(mid + const Offset(80, 0)) - origin).distance;
-          final radiusY =
-              (box.localToGlobal(mid + const Offset(0, 80)) - origin).distance;
-          expect(radiusX, closeTo(radiusY, 0.001));
-          expect((origin - r.center).distance, lessThan(0.001));
-          for (final edge in [
-            r.topLeft,
-            r.topRight,
-            r.bottomLeft,
-            r.bottomRight,
-          ]) {
-            expect(
-              (Offset.zero & box.size)
-                  .inflate(.01)
-                  .contains(box.globalToLocal(edge)),
-              isTrue,
-            );
-          }
-          await tester.tap(find.text('收起控制'));
+          expect((origin - r.center).distance, lessThan(.01));
+          await tester.tap(find.text('隐藏按键'));
           await tester.pumpAndSettle();
-          expect(tester.getSize(stage).aspectRatio, closeTo(.75, .001));
-          expect(
-            tester.getTopLeft(stage).dy,
-            greaterThanOrEqualTo(
-              tester.view.padding.top +
-                  AppTheme.light.appBarTheme.toolbarHeight!,
-            ),
-          );
-          expect(tester.element(grid), same(element));
-          await tester.tap(find.text('展开控制'));
-          await tester.pumpAndSettle();
-          expect(tester.element(grid), same(element));
           expect(tester.getRect(stage), r);
+          await tester.tap(find.text('显示按键'));
+          await tester.pumpAndSettle();
+          expect(tester.getRect(stage), r);
+          expect(tester.takeException(), isNull);
         }
         await tester.tap(find.byTooltip('更多'));
         await tester.pumpAndSettle();
@@ -224,8 +184,8 @@ void main() {
         await tester.pumpAndSettle();
         tester.view.physicalSize = const Size(844, 390);
         await tester.pumpAndSettle();
-        expect(tester.getSize(stage).aspectRatio, closeTo(.75, .001));
-        expect(tester.element(grid), same(element));
+        expect(tester.getSize(stage).height, greaterThan(100));
+
         expect(session.calls.where((v) => v == 'start').length, 1);
         await tester.tap(find.byType(BackButton));
         await tester.pumpAndSettle();

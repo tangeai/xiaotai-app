@@ -226,6 +226,10 @@ class TiRtcSession implements RtcSession, HardwareChannel {
     _ensureConnected('talkback_start');
     _record('talkback_start_requested');
     _checkCode(await _audioInput.start(), stage: 'talkback_start');
+    if (!stillHeld()) {
+      await stopTalkback();
+      return;
+    }
     _record('talkback_start_submitted');
   }
 
@@ -241,6 +245,10 @@ class TiRtcSession implements RtcSession, HardwareChannel {
     _record('talkback_stop_requested');
     final code = await _audioInput.stop();
     _checkCode(code, stage: 'talkback_stop');
+    if (_audioInput.state != TiRtcInputState.stopped &&
+        _audioInput.state != TiRtcInputState.idle) {
+      throw StateError('麦克风未停止');
+    }
     _emit(_state.copyWith(talking: false), stage: 'talkback_stopped');
   }
 
@@ -562,6 +570,7 @@ class TiRtcSession implements RtcSession, HardwareChannel {
     _connected = true;
     _record('connected');
     try {
+      _checkCode(_audioOutput.setVolume(0), stage: 'mute');
       _record('audio_subscribe_requested');
       _checkCode(
         _connection.subscribeAudio(streamId: MediaContract.remoteAudioStreamId),
@@ -578,6 +587,7 @@ class TiRtcSession implements RtcSession, HardwareChannel {
       _emit(
         _state.copyWith(
           phase: RtcSessionPhase.connected,
+          muted: true,
           errorCode: null,
           errorMessage: null,
         ),

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:thingconnect/app/app_theme.dart';
 import 'package:thingconnect/features/devices/device_services.dart';
 
 typedef PictureAction =
@@ -181,11 +182,11 @@ class _PictureTileState extends State<_PictureTile> {
         AspectRatio(
           aspectRatio: 1,
           child: Material(
-            color: const Color(0xfff3f6f4),
+            color: AppColors.controlSurface,
             clipBehavior: Clip.antiAlias,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(6),
-              side: const BorderSide(color: Color(0xffe3ebe6)),
+              side: const BorderSide(color: AppColors.line),
             ),
             child: Semantics(
               label: !available
@@ -223,7 +224,7 @@ class _PictureTileState extends State<_PictureTile> {
                                     : '仅可下载',
                                 style: const TextStyle(
                                   fontSize: 12,
-                                  color: Color(0xff627069),
+                                  color: AppColors.muted,
                                 ),
                                 textAlign: TextAlign.center,
                               ),
@@ -270,7 +271,7 @@ class _PictureTileState extends State<_PictureTile> {
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       fontSize: 11,
-                      color: Color(0xff627069),
+                      color: AppColors.muted,
                     ),
                   ),
                 ),
@@ -283,17 +284,17 @@ class _PictureTileState extends State<_PictureTile> {
                     style: TextButton.styleFrom(
                       minimumSize: const Size(38, 24),
                       tapTargetSize: MaterialTapTargetSize.padded,
-                      backgroundColor: const Color(0xffeef5f1),
+                      backgroundColor: AppColors.primarySoft,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(6),
-                        side: const BorderSide(color: Color(0xffcde5d7)),
+                        side: const BorderSide(color: AppColors.brandBorder),
                       ),
                       padding: EdgeInsets.zero,
                     ),
                     onPressed: widget.busy ? null : () => widget.transfer(data),
                     child: const Text(
                       '原图',
-                      style: TextStyle(fontSize: 11, color: Color(0xff08773e)),
+                      style: TextStyle(fontSize: 11, color: AppColors.brandInk),
                     ),
                   ),
                 ),

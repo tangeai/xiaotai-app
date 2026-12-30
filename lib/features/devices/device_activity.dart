@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:thingconnect/app/app_theme.dart';
 import 'package:thingconnect/core/network/api_failure.dart';
 import 'package:thingconnect/core/ui/app_confirm_dialog.dart';
 import 'package:thingconnect/features/devices/device_controllers.dart';
@@ -12,6 +13,22 @@ import 'package:thingconnect/features/devices/reminders.dart';
 
 Future<T?> openDevicePage<T>(BuildContext context, Widget page) =>
     Navigator.of(context).push<T>(MaterialPageRoute<T>(builder: (_) => page));
+
+class _AiNotice extends StatelessWidget {
+  const _AiNotice(this.message);
+  final String message;
+  @override
+  Widget build(BuildContext context) => Container(
+    margin: const EdgeInsets.symmetric(vertical: 10),
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(
+      color: AppColors.infoSoft,
+      border: Border.all(color: AppColors.infoBorder),
+      borderRadius: BorderRadius.circular(AppRadii.control),
+    ),
+    child: Text(message, style: const TextStyle(color: AppColors.info)),
+  );
+}
 
 class ActivityPage extends ConsumerStatefulWidget {
   const ActivityPage.records({this.device, super.key}) : history = false;
@@ -209,7 +226,7 @@ class _ActivityState extends ConsumerState<ActivityPage> {
     key: const ValueKey('conversation-detail'),
     padding: const EdgeInsets.all(14),
     children: [
-      const Text('本页 AI 助手回复内容由人工智能（AI）生成，仅供参考'),
+      const _AiNotice('本页 AI 助手回复内容由人工智能（AI）生成，仅供参考'),
       Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
@@ -286,7 +303,7 @@ class _ActivityState extends ConsumerState<ActivityPage> {
                   title: const Text('识别详情'),
                   trailing: const CloseButton(),
                 ),
-                const Text('内容由 AI 生成，请注意核实。'),
+                const _AiNotice('内容由 AI 生成，请注意核实。'),
                 if (task['question'] case final String question)
                   SelectableText('提问 · $question'),
                 RecognitionMedia(
@@ -398,7 +415,8 @@ class _ActivityState extends ConsumerState<ActivityPage> {
             key: const ValueKey('activity-list'),
             padding: const EdgeInsets.all(14),
             children: [
-              if (widget.history) const Text('本页 AI 助手回复内容由人工智能（AI）生成，仅供参考'),
+              if (widget.history)
+                const _AiNotice('本页 AI 助手回复内容由人工智能（AI）生成，仅供参考'),
               if (!widget.history) ...[
                 Wrap(
                   spacing: 6,
@@ -574,18 +592,7 @@ class _ActivityState extends ConsumerState<ActivityPage> {
                       ),
                     ),
                   ),
-                Container(
-                  margin: const EdgeInsets.symmetric(vertical: 10),
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: const Color(0xffedf5ff),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: const Text(
-                    '以下识别摘要与分析结果由人工智能（AI）生成，仅供参考',
-                    style: TextStyle(color: Color(0xff305e91)),
-                  ),
-                ),
+                const _AiNotice('以下识别摘要与分析结果由人工智能（AI）生成，仅供参考'),
               ],
               if (error != null)
                 ListTile(

@@ -233,16 +233,17 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('画面与声音已就绪'), findsOneWidget);
+    expect(find.text('实时'), findsOneWidget);
 
     final talkbackControl = find.byKey(const Key('live-talkback-control'));
     await tester.ensureVisible(talkbackControl);
-    final listener = tester.widget<Listener>(talkbackControl);
-    listener.onPointerDown!(const PointerDownEvent());
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(talkbackControl);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确认'));
+    await tester.pumpAndSettle();
     expect(permissionGateway.requestCalls, 1);
     expect(rtcSession.calls, contains('startTalkback'));
-    listener.onPointerUp!(const PointerUpEvent());
+    await tester.tap(find.text('对讲中 · 停止'));
     await tester.pumpAndSettle();
     expect(rtcSession.calls, contains('stopTalkback'));
 

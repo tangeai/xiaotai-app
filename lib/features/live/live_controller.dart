@@ -22,7 +22,7 @@ class LiveController extends StateNotifier<LiveState> {
     required RtcSessionFactory sessionFactory,
     required MicrophonePermissionGateway microphonePermissionGateway,
     this.connectionTimeout = const Duration(seconds: 18),
-    this.retryDelay = const Duration(milliseconds: 800),
+    this.retryDelay = const Duration(seconds: 1),
   }) : _deviceRepository = deviceRepository,
        _runtime = runtime,
        _sessionFactory = sessionFactory,
@@ -43,17 +43,161 @@ class LiveController extends StateNotifier<LiveState> {
   List<HardwareKey> hardware = const [];
   bool collapsed = true;
   Map<String, Object?>? controlView;
-  final _latest = <String, String>{};
+  final _pending = <String, ({HardwareKey key, String action, int press})>{};
+  final _holds = <String, ({HardwareKey key, int press})>{};
   final activeControls = <String, bool>{};
+  final interruption = ValueNotifier<String?>(null);
   String? feedback;
   bool warning = false;
   Timer? _feedbackTimer;
+  int _seq = 0;
+  int get generation => _generation;
+
   void _clearControls() {
     _feedbackTimer?.cancel();
     feedback = null;
-    _latest.clear();
+    _pending.clear();
+    _holds.clear();
     activeControls.clear();
     controlView = null;
+  }
+
+  void toast(String message, {bool error = false}) {
+    if (_closed || _leaving) return;
+    feedback = message;
+    warning = error;
+    _feedbackTimer?.cancel();
+    _feedbackTimer = Timer(const Duration(milliseconds: 2500), () {
+      feedback = null;
+      _setState(state.copyWith());
+    });
+    _setState(state.copyWith());
+  }
+
+  void _receipt(int epoch, List<int> bytes) {
+    if (!_accept(epoch) || !state.isConnected || bytes.length > 4096) return;
+    try {
+      final data = jsonDecode(utf8.decode(bytes));
+      if (data is! Map) return;
+      final req = data['req_id'];
+      final item = _pending[req];
+      if (item == null || item.key.id != data['control']) return;
+      _pending.remove(req);
+      final key = item.key;
+      final msg = data['message'];
+      final inactive =
+          data['code'].toString() == '4001' ||
+          msg.toString().toLowerCase().contains('hold not active');
+      final failed = data['ok'] == false || inactive;
+      if (item.action == 'click') {
+        if (data['active'] case final bool active) {
+          activeControls[key.id] = active;
+        }
+        toast(
+          inactive
+              ? '操作已自动停止，请松手后重按'
+              : msg is String && msg.isNotEmpty
+              ? String.fromCharCodes(msg.runes.take(160))
+              : failed
+              ? '操作失败'
+              : '操作成功',
+          error: failed,
+        );
+        return;
+      }
+      if (item.action == 'hold_stop') {
+        if (failed && !inactive) toast('停止指令未确认', error: true);
+        return;
+      }
+      if (_holds[key.group]?.press != item.press) return;
+      if (failed) _interrupt(key);
+    } on FormatException {
+      return;
+    }
+  }
+
+  void _interrupt(HardwareKey key) {
+    _holds.remove(key.group);
+    _pending.removeWhere((_, r) => r.key.group == key.group);
+    interruption.value = null;
+    interruption.value = key.group;
+    activeControls.remove(key.id);
+    toast('操作已自动停止，请松手后重按', error: true);
+  }
+
+  void _stopControl() {
+    for (final hold in _holds.values.toList()) {
+      sendControl(hold.key, 'hold_stop');
+    }
+  }
+
+  bool sendControl(HardwareKey key, String action) {
+    final channel = _session;
+    if (channel is! HardwareChannel ||
+        !hardware.contains(key) ||
+        !state.isConnected ||
+        _closed ||
+        _leaving ||
+        !_foreground) {
+      return false;
+    }
+    if (action != 'hold_stop' &&
+        (state.inCall || state.talking || talkHeld || state.locked)) {
+      return false;
+    }
+    final group = key.group;
+    final hold = _holds[group];
+    if ((action == 'hold_ping' || action == 'hold_stop') && hold?.key != key) {
+      return false;
+    }
+    if (action == 'hold_start' && hold?.key == key) return false;
+    // Preserve the start and every outstanding ping for this press, but bound
+    // the window when a peer stops acknowledging commands.
+    if (action == 'hold_ping' &&
+        _pending.values
+                .where((r) => r.key.group == group && r.action == 'hold_ping')
+                .length >=
+            5) {
+      sendControl(key, 'hold_stop');
+      _interrupt(key);
+      return false;
+    }
+    final seq = ++_seq;
+    final ts = DateTime.now().millisecondsSinceEpoch;
+    final req = 'ctl-$seq-$ts';
+    if (action != 'hold_ping') {
+      _pending.removeWhere((_, r) => r.key.group == group);
+    }
+    final press = action == 'hold_start' ? seq : hold?.press ?? seq;
+    _pending[req] = (key: key, action: action, press: press);
+    if (action == 'hold_start') _holds[group] = (key: key, press: press);
+    if (action == 'hold_stop') _holds.remove(group);
+    bool sent;
+    try {
+      sent = (channel as HardwareChannel).sendHardware({
+        'req_id': req,
+        'control': key.id,
+        'field': key.field,
+        'action': action,
+        'value': action == 'hold_stop' ? key.stop : key.value,
+        'seq': seq,
+        'ts': ts,
+      });
+    } on Object {
+      sent = false;
+    }
+    if (!sent) {
+      _pending.remove(req);
+      if (action == 'hold_start') {
+        _holds.remove(group);
+        if (hold != null) {
+          _holds[group] = hold;
+          sendControl(hold.key, 'hold_stop');
+        }
+      }
+      toast('控制发送失败，请检查连接', error: true);
+    }
+    return sent;
   }
 
   void updateControls(int epoch, Map<String, Object?> view) {
@@ -69,87 +213,6 @@ class LiveController extends StateNotifier<LiveState> {
     hardware = HardwareKey.parse(config);
     collapsed = config['default_collapsed'] == true;
     _setState(state.copyWith());
-  }
-
-  void _receipt(int epoch, List<int> bytes) {
-    if (!_accept(epoch) || !state.isConnected || bytes.length > 4096) return;
-    try {
-      final data = jsonDecode(utf8.decode(bytes));
-      if (data is! Map) return;
-      final id = data['control'], req = data['req_id'];
-      if (id is! String || req is! String || _latest[id] != req) return;
-      _latest.remove(id);
-      if (data['active'] case final bool active) activeControls[id] = active;
-      final message = data['message'], ok = data['ok'];
-      if ((message is String && message.isNotEmpty) || ok is bool) {
-        warning = ok == false;
-        feedback = message is String && message.isNotEmpty
-            ? String.fromCharCodes(message.runes.take(160))
-            : ok == true
-            ? '操作成功'
-            : '操作失败';
-        _feedbackTimer?.cancel();
-        _feedbackTimer = Timer(const Duration(milliseconds: 2500), () {
-          if (_accept(epoch)) {
-            feedback = null;
-            _setState(state.copyWith());
-          }
-        });
-      }
-      _setState(state.copyWith());
-    } on FormatException {
-      return;
-    }
-  }
-
-  int _seq = 0;
-  int get generation => _generation;
-  HardwareKey? _heldControl;
-  void _stopControl() {
-    final key = _heldControl;
-    if (key != null) sendControl(key, 'hold_stop');
-    _heldControl = null;
-  }
-
-  bool sendControl(HardwareKey key, String action) {
-    final channel = _session;
-    if (channel is! HardwareChannel ||
-        !hardware.contains(key) ||
-        !state.isConnected ||
-        _closed ||
-        _leaving ||
-        !_foreground) {
-      return false;
-    }
-    if (action != 'hold_stop' && (state.inCall || state.talking || talkHeld)) {
-      return false;
-    }
-    if ((action == 'hold_ping' || action == 'hold_stop') &&
-        _heldControl != key) {
-      return false;
-    }
-    if (action == 'hold_start' && _heldControl != null) return false;
-    if (action == 'hold_stop') _heldControl = null;
-    final ts = DateTime.now().millisecondsSinceEpoch;
-    final seq = ++_seq;
-    _latest[key.id] = 'ctl-$seq-$ts';
-    bool sent;
-    try {
-      sent = (channel as HardwareChannel).sendHardware({
-        'req_id': 'ctl-$seq-$ts',
-        'control': key.id,
-        'field': key.field,
-        'action': action,
-        'value': action == 'hold_stop' ? key.stop : key.value,
-        'seq': seq,
-        'ts': ts,
-      });
-    } on Object {
-      sent = false;
-    }
-    if (!sent) _latest.remove(key.id);
-    if (sent && action == 'hold_start') _heldControl = key;
-    return sent;
   }
 
   StreamSubscription<RtcSessionState>? _sessionSubscription;
@@ -190,6 +253,7 @@ class LiveController extends StateNotifier<LiveState> {
     if (operation != null) {
       return operation;
     }
+    if (state.blocked || state.locked) return Future.value();
     if (manual) {
       _autoRetryCount = 0;
       _clock = Stopwatch()..start();
@@ -319,6 +383,8 @@ class LiveController extends StateNotifier<LiveState> {
     final session = _session;
     if (!_accept(generation) ||
         !_foreground ||
+        state.locked ||
+        state.inCall ||
         talkHeld ||
         session == null ||
         !state.isConnected ||
@@ -328,7 +394,7 @@ class LiveController extends StateNotifier<LiveState> {
     _stopControl();
     final hold = Object();
     _hold = hold;
-    _setState(state.copyWith(talking: false));
+    _setState(state.copyWith(talking: false, noticeMessage: null));
     bool current() =>
         identical(_hold, hold) &&
         _accept(generation) &&
@@ -349,7 +415,7 @@ class LiveController extends StateNotifier<LiveState> {
           _setState(
             state.copyWith(
               microphoneIssue: LiveMicrophoneIssue.denied,
-              noticeMessage: '需要麦克风权限才能使用按住说话，请重试授权',
+              noticeMessage: '需要麦克风权限才能开启对讲，请重试授权',
             ),
           );
           return;
@@ -375,7 +441,11 @@ class LiveController extends StateNotifier<LiveState> {
         if (!current()) return;
         _inputRequested = true;
         try {
-          await session.startTalkback(stillHeld: current);
+          await session
+              .startTalkback(stillHeld: current)
+              .timeout(const Duration(seconds: 5));
+        } on TimeoutException {
+          if (identical(session, _session)) _lockInput();
         } on Object catch (error) {
           if (current()) {
             // The host may already have partially started capture.
@@ -397,20 +467,40 @@ class LiveController extends StateNotifier<LiveState> {
     _inputRequested = false;
     final session = _session;
     if (session == null) return Future<void>.value();
-    _setState(state.copyWith(talking: false));
+    if (!_closed) _setState(state.copyWith(talking: false));
     return _inputOperations = _inputOperations.then((_) async {
       try {
-        await session.stopTalkback();
-      } on Object catch (error) {
-        if (identical(session, _session)) {
-          _handleFailure(
-            generation: _generation,
-            error: error,
-            stage: 'talkback_stop',
-          );
-        }
+        await _stopInput(session);
+      } on Object {
+        _lockInput();
       }
     });
+  }
+
+  Future<void> _stopInput(RtcSession session) async {
+    await session.stopTalkback().timeout(const Duration(seconds: 2));
+    if (session.currentState.talking) throw StateError('麦克风仍在使用');
+  }
+
+  void _lockInput() {
+    _hold = null;
+    _inputRequested = false;
+    if (!_closed && mounted && !state.locked) {
+      _setState(state.copyWith(locked: true, talking: false));
+      if (_session != null) {
+        _cancelTimers();
+        _setState(
+          state.copyWith(
+            phase: LivePhase.failed,
+            muted: true,
+            videoRendering: false,
+            audioPlaying: false,
+            errorMessage: '对讲已锁，请退出实时查看',
+          ),
+        );
+        unawaited(_releaseCurrent());
+      }
+    }
   }
 
   Future<bool> openMicrophoneSettings() {
@@ -424,7 +514,10 @@ class LiveController extends StateNotifier<LiveState> {
   Future<void> pause() {
     _stopControl();
     _foreground = false;
-    if (_closed || _leaving || state.phase == LivePhase.paused) {
+    if (_closed ||
+        _leaving ||
+        state.blocked ||
+        state.phase == LivePhase.paused) {
       return Future<void>.value();
     }
     final operation = _pauseOperation;
@@ -447,6 +540,7 @@ class LiveController extends StateNotifier<LiveState> {
     _setState(
       state.copyWith(
         phase: LivePhase.paused,
+        muted: true,
         audioPlaying: false,
         videoRendering: false,
         talking: false,
@@ -466,7 +560,11 @@ class LiveController extends StateNotifier<LiveState> {
     _foreground = true;
     await _pauseOperation;
     await _connectOperation;
-    if (_closed || _leaving || !_foreground || state.isConnected) {
+    if (_closed ||
+        _leaving ||
+        !_foreground ||
+        state.isConnected ||
+        state.blocked) {
       return;
     }
     await _requestConnect(manual: false);
@@ -488,7 +586,7 @@ class LiveController extends StateNotifier<LiveState> {
     required int generation,
     required RtcSessionState sessionState,
   }) {
-    if (!_accept(generation)) {
+    if (!_accept(generation) || _session == null) {
       return;
     }
     _mergeSessionDiagnostics(sessionState);
@@ -510,8 +608,11 @@ class LiveController extends StateNotifier<LiveState> {
       unawaited(endTalkback());
     }
     if (sessionState.phase == RtcSessionPhase.connected) {
-      _connectionTimer?.cancel();
-      _connectionTimer = null;
+      if (sessionState.videoRendering) _autoRetryCount = 0;
+      if (_autoRetryCount == 0) {
+        _connectionTimer?.cancel();
+        _connectionTimer = null;
+      }
     }
     final nextPhase = switch (sessionState.phase) {
       RtcSessionPhase.connecting => LivePhase.connecting,
@@ -521,6 +622,7 @@ class LiveController extends StateNotifier<LiveState> {
     _setState(
       state.copyWith(
         phase: nextPhase,
+        autoRetryCount: _autoRetryCount,
         audioPlaying: sessionState.audioPlaying,
         videoRendering: sessionState.videoRendering,
         muted: sessionState.muted,
@@ -534,6 +636,7 @@ class LiveController extends StateNotifier<LiveState> {
     );
   }
 
+  VoidCallback? freezeFrame;
   void _handleFailure({
     required int generation,
     required Object error,
@@ -545,16 +648,27 @@ class LiveController extends StateNotifier<LiveState> {
     _handledFailureGeneration = generation;
     _connectionTimer?.cancel();
     _connectionTimer = null;
-    final errorCode = error is RtcException ? error.code : null;
-    final message = _errorMessage(error);
+    final errorCode = error is RtcException
+        ? error.code
+        : error is AppFailure
+        ? error.businessCode ?? error.httpStatus
+        : null;
+    final denied =
+        const [403, 404, 40300, 4004, 4040, 40401].contains(errorCode) ||
+        error is AppFailure &&
+            (error.kind == FailureKind.forbidden ||
+                const [403, 404].contains(error.httpStatus));
+    final message = denied ? "设备不存在或无权查看" : _errorMessage(error);
     _record(stage, errorCode: errorCode);
+    if (!denied && state.videoRendering && _foreground) freezeFrame?.call();
     unawaited(_releaseFailedSession(generation));
 
-    if (_autoRetryCount < 1) {
+    if (!denied && !state.locked && _foreground && _autoRetryCount < 3) {
       _autoRetryCount += 1;
       _setState(
         state.copyWith(
           phase: LivePhase.reconnecting,
+          muted: true,
           audioPlaying: false,
           videoRendering: false,
           talking: false,
@@ -564,7 +678,7 @@ class LiveController extends StateNotifier<LiveState> {
         ),
       );
       _retryTimer = Timer(
-        retryDelay,
+        retryDelay * (1 << (_autoRetryCount - 1)),
         () => unawaited(_retryAfterCurrentOperation(generation)),
       );
       return;
@@ -573,6 +687,8 @@ class LiveController extends StateNotifier<LiveState> {
     _setState(
       state.copyWith(
         phase: LivePhase.failed,
+        blocked: denied,
+        muted: true,
         audioPlaying: false,
         videoRendering: false,
         talking: false,
@@ -621,8 +737,9 @@ class LiveController extends StateNotifier<LiveState> {
     _inputRequested = false;
     final subscription = _sessionSubscription;
     final session = _session;
+    final drain = _pending.values.any((r) => r.action == 'hold_stop');
     _sessionSubscription = null;
-    _heldControl = null;
+
     _clearControls();
     hardware = const [];
     _session = null;
@@ -635,12 +752,14 @@ class LiveController extends StateNotifier<LiveState> {
       return;
     }
     try {
-      await _inputOperations;
-      await session.stopTalkback();
+      await _inputOperations.timeout(const Duration(seconds: 3));
+      await _stopInput(session);
     } on Object catch (error) {
+      _lockInput();
       AppLogger.warning('RTC talkback cleanup failed', data: error);
     }
     try {
+      if (drain) await Future<void>.delayed(const Duration(milliseconds: 80));
       await session.dispose();
     } on Object catch (error, stackTrace) {
       AppLogger.error(
@@ -735,6 +854,7 @@ class LiveController extends StateNotifier<LiveState> {
     ++_generation;
     _cancelTimers();
     unawaited(_releaseCurrent());
+    interruption.dispose();
     super.dispose();
   }
 }

@@ -40,10 +40,12 @@ class ControlEditor extends ConsumerStatefulWidget {
     super.key,
     required this.view,
     required this.device,
+    this.deviceName,
     required this.current,
   });
   final Json view;
   final String device;
+  final String? deviceName;
   final bool Function() current;
   @override
   ConsumerState<ControlEditor> createState() => _ControlEditorState();
@@ -178,7 +180,13 @@ class _ControlEditorState extends ConsumerState<ControlEditor> {
   );
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('自定义')),
+    appBar: AppBar(
+      title: Text(
+        '自定义 · ${widget.deviceName ?? widget.device}',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+    ),
     body: SafeArea(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(14),

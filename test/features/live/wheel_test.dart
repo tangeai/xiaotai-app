@@ -40,6 +40,118 @@ Map<String, dynamic> controlFixture(String mode) => {
   ],
 };
 void main() {
+  for (final cancel in [false, true]) {
+    testWidgets(
+      'direction owner ends (cancel=$cancel) without handing off to an existing touch',
+      (tester) async {
+        final config = controlFixture('hold');
+        config['center']['mode'] = 'hold';
+        config['keys'][0]['mode'] = 'hold';
+        final events = <String>[];
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: HardwarePanel(
+                keys: HardwareKey.parse(config),
+                collapsed: false,
+                enabled: true,
+                send: (key, action) {
+                  events.add('${key.id}:$action');
+                  return true;
+                },
+              ),
+            ),
+          ),
+        );
+        final center = tester.getCenter(
+          find.byKey(const Key('direction-wheel')),
+        );
+        final up = center - const Offset(0, 67);
+        final right = center + const Offset(67, 0);
+        final first = await tester.startGesture(up);
+        final second = await tester.startGesture(right);
+        final hub = await tester.startGesture(center);
+        final side = await tester.startGesture(
+          tester.getCenter(find.byKey(const Key('hardware-k1'))),
+        );
+        await second.moveTo(center + const Offset(0, 67));
+        if (cancel) {
+          await first.cancel();
+        } else {
+          await first.up();
+        }
+        expect(events.last, 'dpad_up:hold_stop');
+        await second.moveTo(up);
+        await second.moveTo(right);
+        await tester.pump(const Duration(milliseconds: 600));
+        await second.up();
+        expect(events.where((e) => e.startsWith('dpad_')), [
+          'dpad_up:hold_start',
+          'dpad_up:hold_stop',
+        ]);
+        for (final key in ['center', 'k1']) {
+          expect(events.where((e) => e == '$key:hold_ping'), hasLength(3));
+        }
+        final fresh = await tester.startGesture(right);
+        expect(events.last, 'dpad_right:hold_start');
+        await fresh.up();
+        expect(events.last, 'dpad_right:hold_stop');
+        await side.up();
+        await hub.up();
+      },
+    );
+  }
+
+  testWidgets('200ms slide retains parallel center and side holds', (
+    tester,
+  ) async {
+    final config = controlFixture('hold');
+    config['center']['mode'] = 'hold';
+    config['keys'][0]['mode'] = 'hold';
+    config['keys'][0]['label'] = 'WWWWWWWWWWWWW长文';
+    final events = <String>[];
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 568);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: HardwarePanel(
+            keys: HardwareKey.parse(config),
+            collapsed: false,
+            enabled: true,
+            send: (k, a) {
+              events.add('${k.id}:$a');
+              return true;
+            },
+          ),
+        ),
+      ),
+    );
+    final center = tester.getCenter(find.byKey(const Key('direction-wheel')));
+    final finger = await tester.startGesture(center - const Offset(0, 67));
+    await tester.pump(const Duration(milliseconds: 199));
+    expect(events, hasLength(1));
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(events.last, 'dpad_up:hold_ping');
+    final hub = await tester.startGesture(center);
+    final side = await tester.startGesture(
+      tester.getCenter(find.byKey(const Key('hardware-k1'))),
+    );
+    await finger.moveTo(center + const Offset(67, 0));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(
+      events,
+      containsAll(['center:hold_ping', 'k1:hold_ping', 'dpad_right:hold_ping']),
+    );
+    expect(events.where((e) => e.endsWith('stop')), isEmpty);
+    await finger.up();
+    await hub.cancel();
+    await side.up();
+    expect(events.where((e) => e.endsWith('stop')), hasLength(3));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('configuration and hardware confirmations allow cancellation', (
     tester,
   ) async {

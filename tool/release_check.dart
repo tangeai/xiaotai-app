@@ -466,6 +466,29 @@ final class ReleaseChecker {
       'Android release must not use the debug signing key.',
     );
 
+    _require(
+      _read(
+        'android/app/src/main/AndroidManifest.xml',
+      ).contains('android:label="@string/app_name"'),
+      'Missing localized launcher reference',
+    );
+    for (final lang in ['en', 'zh']) {
+      final name = lang == 'zh' ? '探鸽小钛' : 'XiaoTai';
+      final suffix = lang == 'zh' ? '-zh' : '';
+      _require(
+        _read(
+          'android/app/src/main/res/values$suffix/strings.xml',
+        ).contains('<string name="app_name">$name</string>'),
+        'Android launcher name $lang',
+      );
+      final strings = _read('ios/Runner/$lang.lproj/InfoPlist.strings');
+      for (final key in ['CFBundleName', 'CFBundleDisplayName']) {
+        _require(
+          strings.contains('"$key" = "$name";'),
+          'iOS launcher name $lang $key',
+        );
+      }
+    }
     final podfile = _read('ios/Podfile');
     final infoPlist = _read('ios/Runner/Info.plist');
     _require(
