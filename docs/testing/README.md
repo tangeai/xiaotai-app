@@ -1,6 +1,6 @@
 # Flutter APP 测试指南
 
-按产品维护的 `feature-req-matrix.md` v1.0 编号，验收采用 `tri-platform-prd.md` v1.0 与 `team-workflow.md` SOP v1.2。先查[需求覆盖与重测](req-coverage.md)，再按[冒烟清单](smoke-checklist.md)登记结果。
+先查[需求覆盖与重测](req-coverage.md)，再按[冒烟清单](smoke-checklist.md)登记结果。另见[AI 角色与多人对讲的补充验证设计](feature-regression.md)。
 
 [鉴权](test-cases/AUTH.md) · [设备](test-cases/DEV.md) · [实时](test-cases/LIVE.md) · [对讲](test-cases/TALK.md) · [遥控](test-cases/CTRL.md) · [通讯](test-cases/CALL.md) · [AI](test-cases/AI.md) · [识别](test-cases/REC.md) · [我的](test-cases/ME.md) · [UI](test-cases/UI.md) · [发布](test-cases/REL.md)
 

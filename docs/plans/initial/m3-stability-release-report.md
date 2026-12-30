@@ -2,7 +2,7 @@
 
 > 实施日期：2026-08-21
 >
-> 对应范围：[架构设计与开发需求清单 18.7 M3](../../thingconnect-flutter-architecture-and-checklist.md#187-m3-稳定性与发布)
+> 对应范围：[架构设计与开发需求清单 18.8 M3](../../thingconnect-flutter-architecture-and-checklist.md#188-m3-稳定性与发布)
 
 ## 1. 实施结论
 

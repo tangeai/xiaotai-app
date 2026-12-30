@@ -51,7 +51,7 @@ Seed 依据为 `src/domain/tts-config.ts`，副本重试依据为 `src/pages/rol
 |history1|pages/history/index|单条会话|devices/device_activity.dart|showEntry|【组件行为已对齐】会话页内切换，区分用户与助手。读失败可重试，取消删除留在详情，系统返回及返回列表保留原列表位置|features/devices/map_views_test.dart|src/pages/history/index.tsx:26-48|
 |history2|pages/history/index|删除会话|devices/device_activity.dart|删除会话|【待真机】取消留在详情，确认后刷新当前页，末条删除回上一页。远端删除和失败恢复待联调|features/devices/map_views_test.dart|src/pages/history/index.tsx:34-45|
 |playback0|pages/playback/index|微信容器|live/live_page.dart|LivePage|【平台差异】原生连接态替代微信容器，无新增WebView|features/live/live_page_test.dart|src/pages/playback/index.tsx:14-31|
-|playback1|pages/playback/index|内嵌播放器|live/live_page.dart|_VideoSurface|【平台差异】原生TiRTC视图、按住说话、静音及控制。图为模拟视频面，首帧、后台、释放待双端|features/live/live_page_test.dart|player/main.tsx:18-78|
+|playback1|pages/playback/index|内嵌播放器|live/live_page.dart|_controller.buildVideoView()|【平台差异】原生TiRTC视图、按住说话、静音及控制。图为模拟视频面，首帧、后台、释放待双端|features/live/live_page_test.dart|player/main.tsx:18-78|
 |playback2|pages/playback/index|会话失效|auth/session_controller.dart|handleUnauthorized|【平台差异】模拟实时页等待令牌时触发失效，回登录并提示。重登不自动建立音视频连接|widget_test.dart|src/assets/web/js/mini-program-page.js:1-71|
 |playback3|pages/playback/index|控制配置|live/control_editor.dart|ControlEditor|【待真机】原生控制设置独立页，修改槽位与保存，真实设备能力待验|features/live/wheel_test.dart|player/control-drawer.tsx:1-181|
 |playback4|pages/playback/index|确认硬件动作|live/hardware_controls.dart|key.confirm|【待真机】硬件确认与按住互斥，扇区和松开回归不代表执行真实命令|features/live/wheel_test.dart|player/control-panel.tsx:1-178|

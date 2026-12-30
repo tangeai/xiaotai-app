@@ -10,7 +10,7 @@
 
 M1-C 的 Flutter 代码、自动化测试和 Android/iOS 构建已完成。设备卡片“实时”入口已接入沉浸式实时页，包含 Token 获取、TiRTC 初始化、远端视频与音频、静音、按住说话、麦克风权限、一次自动重试、手动重试、后台释放、占线提示和无 Token 的诊断时间线。
 
-当前代码与构建证据等级为 `DOCS_READY`、`INTEGRATED`、`BUILT`。Android 模拟器已使用现有测试账号和在线设备完成真实链路复验，达到 `INITIALIZED`、`CONNECTED`、`MEDIA_PLAYING`：SDK 使用默认传输入口 `https://ep-tirtc.tange365.com`，音视频首包和首帧成功，视频以 1280×720、约 15 fps 持续渲染。该结果只作为 Android 模拟器证据，真机权限、对讲和连续 20 次稳定性测试仍待执行。
+当前代码与构建证据等级为 `DOCS_READY`、`INTEGRATED`、`BUILT`。Android 模拟器已使用现有测试账号和在线设备完成真实链路复验，达到 `INITIALIZED`、`CONNECTED`、`MEDIA_PLAYING`：SDK 使用默认传输入口，音视频首包和首帧成功，视频以 1280×720、约 15 fps 持续渲染。该结果只作为 Android 模拟器证据，真机权限、对讲和连续 20 次稳定性测试仍待执行。
 
 ## 2. 本轮依据
 
@@ -54,7 +54,7 @@ M1-C 的 Flutter 代码、自动化测试和 Android/iOS 构建已完成。设�
 | Android Debug | 生成 `build/app/outputs/flutter-apk/app-debug.apk` |
 | iOS Debug device no-codesign | 生成 `build/ios/iphoneos/Runner.app` |
 | Android 模拟器启动 | 登录会话、设备列表和实时页正常；TiRTC initialize=0，endpoint mode 为 default |
-| Android 模拟器连接 | 默认入口解析为 `https://ep-tirtc.tange365.com`，连接状态 error=0，页面显示“已连接” |
+| Android 模拟器连接 | 使用默认入口，连接状态 error=0，页面显示“已连接” |
 | Android 模拟器媒体 | 音视频 `first_packet=1`、`first_output=1`；H.264 软件解码 1280×720、约 15 fps，持续渲染错误为 0 |
 
 iOS TiRTC framework 当前不包含 Simulator slice，因此 iOS 验证使用 device target；这不影响真机包，但不能把 iOS 模拟器构建作为验收方式。
