@@ -41,6 +41,82 @@ Map<String, dynamic> controlFixture(String mode) => {
 };
 void main() {
   for (final cancel in [false, true]) {
+    testWidgets('K1–K7 concurrent holds stop independently (cancel=$cancel)', (
+      tester,
+    ) async {
+      final config = controlFixture('hold');
+      for (final key in config['keys']) {
+        key['mode'] = 'hold';
+      }
+      final events = <String>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: HardwarePanel(
+              keys: HardwareKey.parse(config),
+              collapsed: false,
+              enabled: true,
+              send: (key, action) {
+                events.add('${key.id}:$action');
+                return true;
+              },
+            ),
+          ),
+        ),
+      );
+      Future<TestGesture> press(String key) => tester.startGesture(
+        tester.getCenter(find.byKey(Key('hardware-$key'))),
+      );
+      List<String> expected(String key, int count, {bool stopped = false}) => [
+        '$key:hold_start',
+        for (int i = 0; i < count; i++) '$key:hold_ping',
+        if (stopped) '$key:hold_stop',
+      ];
+      for (var i = 1; i <= 7; i++) {
+        final key = 'k$i';
+        final next = 'k${i % 7 + 1}';
+        final first = await press(key);
+        final second = await press(next);
+        void check(
+          int pings, {
+          bool firstStopped = false,
+          bool secondStopped = false,
+        }) {
+          final primary = expected(
+            key,
+            firstStopped ? 2 : pings,
+            stopped: firstStopped,
+          );
+          final other = expected(next, pings, stopped: secondStopped);
+          expect(events.where((e) => e.startsWith('$key:')), primary);
+          expect(events.where((e) => e.startsWith('$next:')), other);
+          expect(events, hasLength(primary.length + other.length));
+        }
+
+        await tester.pump(const Duration(milliseconds: 199));
+        check(0);
+        await tester.pump(const Duration(milliseconds: 1));
+        check(1);
+        await tester.pump(const Duration(milliseconds: 200));
+        check(2);
+        if (cancel) {
+          await first.cancel();
+        } else {
+          await first.up();
+        }
+        check(2, firstStopped: true);
+        await tester.pump(const Duration(milliseconds: 600));
+        check(5, firstStopped: true);
+        await second.up();
+        check(5, firstStopped: true, secondStopped: true);
+        await tester.pump(const Duration(milliseconds: 600));
+        check(5, firstStopped: true, secondStopped: true);
+        events.clear();
+      }
+    });
+  }
+
+  for (final cancel in [false, true]) {
     testWidgets(
       'direction owner ends (cancel=$cancel) without handing off to an existing touch',
       (tester) async {
@@ -167,12 +243,17 @@ void main() {
           home: ControlEditor(
             view: {'effective': config, 'can_edit': true},
             device: 'demo',
+            deviceName: '示例设备',
             current: () => true,
           ),
         ),
       ),
     );
     await tester.pumpAndSettle();
+    expect(find.text('自定义 · 示例设备'), findsOneWidget);
+    expect(find.text('方向键'), findsOneWidget);
+    expect(find.textContaining('dpad'), findsNothing);
+    expect(find.textContaining('K1 · K1'), findsNothing);
     await tester.ensureVisible(find.text('恢复设备默认'));
     await tester.tap(find.text('恢复设备默认'));
     await tester.pumpAndSettle();
@@ -246,6 +327,9 @@ void main() {
         await tester.pump();
       }
       expect(events, ['north', 'east', 'south', 'west', 'reset']);
+      final label = tester.widget<Text>(find.text('K4'));
+      expect(label.maxLines, 2);
+      expect(label.overflow, TextOverflow.ellipsis);
       expect(tester.getCenter(find.text('K4')).dx, lessThan(wheel.left));
       expect(tester.getCenter(find.text('K7')).dx, greaterThan(wheel.right));
       expect(tester.getCenter(find.text('K2')).dy, greaterThan(wheel.bottom));

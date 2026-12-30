@@ -68,7 +68,7 @@ void main() {
   testWidgets('login remains usable on a compact screen with large text', (
     tester,
   ) async {
-    configureDisplay(tester, size: const Size(320, 568), textScaleFactor: 1.4);
+    configureDisplay(tester, size: const Size(320, 568), textScaleFactor: 1.6);
 
     await tester.pumpWidget(
       ProviderScope(

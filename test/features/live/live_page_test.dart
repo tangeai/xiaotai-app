@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:thingconnect/app/app_theme.dart';
+import 'package:thingconnect/core/network/api_failure.dart';
 import 'package:thingconnect/core/rtc/microphone_permission_gateway.dart';
 import 'package:thingconnect/core/rtc/rtc_runtime.dart';
 import 'package:thingconnect/core/rtc/rtc_session.dart';
@@ -260,6 +261,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('连接诊断'));
       await tester.pumpAndSettle();
+      expect(
+        tester.widget<BottomSheet>(find.byType(BottomSheet)).backgroundColor,
+        Colors.white,
+      );
       expect(tester.takeException(), isNull);
     });
   }
@@ -305,6 +310,13 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(find.byType(RawImage), findsOneWidget);
+    expect(
+      find.ancestor(
+        of: find.byType(RawImage),
+        matching: find.byType(ImageFiltered),
+      ),
+      findsOneWidget,
+    );
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pump();
     expect(find.text('重新连接'), findsOneWidget);
@@ -321,6 +333,93 @@ void main() {
     await tester.pump(const Duration(seconds: 10));
     expect(attempts, 4);
   });
+  testWidgets('403 offers only a return action without retry', (tester) async {
+    final repository = MockDeviceRepository();
+    when(() => repository.getRtcToken('fixture')).thenThrow(
+      const AppFailure(
+        kind: FailureKind.forbidden,
+        message: '无权',
+        httpStatus: 403,
+      ),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          deviceRepositoryProvider.overrideWithValue(repository),
+          rtcRuntimeProvider.overrideWithValue(_FakeRuntime()),
+          rtcSessionFactoryProvider.overrideWithValue(
+            _SingleSessionFactory(FakeRtcSession()),
+          ),
+        ],
+        child: const MaterialApp(home: LivePage(deviceId: 'fixture')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('返回设备列表').hitTestable(), findsOneWidget);
+    expect(find.text('重新连接'), findsNothing);
+    await tester.pump(const Duration(seconds: 10));
+    verify(() => repository.getRtcToken('fixture')).called(1);
+  });
+
+  testWidgets(
+    'partial microphone start failure stops input until explicit retry',
+    (tester) async {
+      final repository = MockDeviceRepository();
+      when(() => repository.getRtcToken('fixture')).thenAnswer(
+        (_) async => const RtcToken(
+          token: 'fixture',
+          appId: 'app',
+          endpoint: null,
+          inCall: false,
+          streamProfile: null,
+        ),
+      );
+      final session = _FailFirstStart();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            deviceRepositoryProvider.overrideWithValue(repository),
+            rtcRuntimeProvider.overrideWithValue(_FakeRuntime()),
+            microphonePermissionGatewayProvider.overrideWithValue(
+              _GrantedPermissionGateway(),
+            ),
+            rtcSessionFactoryProvider.overrideWithValue(
+              _SingleSessionFactory(session),
+            ),
+          ],
+          child: const MaterialApp(home: LivePage(deviceId: 'fixture')),
+        ),
+      );
+      await tester.pump();
+      await tester.pumpAndSettle();
+      final button = find.byKey(const Key('live-talkback-control'));
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('确认'));
+      await tester.pumpAndSettle();
+      expect(find.text('对讲启动失败，请稍后重试'), findsOneWidget);
+      expect(find.text('开启对讲'), findsOneWidget);
+      expect(find.text('对讲中 · 停止'), findsNothing);
+      expect(session.currentState.talking, isFalse);
+      await tester.pump(const Duration(seconds: 10));
+      Iterable<String> inputCalls() =>
+          session.calls.where((c) => c.endsWith('Talkback'));
+      expect(inputCalls(), ['startTalkback', 'stopTalkback']);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(find.text('对讲中 · 停止'), findsOneWidget);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(inputCalls(), [
+        'startTalkback',
+        'stopTalkback',
+        'startTalkback',
+        'stopTalkback',
+      ]);
+      expect(find.text('开启对讲'), findsOneWidget);
+    },
+  );
+
   testWidgets(
     'L2 cancellation clears, L3 release failure persists above video',
     (tester) async {
@@ -716,6 +815,23 @@ class _GrantedPermissionGateway implements MicrophonePermissionGateway {
   @override
   Future<MicrophonePermissionResult> request() async {
     return pending ?? MicrophonePermissionResult.granted;
+  }
+}
+
+class _FailFirstStart extends FakeRtcSession {
+  bool first = true;
+
+  @override
+  Future<void> startTalkback({required bool Function() stillHeld}) async {
+    await super.startTalkback(stillHeld: stillHeld);
+    if (first) {
+      first = false;
+      throw const RtcException(
+        stage: 'talkback_start',
+        code: -1,
+        message: '对讲启动失败，请稍后重试',
+      );
+    }
   }
 }
 

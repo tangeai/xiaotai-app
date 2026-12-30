@@ -60,6 +60,18 @@ void main() {
         '$sharesPath/grants/b',
         '$sharesPath/invites/c',
       ]);
+      final schemes = List.generate(
+        9,
+        (i) => {'scheme_id': 'demo-$i', 'scheme_version': 1},
+      );
+      final before = requests.length;
+      await expectLater(
+        service.saveRecognition('demo', schemes, 2),
+        throwsFormatException,
+      );
+      expect(requests, hasLength(before));
+      await service.saveRecognition('demo', schemes.sublist(0, 8), 2);
+      expect((requests.last.data as Map)['schemes'], schemes.sublist(0, 8));
       const item = {'scheme_id': 's', 'scheme_version': 1};
       await expectLater(
         service.saveRecognition('demo', [item, item], 2),

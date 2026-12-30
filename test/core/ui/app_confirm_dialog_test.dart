@@ -34,6 +34,9 @@ void main() {
           destructive: destructive,
         );
         await tester.pumpAndSettle();
+        final title = find.text(destructive ? '解除绑定' : '确定退出登录').first;
+        expect(Focus.of(tester.element(title)).hasPrimaryFocus, isTrue);
+        expect(tester.getCenter(find.byType(AlertDialog)).dx, closeTo(160, 1));
         final confirm = find.byType(FilledButton);
         final cancel = find.byType(OutlinedButton);
         final area = tester.getRect(confirm);
