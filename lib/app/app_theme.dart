@@ -178,6 +178,16 @@ abstract final class AppTheme {
       useMaterial3: true,
       colorScheme: colorScheme,
       textTheme: textTheme,
+      chipTheme: ChipThemeData(
+        secondarySelectedColor: AppColors.primarySoft,
+        selectedColor: AppColors.primarySoft,
+        surfaceTintColor: Colors.transparent,
+        side: WidgetStateBorderSide.resolveWith(
+          (states) => states.contains(WidgetState.selected)
+              ? const BorderSide(color: AppColors.brandBorder)
+              : null,
+        ),
+      ),
       scaffoldBackgroundColor: AppColors.background,
       dividerColor: AppColors.line,
       disabledColor: AppColors.disabled,
