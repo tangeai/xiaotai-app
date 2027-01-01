@@ -54,10 +54,10 @@ Android 版使用新包名，需独立安装并重新登录，可与旧版并存
 
 Android `chat.xiaotai.app` 按新应用分发，与旧包 `com.tangeai.thingconnect` 可并存，无法覆盖安装或自动继承登录状态。禁止复用旧短链 `xiaotaichat` 和旧 App Key。[新应用下载页](https://www.pgyer.com/xiaotaichat-android) 首版为 `1.0.0+4`，采用公开安装。`.github/pgyer.py` 固定短链和 App Key 的 SHA-256 摘要（原文无换行，小写十六进制）。不会创建 GitHub Release、提交商店或向蒲公英发送 AAB、iOS、调试包或未签名包。
 
-1. 发布前在蒲公英后台检查新应用的全部构建（含处理中），在各 Android 商店、App Store Connect 和 TestFlight 核对已提交版本及构建号。公开页和保留的 Actions 产物无法证明未占用。若已用或记录冲突，暂停并请负责人核实。确认蒲公英当前 Android 构建号严格小于 8。
-2. 确认合入后的 main 提交通过 Flutter CI，记录完整 SHA。只创建一个受保护的版本标签，推荐 `v1.0.0+8`。推送标签只申请双端打包签名，不上传。按上文核验产物与真机结果，确认标签剥离附注后指向该提交（本地同步标签后用 `git rev-parse 'refs/tags/v1.0.0+8^{commit}'`）。
+1. 发布前在蒲公英后台检查新应用的全部构建（含处理中），在各 Android 商店、App Store Connect 和 TestFlight 核对已提交版本及构建号。公开页和保留的 Actions 产物无法证明未占用。若已用或记录冲突，暂停并请负责人核实。以待发版本 `pubspec.yaml` 中 `X.Y.Z+N` 的 N 为准，确认蒲公英当前 Android versionCode 严格小于 N（本次 `1.0.0+9` 须小于 9）。勿用页面展示序号代替 versionCode。
+2. 仅在发布获批且合入后的 main 提交通过 Flutter CI 后，记录该合并提交的完整 SHA，只在该提交上创建一个受保护的附注标签。禁止使用 PR 头提交或旧标签。按待发版本确定完整标签 `vX.Y.Z+N`（本次为 `v1.0.0+9`），将核准的标签名赋给 shell 变量 `TAG`。推送标签只申请双端打包签名，不上传。按上文核验产物与真机结果，本地同步标签后用 `git rev-parse "refs/tags/${TAG}^{commit}"` 确认结果与记录的 SHA 一致。
 3. 在本仓库以该标签正式发布 GitHub Release，取消预发布，确认已发布且有发布时间。发布本身不会触发分发。禁止移动、删除或复用标签，分发期间保持 Release 不变。
-4. 仅执行一次 Mobile packages → Run workflow，优先选择该标签，勾选 `sign`、`publish_pgyer` 和 `android_only`，可填写公开的 `release_notes`。也可用 `gh workflow run mobile.yml --ref 'v1.0.0+8' -f sign=true -f publish_pgyer=true -f android_only=true`。不要同时从 main 再发一次。若选 main，只查完整 `vX.Y.Z+N`，且 main 必须仍在同一 SHA。短标签 `vX.Y.Z` 仅在直接选择它运行时按原名查询。
+4. 仅执行一次 Mobile packages → Run workflow，优先选择该标签，勾选 `sign`、`publish_pgyer` 和 `android_only`，可填写公开的 `release_notes`。或在同一 shell 中核对 `TAG` 与正式 Release 标签一致后，改用 `gh workflow run mobile.yml --ref "${TAG:?请先设置核准的完整标签}" -f sign=true -f publish_pgyer=true -f android_only=true`。不要同时从 main 再发一次。若选 main，只查完整 `vX.Y.Z+N`，且 main 必须仍在同一 SHA。短标签 `vX.Y.Z` 仅在直接选择它运行时按原名查询。
 5. 审批前确认本次运行的 SHA。手动运行会重新构建，须核对本次签名包摘要，不假设和第一次打包逐字节相同。分发任务只依赖 Android，iOS 失败不阻止上传。若同时需要 IPA，可取消 `android_only`，也可另跑仅签名任务，勿再次勾选分发。
 
 上传前，`.github/check_release.py` 用只读权限按确切标签查询本仓库正式 Release，读取 Git ref 并逐层解析附注标签，核对最终提交、本次 GITHUB_SHA 和签名包 SOURCE.txt。轻量标签直接核对提交。不依据 latest 或 target_commitish。API 异常、缺失、草稿、预发布、尚未发布或来源不一致均终止。缺少当次 signed 归档也会失败。不得改跑旧版工作流绕过检查。
